@@ -69,6 +69,9 @@ class Asset(db.Model):
     # History/Duration
     entry_date = db.Column(db.Date, nullable=True)
     exit_date  = db.Column(db.Date, nullable=True)   # data da saída total (posição zerada)
+    # Anotação livre (tela de edição) e quando foi incluída/editada
+    notes    = db.Column(db.Text, nullable=True)
+    notes_at = db.Column(db.DateTime, nullable=True)
 
     # FII Specific
     fii_type = db.Column(db.String(50), nullable=True)
@@ -295,6 +298,9 @@ class International(db.Model):
     current_price = db.Column(db.Float) # Current Price (Quote) in USD
     daily_change = db.Column(db.Float, default=0.0) # New: Daily Change %
     description = db.Column(db.String(100)) # Extra details
+    # Anotação livre (tela de edição) e quando foi incluída/editada
+    notes    = db.Column(db.Text, nullable=True)
+    notes_at = db.Column(db.DateTime, nullable=True)
 
 class StudyOption(db.Model):
     """Opções extras (não VENDA_CALL) adicionadas para estudo."""

@@ -488,6 +488,14 @@ def run_migrations():
         except Exception:
             pass  # coluna já criada por outro worker
 
+    for _col, _def in (('notes', 'TEXT'), ('notes_at', 'DATETIME')):
+        if _col not in asset_columns:
+            try:
+                cursor.execute(f"ALTER TABLE asset ADD COLUMN {_col} {_def}")
+                print(f"[MIGRATION] Added column '{_col}' to 'asset' table.")
+            except Exception:
+                pass  # coluna já criada por outro worker
+
     # Check existing columns in 'international' table
     cursor.execute("PRAGMA table_info(international)")
     intl_columns = {row[1] for row in cursor.fetchall()}
@@ -499,6 +507,14 @@ def run_migrations():
     if 'current_price' not in intl_columns:
         cursor.execute("ALTER TABLE international ADD COLUMN current_price FLOAT")
         print("[MIGRATION] Added column 'current_price' to 'international' table.")
+
+    for _col, _def in (('notes', 'TEXT'), ('notes_at', 'DATETIME')):
+        if _col not in intl_columns:
+            try:
+                cursor.execute(f"ALTER TABLE international ADD COLUMN {_col} {_def}")
+                print(f"[MIGRATION] Added column '{_col}' to 'international' table.")
+            except Exception:
+                pass  # coluna já criada por outro worker
 
     # Check existing columns in 'crypto' table
     cursor.execute("PRAGMA table_info(crypto)")
@@ -22296,6 +22312,17 @@ def edit_asset(id):
         flash("Você não tem permissão para editar este ativo.")
         return redirect(url_for('index'))
     if request.method == 'POST':
+        def _data(nome):
+            v = (request.form.get(nome) or '').strip()
+            return datetime.strptime(v, '%Y-%m-%d').date() if v else None
+        try:
+            entry_date, exit_date = _data('entry_date'), _data('exit_date')
+        except ValueError:
+            flash('Data inválida.')
+            return render_template('add.html', asset=asset, edit=True)
+        if entry_date and exit_date and exit_date < entry_date:
+            flash('A data de saída não pode ser anterior à data de entrada.')
+            return render_template('add.html', asset=asset, edit=True)
         asset.ticker = request.form.get('ticker').upper()
         asset.type = request.form.get('type')
         asset.strategy = request.form.get('strategy', 'HOLDER')
@@ -22316,6 +22343,12 @@ def edit_asset(id):
         asset.recommendation = recommendation
         asset.fii_type = fii_type
         asset.sector = sector
+        asset.entry_date = entry_date
+        asset.exit_date = exit_date
+        notes = (request.form.get('notes') or '').strip()
+        if notes != (asset.notes or ''):
+            asset.notes = notes or None
+            asset.notes_at = now_brt() if notes else None
         
         db.session.commit()
         if asset.strategy == 'SWING':
@@ -25400,6 +25433,11 @@ def edit_balance_item(type, id):
                  
                  item.value_usd = (item.quantity or 0) * (item.quote or 0)
         
+        if type == 'intl':
+            notes = (request.form.get('notes') or '').strip()
+            if notes != (item.notes or ''):
+                item.notes = notes or None
+                item.notes_at = now_brt() if notes else None
         db.session.commit()
         flash('Item atualizado com sucesso!', 'success')
         return redirect(url_for('balanceamento'))

@@ -107,7 +107,25 @@
                 <input type="date" id="entry_date" name="entry_date"
                     value="{{ asset.entry_date if asset and asset.entry_date else '' }}">
             </div>
+            {% if edit %}
+            <div class="form-group">
+                <label for="exit_date">Data Saída <small style="color:var(--text-secondary);">(venda total — vazio se ainda tem o ativo)</small></label>
+                <input type="date" id="exit_date" name="exit_date"
+                    value="{{ asset.exit_date if asset and asset.exit_date else '' }}">
+            </div>
+            {% endif %}
         </div>
+
+        {% if edit %}
+        <div class="form-group">
+            <label for="notes">Anotações</label>
+            <textarea id="notes" name="notes" rows="3" placeholder="Texto livre (ex.: motivo da compra, observações…)"
+                style="width:100%; resize:vertical; background:var(--hover-bg); color:var(--text-primary); border:1px solid var(--border-color); border-radius:6px; padding:.5rem .6rem;">{{ asset.notes or '' }}</textarea>
+            {% if asset.notes_at %}
+            <small style="color:var(--text-secondary);">Última inclusão/edição: {{ asset.notes_at.strftime('%d/%m/%Y %H:%M') }}</small>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <!-- Swing Trade Fields -->
         <div id="swing-fields"
@@ -185,10 +203,12 @@
     toggleSwingFields();
     toggleFiiFields();
 
-    // Default Date to Today if empty
+    {% if not edit %}
+    // Default Date to Today if empty (só ao adicionar; na edição vazio continua vazio)
     const dateInput = document.getElementById('entry_date');
     if (dateInput && !dateInput.value) {
         dateInput.valueAsDate = new Date();
     }
+    {% endif %}
 </script>
 {% endblock %}

@@ -48,6 +48,7 @@
                 <th>Cotação</th>
                 <th title="(Cotação − PM ajustado) × quantidade">Lucro R$</th>
                 <th title="Variação da cotação sobre o PM ajustado">Lucro %</th>
+                <th>Graf.</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -84,6 +85,12 @@
                 </td>
                 <td class="{{ 'positive' if it.lucro_pct >= 0 else 'negative' }}" style="font-weight:700;">
                     {% if it.cotacao %}{{ "%.1f"|format(it.lucro_pct)|replace('.', ',') }}%{% else %}—{% endif %}
+                </td>
+                <td style="text-align:center;white-space:nowrap;">
+                    <button type="button" class="btn btn-sm btn-chart" onclick="TickerBrowser.open('{{ a.ticker }}')" title="Gráfico TradingView">📈</button>
+                    <button type="button" class="btn btn-sm" style="background:#7c3aed; color:white;"
+                        onclick="TickerBrowser.openFundamentos('{{ a.ticker }}', '{{ 'fii' if tipo == 'fiis' else 'technical' }}')"
+                        title="{{ 'Dados Fundamentalistas do FII' if tipo == 'fiis' else 'Análise Técnica de ' ~ a.ticker }}">🏛️</button>
                 </td>
                 <td style="white-space:nowrap;">
                     {% set pm_pode_aplicar = it.pending_n > 0 and it.pool > 0.005 %}
@@ -131,6 +138,7 @@
                 <td class="{{ 'positive' if t_lucro >= 0 else 'negative' }}">
                     {% if t_caj > 0 %}{{ "%.1f"|format(t_lucro / t_caj * 100)|replace('.', ',') }}%{% endif %}
                 </td>
+                <td></td>
                 <td></td>
             </tr>
         </tfoot>

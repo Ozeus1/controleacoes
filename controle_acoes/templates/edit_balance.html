@@ -185,6 +185,13 @@
                     <input type="text" name="rate_usd" class="form-control"
                         value="{{ '%.2f'|format(item.rate_usd or 5.50)|replace('.', ',') }}">
                 </div>
+                <div class="mb-3">
+                    <label>Anotações</label>
+                    <textarea name="notes" rows="3" class="form-control" placeholder="Texto livre">{{ item.notes or '' }}</textarea>
+                    {% if item.notes_at %}
+                    <small style="color:var(--text-secondary);">Última inclusão/edição: {{ item.notes_at.strftime('%d/%m/%Y %H:%M') }}</small>
+                    {% endif %}
+                </div>
                 {% endif %}
 
                 <div class="mt-4" style="display: flex; gap: 10px;">

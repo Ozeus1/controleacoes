@@ -1382,7 +1382,9 @@ window.atualizarCotacoesSim = function() {
                     skEl.style.border = ''; skEl.title = '';
                 }
                 var expEl = row.querySelector('[name=leg_exp]');
-                if (expEl && !expEl.value && o.exp) expEl.value = o.exp;
+                // O vencimento real da série (cadeia) manda: corrige simulações salvas
+                // com todas as pernas no mesmo vencimento por engano.
+                if (expEl && o.exp && expEl.value !== o.exp) { expEl.value = o.exp; scheduleRedraw(); }
 
                 // VI implícita do prêmio → alimenta o POP e as gregas
                 var K = parseVal(row.querySelector('[name=leg_strike]').value);

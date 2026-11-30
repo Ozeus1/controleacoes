@@ -485,6 +485,46 @@ function encerrarOperacao() {
 }
 {% endif %}
 
+// ── Autopreenchimento da perna ao informar o ticker da opção ──────────────
+// Busca a ficha na OpLab e preenche tipo (CALL/PUT), strike, vencimento,
+// cotação atual e (se vazio) o ativo subjacente. Sobram só lado, qtd e preço de entrada.
+document.getElementById('legs-body').addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || el.name !== 'leg_ticker') return;
+    var row = el.closest('.leg-row');
+    var ticker = (el.value || '').trim().toUpperCase();
+    el.value = ticker;
+    if (ticker.length < 6) return;                       // ação (PETR4) não é opção
+    var side = row.querySelector('[name=leg_side]').value;
+    el.style.opacity = '.5';
+    fetch('/api/busca-opcao/' + encodeURIComponent(ticker))
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+            el.style.opacity = '';
+            var d = res.d;
+            if (!res.ok || d.error) throw new Error(d.error || 'Opção não encontrada');
+            var tp = String(d.type || '').toUpperCase();
+            var sel = row.querySelector('[name=leg_opt_type]');
+            if (tp.indexOf('PUT') !== -1) sel.value = 'PUT';
+            else if (tp.indexOf('CALL') !== -1) sel.value = 'CALL';
+            legTypeChanged(sel);
+            if (d.strike) row.querySelector('[name=leg_strike]').value = d.strike.toFixed(2).replace('.', ',');
+            if (d.expiration) row.querySelector('[name=leg_expiration]').value = String(d.expiration).slice(0, 10);
+            var px = side === 'SELL' ? (d.ask || d.last || d.bid) : (d.bid || d.last || d.ask);
+            var cur = row.querySelector('[name=leg_current_price]');
+            if (px && !cur.value) cur.value = px.toFixed(2).replace('.', ',');
+            var und = document.getElementById('underlying_asset');
+            if (und && !und.value.trim() && d.underlying) und.value = d.underlying;
+            recalc();
+            var q = row.querySelector('[name=leg_entry_price]');
+            if (q && !q.value) q.focus();
+        })
+        .catch(function (e) {
+            el.style.opacity = '';
+            console.warn('Autopreenchimento falhou para ' + ticker + ': ' + e.message);
+        });
+});
+
 // Atualiza preview ao mudar lado ou qtd
 document.getElementById('legs-body').addEventListener('change', recalc);
 document.addEventListener('DOMContentLoaded', function() {

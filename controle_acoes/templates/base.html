@@ -891,6 +891,15 @@ window.initLegHelpers = function (o) {
   // Estrutura pré-carregada com vencimentos diferentes (calendar/diagonal):
   // mantém "Vencimento único" DESMARCADO e não sincroniza, senão colapsaria
   // todas as pernas no mesmo vencimento.
+  // Também vale para estruturas já salvas (renderizadas pelo servidor) cujas
+  // pernas têm vencimentos distintos.
+  if (!window.__prefillMultiExp) {
+    var _seen = {};
+    cont.querySelectorAll('[name=' + o.exp + ']').forEach(function (i) {
+      if (i.value && !(i.readOnly || i.disabled)) _seen[i.value] = 1;
+    });
+    if (Object.keys(_seen).length > 1) window.__prefillMultiExp = true;
+  }
   if (window.__prefillMultiExp) {
     chkE.checked = false;
   } else {

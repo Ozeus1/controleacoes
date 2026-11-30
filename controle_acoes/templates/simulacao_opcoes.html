@@ -1695,10 +1695,11 @@ function atualizaTeoricos(force) {
     clearTimeout(__teorTimer);
     __teorTimer = setTimeout(function() {
         var ativo = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
-        var legs = [], cels = [];
+        var legs = [], cels = [], rowsLeg = [];
         document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
             var cel = row.querySelector('.col-teor');
             if (!cel) return;
+            rowsLeg.push(row);
             var lt = row.querySelector('[name=leg_type]').value;
             if (lt === 'STOCK') { cel.textContent = '—'; cel.title = ''; return; }
             legs.push({ ticker: (row.querySelector('[name=leg_ticker]').value || '').trim().toUpperCase(),
@@ -1714,6 +1715,18 @@ function atualizaTeoricos(force) {
                                            body: JSON.stringify({ underlying: ativo, legs: legs }) })
             .then(function(r) { return r.json(); })
             .then(function(d) {
+                // Confere o vencimento de cada perna com o da série na cadeia e corrige
+                // automaticamente (simulações salvas com vencimentos colapsados por engano).
+                var corrigiu = false;
+                (d.legs || []).forEach(function(x, i) {
+                    var ex = rowsLeg[i] && rowsLeg[i].querySelector('[name=leg_exp]');
+                    if (ex && x.exp_serie && ex.value !== x.exp_serie) {
+                        ex.value = x.exp_serie; corrigiu = true;
+                        ex.style.outline = '2px solid #f59e0b';
+                        ex.title = 'Vencimento corrigido pela cadeia (' + x.exp_serie + '). Clique em Salvar para gravar.';
+                    }
+                });
+                if (corrigiu) { scheduleRedraw(); atualizaTeoricos(true); return; }   // recalcula os teóricos já com os vencimentos certos
                 (d.legs || []).forEach(function(x, i) {
                     var cel = cels[i]; if (!cel) return;
                     if (x.teorico == null) { cel.textContent = '—'; cel.title = ''; return; }

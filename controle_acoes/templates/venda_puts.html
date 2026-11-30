@@ -956,6 +956,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         var tk = ((elAtivo && elAtivo.value) || '').trim().toUpperCase();
         if (!tk) { alert('Informe o Ativo antes de buscar a cadeia.'); return; }
         EC.perna = null;
+        EC.exp = '';
         EC.tipo = tipo;
         EC.venda = !!venda;
         EC.ticker = tk;
@@ -992,6 +993,10 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         EC.ticker = tk;
         EC.tipo = info.tipo;
         EC.venda = info.venda;
+        // Vencimento PRÓPRIO desta perna (estruturas calendar/diagonal/livre): a
+        // lupa abre a cadeia nele, e não no vencimento único da estrutura.
+        var cfgPerna = UNI_CFG[document.getElementById('e-op').value];
+        EC.exp = (cfgPerna && cfgPerna.exps && cfgPerna.exps['ABCD'.indexOf(letra.toUpperCase())]) || '';
         EC.alvo = {t: 'e-' + letra.toLowerCase() + '-t',
                    k: 'e-' + letra.toLowerCase() + '-k',
                    p: 'e-' + letra.toLowerCase() + '-p'};
@@ -999,7 +1004,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             tk + ' · ' + (info.lbl || ('Perna ' + letra.toUpperCase()));
         document.getElementById('ec-modal').style.display = 'flex';
         // Reaproveita a cadeia já carregada quando é o mesmo papel.
-        if (EC.dados && EC.dados.__tk === tk) { ecRenderiza(); return; }
+        if (EC.dados && EC.dados.__tk === tk) { ecSelecionaExp(); ecRenderiza(); return; }
         ecCarrega(false);
     };
 
@@ -1028,14 +1033,26 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                     return '<option value="' + e.exp + '">' + fmtData(e.exp) + '</option>';
                 }).join('');
                 // Já vem selecionado o vencimento da estrutura, se existir na lista.
-                var expAtual = document.getElementById('e-exp').value;
-                if (expAtual && sel.querySelector('option[value="' + expAtual + '"]')) sel.value = expAtual;
+                if (!ecSelecionaExp() && EC.exp && !document.getElementById('ec-weekly').checked) {
+                    // Vencimento da perna é semanal e a lista só trouxe os mensais: inclui as semanais.
+                    document.getElementById('ec-weekly').checked = true;
+                    ecCarrega(true);
+                    return;
+                }
                 document.getElementById('ec-spot').textContent =
                     res.j.spot ? 'cotação ' + fmtBRL(res.j.spot) : '';
                 ecRenderiza();
             })
             .catch(function(e) { st.textContent = '⚠️ ' + e; });
     };
+
+    // Seleciona no <select> o vencimento da perna (EC.exp) ou, sem ele, o da estrutura.
+    function ecSelecionaExp() {
+        var sel = document.getElementById('ec-exp');
+        var alvo = EC.exp || document.getElementById('e-exp').value;
+        if (alvo && sel.querySelector('option[value="' + alvo + '"]')) { sel.value = alvo; return true; }
+        return false;
+    }
 
     function fmtData(iso) {
         var p = (iso || '').split('-');

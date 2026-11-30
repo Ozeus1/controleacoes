@@ -5088,6 +5088,8 @@ def _legs_com_teorico(legs, underlying, spot, prefetch=None, prazo=15):
             if l.get('opt_type') not in ('CALL', 'PUT') or not l.get('expiration_date'):
                 continue
             ref = por_simbolo.get((l.get('ticker') or '').upper()) or {}
+            _ds = str(ref.get('due_date') or ref.get('expiration_date') or '')[:10]
+            l['exp_serie'] = _ds if len(_ds) == 10 else None      # vencimento real da série (p/ conferir o informado)
             strike = float(ref.get('strike') or l.get('strike') or 0)
             if strike <= 0:
                 continue
@@ -5123,7 +5125,8 @@ def api_simulacao_teoricos():
         except Exception:
             spot = None
     _legs_com_teorico(legs, underlying, spot)
-    return jsonify({'spot': spot, 'legs': [{'teorico': l.get('teorico'), 'strike_serie': l.get('strike_serie')} for l in legs]})
+    return jsonify({'spot': spot, 'legs': [{'teorico': l.get('teorico'), 'strike_serie': l.get('strike_serie'),
+                                                'exp_serie': l.get('exp_serie')} for l in legs]})
 
 
 _OPLAB_TEOR_KEYS = ('bs', 'theoretical_price', 'theoretical', 'theo', 'black_scholes', 'bs_price',

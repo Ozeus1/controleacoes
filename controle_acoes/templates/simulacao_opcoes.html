@@ -500,6 +500,16 @@
         Roda do mouse para zoom · arraste para mover · duplo clique para resetar
     </p>
 
+    {# ── Gráfico do ativo embutido (MyChart, o mesmo da tela de Payoff), aberto sob demanda ── #}
+    <div style="margin-top:.9rem;">
+        <button type="button" id="sim-graf-toggle" onclick="simGraficoAtivo()"
+                style="background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:.2rem 0;font-size:.82rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;"
+                title="Abre o gráfico do ativo (candles, médias, volume, zoom e linhas) aqui na página">
+            <span id="sim-graf-seta">▸</span> 📈 Gráfico do ativo — <span id="sim-graf-ativo">{{ sim.underlying if sim else '' }}</span>
+        </button>
+        <div id="sim-graf-host" style="display:none;margin-top:.5rem;"></div>
+    </div>
+
 </div>
 
 {# ── Modal: escolher opção da cadeia (botão 🔎 de cada perna) ── #}
@@ -1740,6 +1750,23 @@ function atualizaTeoricos(force) {
             .catch(function() {});
     }, force ? 0 : 600);
 }
+
+// ── Gráfico do ativo embutido sob o payoff (MyChart, como na tela de Payoff) ─
+window.simGraficoAtivo = function () {
+    var host = document.getElementById('sim-graf-host'), seta = document.getElementById('sim-graf-seta');
+    var ativo = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
+    document.getElementById('sim-graf-ativo').textContent = ativo;
+    var abrir = host.style.display === 'none' || host.dataset.ativo !== ativo;
+    if (host.style.display !== 'none' && host.dataset.ativo === ativo) abrir = false;
+    if (!abrir) { host.style.display = 'none'; seta.textContent = '▸'; return; }
+    if (!ativo) { alert('Informe o Ativo Subjacente antes de abrir o gráfico.'); return; }
+    host.style.display = 'block'; seta.textContent = '▾';
+    if (!(window.MyChart && MyChart.embed)) { host.innerHTML = '<div style="color:var(--text-secondary);font-size:.85rem;">Gráfico indisponível: recarregue a página.</div>'; return; }
+    host.dataset.ativo = ativo;
+    var preco = window.__simSpot > 0 ? window.__simSpot : null;
+    MyChart.embed(host, ativo, false, preco ? { price: preco, change: window.__simSpotChg } : null, { compacto: false });
+    host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
 
 // ── Editar no simulador da Cadeia de Opções (aceita qualquer estrutura) ──────
 function editarEmCadeia() {

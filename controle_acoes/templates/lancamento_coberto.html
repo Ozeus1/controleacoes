@@ -33,6 +33,19 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
 .metric-value.neg{color:#f87171;}
 #lc-add-input{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
   border-radius:5px;padding:.25rem .5rem;font-size:.82rem;width:110px;text-transform:uppercase;}
+.lc-flt{font-size:.82rem;color:var(--text-secondary);display:inline-flex;align-items:center;gap:.3rem;
+  white-space:nowrap;cursor:pointer;}
+.lc-flt select{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:5px;padding:.15rem .35rem;font-size:.8rem;}
+/* Painel "Atividade do dia" */
+#lc-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.6rem;margin:.4rem 0 .8rem;}
+.lc-card{background:var(--hover-bg);border:1px solid var(--border-color);border-radius:8px;padding:.6rem .8rem;}
+.lc-card .lbl{font-size:.72rem;color:var(--text-secondary);display:block;margin-bottom:.15rem;}
+.lc-card .val{font-size:1rem;font-weight:700;}
+.lc-card ul{list-style:none;margin:.2rem 0 0;padding:0;font-size:.78rem;}
+.lc-card li{display:flex;justify-content:space-between;gap:.5rem;padding:.08rem 0;}
+.lc-hoje{display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;margin-left:.3rem;
+  vertical-align:middle;}
 </style>
 {% endblock %}
 
@@ -72,11 +85,29 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <label style="font-size:.82rem;color:var(--text-secondary);display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap;cursor:pointer;">
         <input type="checkbox" id="lc-chk-itm" checked onchange="lcMoneyChanged()"> ITM
       </label>
+      <span style="width:1px;height:20px;background:var(--border-color);margin:0 .3rem;"></span>
+      <label class="lc-flt" title="Prazo mínimo até o vencimento">
+        Prazo mín.
+        <select id="lc-prazo" onchange="lcRefiltra()">
+          <option value="60">&gt; 60 dias</option>
+          <option value="90">≥ 3 meses</option>
+          <option value="180">≥ 6 meses</option>
+          <option value="365">≥ 1 ano</option>
+        </select>
+      </label>
+      <label class="lc-flt" id="lc-flt-hoje-wrap" style="display:none;"
+             title="Só séries cujo último negócio foi na sessão mais recente">
+        <input type="checkbox" id="lc-chk-hoje" onchange="lcRefiltra()"> Só negociadas hoje
+      </label>
+      <label class="lc-flt" title="Volume financeiro ≥ 3× a mediana das CALLs do ativo e ≥ R$ 10 mil">
+        <input type="checkbox" id="lc-chk-vol" onchange="lcRefiltra()"> Só volume acima do normal 🔥
+      </label>
     </div>
   </div>
 
   <div id="lc-loading">⏳ Varrendo a cadeia de opções (até 2 anos)…</div>
   <div id="lc-error"></div>
+  <div id="lc-resumo"></div>
   <div id="lc-results"></div>
 </div>
 
@@ -143,9 +174,66 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
            '<td class="' + cls + '">' + (r.boca_pct != null ? fmt(r.boca_pct, 1) + '%' : '—') + '</td>';
   }
 
+  function volK(v) { return v ? (v >= 1e6 ? fmt(v / 1e6, 2) + 'M' : fmt(v / 1000, 1) + 'k') : '—'; }
+  function varCel(v) {
+    if (v == null) return '—';
+    return '<span class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + fmt(v, 1) + '%</span>';
+  }
+
+  // Painel "Atividade do dia": volume total, séries negociadas, onde o
+  // dinheiro se concentrou (vencimentos) e os maiores negócios da sessão.
+  function renderResumo(d) {
+    var el = document.getElementById('lc-resumo');
+    var s = d.resumo;
+    if (!s || !s.n_series) { el.innerHTML = ''; return; }
+    var sessao = s.sessao ? dateBR(s.sessao) : null;
+    var h = '<div class="lc-card"><span class="lbl">Volume em CALLs longas' +
+              (sessao ? ' · sessão ' + sessao : '') + '</span>' +
+            '<span class="val">' + brl(s.vol_total) + '</span>' +
+            '<div style="font-size:.76rem;color:var(--text-secondary);margin-top:.2rem;">' +
+              s.n_series + ' séries negociadas' +
+              (s.n_hoje ? ' · ' + s.n_hoje + ' hoje' : '') +
+              (s.n_vol_alto ? ' · <span style="color:#fb923c;">' + s.n_vol_alto + ' 🔥</span>' : '') +
+            '</div></div>';
+    h += '<div class="lc-card"><span class="lbl">Onde o dinheiro se concentrou</span><ul>' +
+         (s.venc_top || []).map(function(v) {
+           return '<li><span>' + dateBR(v.exp) + '</span><span>' + volK(v.vol_fin) +
+                  ' <span style="color:var(--text-secondary);">(' + fmt(v.pct, 0) + '%)</span></span></li>';
+         }).join('') + '</ul></div>';
+    h += '<div class="lc-card" style="grid-column:span 2;min-width:0;"><span class="lbl">Maiores negócios da sessão</span><ul>' +
+         (s.maiores || []).map(function(m) {
+           return '<li><span><span class="lc-badge lc-pick" data-sym="' + m.symbol + '" style="cursor:pointer;" ' +
+                  'title="Clique para ver o detalhamento">' + m.symbol + '</span> ' +
+                  (m.vol_alto ? '🔥 ' : '') + brl(m.strike) + ' · ' + dateBR(m.exp) +
+                  ' <span style="color:var(--text-secondary);">(' + m.dc + 'd)</span></span>' +
+                  '<span>' + volK(m.vol_fin) + (m.trades ? ' · ' + m.trades + ' neg.' : '') +
+                  (m.var_dia != null ? ' · ' + varCel(m.var_dia) : '') + '</span></li>';
+         }).join('') + '</ul></div>';
+    el.innerHTML = h;
+  }
+
+  // Filtros client-side (não refazem a consulta à OpLab).
+  function filtrar(rows) {
+    var prazo = parseInt(document.getElementById('lc-prazo').value, 10) || 60;
+    var soHoje = document.getElementById('lc-chk-hoje').checked;
+    var soVol = document.getElementById('lc-chk-vol').checked;
+    return rows.filter(function(r) {
+      if (r.dc < prazo) return false;
+      if (soHoje && r.hoje !== true) return false;
+      if (soVol && !r.vol_alto) return false;
+      return true;
+    });
+  }
+  window.lcRefiltra = function() { if (window.__lcData) render(window.__lcData); };
+
   function render(d) {
     window.__lcData = d;
     d.rows.forEach(bocaPct);
+    renderResumo(d);
+    // "Só negociadas hoje" só aparece quando a OpLab trouxe a data do último negócio.
+    var temHoje = d.rows.some(function(r) { return r.hoje != null; });
+    document.getElementById('lc-flt-hoje-wrap').style.display = temHoje ? '' : 'none';
+    if (!temHoje) document.getElementById('lc-chk-hoje').checked = false;
     document.getElementById('lc-spot').innerHTML = d.ticker + ' ' + brl(d.spot) +
       (d.spot_change != null
         ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' +
@@ -156,8 +244,16 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         '<div style="color:var(--text-secondary);padding:1rem;">Nenhuma CALL negociada com taxa positiva até 2 anos.</div>';
       return;
     }
-    sortRows(d.rows);
-    var hasTrades = d.rows.some(function(r) { return r.trades > 0; });
+    var view = filtrar(d.rows.slice());
+    sortRows(view);
+    window.__lcView = view;
+    if (!view.length) {
+      document.getElementById('lc-results').innerHTML =
+        '<div style="color:var(--text-secondary);padding:1rem;">Nenhuma série atende aos filtros ' +
+        '(prazo / negociadas hoje / volume acima do normal). Afrouxe os filtros acima.</div>';
+      return;
+    }
+    var hasTrades = view.some(function(r) { return r.trades > 0; });
     var cols = [
       ['symbol',   'CALL (venda)', ''],
       ['exp',      'Vencimento', ''],
@@ -176,7 +272,9 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       ['taxa_aa',  'Taxa a.a.', ''],
       ['vs_selic', 'vs Selic per.', ''],
       ['delta',    'Δ', ''],
-      ['vol_fin',  'Vol. fin.', '']
+      ['vol_fin',  'Vol. fin.', 'Volume financeiro negociado na sessão'],
+      ['vol_rel',  'Vol. rel.', 'Volume financeiro ÷ mediana das CALLs negociadas do ativo (🔥 ≥ 3× e ≥ R$ 10 mil)'],
+      ['var_dia',  'Var. dia', 'Variação % do prêmio na sessão (último vs. fechamento anterior)']
     ];
     if (hasTrades) cols.push(['trades', 'Negócios', 'Quantidade de negócios realizados na série (dado da OpLab)']);
     var h = '<div class="lc-wrap"><table class="lc-tab"><thead><tr><th>#</th>';
@@ -187,11 +285,14 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
            ' style="cursor:pointer;user-select:none;">' + c[1] + arrow + '</th>';
     });
     h += '</tr></thead><tbody>';
-    d.rows.forEach(function(r, j) {
+    view.forEach(function(r, j) {
       var isItm = r.itm_pct > 0;
       h += '<tr data-i="' + j + '" title="Clique para ver o detalhamento">' +
         '<td>' + (j + 1) + '</td>' +
-        '<td><span class="lc-badge">' + r.symbol + '</span></td>' +
+        '<td><span class="lc-badge">' + r.symbol + '</span>' +
+            (r.vol_alto ? ' <span title="Volume ' + fmt(r.vol_rel, 1) + '× a mediana das CALLs do ativo">🔥</span>' : '') +
+            (r.hoje ? '<span class="lc-hoje" title="Negociada na última sessão' +
+                      (r.ult_neg ? ' (' + dateBR(r.ult_neg) + ')' : '') + '"></span>' : '') + '</td>' +
         '<td>' + dateBR(r.exp) + '</td><td>' + r.dc + 'd</td>' +
         '<td>' + brl(r.strike) + '</td>' +
         '<td class="' + (isItm ? 'neg' : 'pos') + '">' + (isItm ? '−' : '+') + fmt(Math.abs(r.itm_pct), 1) + '% ' + (isItm ? 'ITM' : 'OTM') + '</td>' +
@@ -206,15 +307,19 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         '<td class="pos">' + (r.taxa_aa != null ? fmt(r.taxa_aa, 1) + '%' : '—') + '</td>' +
         '<td class="' + (r.vs_selic >= 0 ? 'pos' : 'neg') + '">' + (r.vs_selic >= 0 ? '+' : '') + fmt(r.vs_selic) + ' p.p.</td>' +
         '<td>' + fmt(r.delta, 1) + '</td>' +
-        '<td>' + (r.vol_fin ? fmt(r.vol_fin / 1000, 1) + 'k'
+        '<td>' + (r.vol_fin ? volK(r.vol_fin)
                 : (r.vol_qtd ? fmt(r.vol_qtd, 0) + ' un.' : '—')) + '</td>' +
+        '<td' + (r.vol_alto ? ' style="color:#fb923c;font-weight:700;"' : '') + '>' +
+            (r.vol_rel != null ? fmt(r.vol_rel, 1) + '×' : '—') + '</td>' +
+        '<td>' + varCel(r.var_dia) + '</td>' +
         (hasTrades ? '<td>' + (r.trades ? fmt(r.trades, 0) : '—') + '</td>' : '') +
         '</tr>';
     });
     h += '</tbody></table></div>';
-    if (d.total > d.rows.length) {
-      h += '<p style="font-size:.78rem;color:var(--text-secondary);margin-top:.5rem;">Mostrando as ' +
-           d.rows.length + ' melhores taxas de ' + d.total + ' séries negociadas (mensais, venc. &gt; 60 dias).</p>';
+    if (d.total > d.rows.length || view.length < d.rows.length) {
+      h += '<p style="font-size:.78rem;color:var(--text-secondary);margin-top:.5rem;">Mostrando ' +
+           view.length + ' de ' + d.total + ' séries negociadas (mensais, venc. &gt; 60 dias' +
+           (d.total > d.rows.length ? '; até 10 melhores taxas por vencimento' : '') + ').</p>';
     }
     document.getElementById('lc-results').innerHTML = h;
   }
@@ -265,6 +370,7 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('lc-error').style.display = 'none';
     document.getElementById('lc-results').innerHTML = '';
     document.getElementById('lc-spot').innerHTML = '';
+    document.getElementById('lc-resumo').innerHTML = '';
     fetch('/api/lancamento-coberto/' + encodeURIComponent(ticker) + '?m=' + lcMoney())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
@@ -289,7 +395,10 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   function refreshModal() {
     var d = window.__lcData;
     var modal = document.getElementById('lc-modal');
-    var r = d.rows[parseInt(modal.dataset.i)];
+    var r = modal.dataset.sym
+      ? d.rows.filter(function(x) { return x.symbol === modal.dataset.sym; })[0]       // aberto pelo quadro "Maiores negócios"
+      : (window.__lcView || d.rows)[parseInt(modal.dataset.i)];                         // índice da lista exibida (filtrada)
+    if (!r) return;
     var qty = parseInt(document.getElementById('lcm-qty').value) || 100;
     document.getElementById('lcm-title').textContent =
       'Lançamento Coberto ' + d.ticker + ' — ' + r.symbol + ' K=' + brl(r.strike) + ' · ' + dateBR(r.exp);
@@ -327,7 +436,20 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var tr = ev.target.closest('tr[data-i]');
     if (!tr) return;
     var modal = document.getElementById('lc-modal');
+    delete modal.dataset.sym;
     modal.dataset.i = tr.dataset.i;
+    refreshModal();
+    modal.style.display = 'flex';
+  });
+  // Ticker no quadro "Maiores negócios da sessão" → mesmo detalhamento da linha da tabela.
+  document.getElementById('lc-resumo').addEventListener('click', function(ev) {
+    var b = ev.target.closest('.lc-pick');
+    if (!b || !window.__lcData) return;
+    var sym = b.dataset.sym;
+    var achou = window.__lcData.rows.some(function(x) { return x.symbol === sym; });
+    if (!achou) { window.location.href = '/busca-opcao?t=' + encodeURIComponent(sym); return; }
+    var modal = document.getElementById('lc-modal');
+    modal.dataset.sym = sym;
     refreshModal();
     modal.style.display = 'flex';
   });

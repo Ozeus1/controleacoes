@@ -9110,6 +9110,41 @@ def api_lancamento_coberto(ticker):
     r_cont = math.log(1 + selic / 100.0)
     _ewma_lc = _oplab_ewma(ticker, token)
 
+    # Atividade da sessão (mesmo critério da Venda de PUT Longa): data do último
+    # negócio da série e volume relativo à mediana das CALLs negociadas do ativo.
+    from datetime import timezone as _tzmod
+    _tz_brt = _tzmod(timedelta(hours=-3))
+
+    def _ts_date(o):
+        for k in ('last_trade_at', 'last_trade_date', 'traded_at', 'time', 'updated_at'):
+            v = o.get(k)
+            if v in (None, '', 0):
+                continue
+            if isinstance(v, (int, float)):
+                try:
+                    return datetime.fromtimestamp(v / 1000 if v > 1e11 else v, tz=_tz_brt).date()
+                except (OverflowError, OSError, ValueError):
+                    continue
+            try:
+                return _date.fromisoformat(str(v)[:10])
+            except ValueError:
+                continue
+        return None
+
+    def _fnum(v):
+        try:
+            return float(v or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    _vols_call = sorted(
+        _fnum(o.get('financial_volume') or o.get('volume_financial'))
+        for o in opt_list
+        if 'PUT' not in str(o.get('category') or o.get('type') or '').upper()
+        and _fnum(o.get('financial_volume') or o.get('volume_financial')) > 0
+    )
+    vol_mediana = _vols_call[len(_vols_call) // 2] if _vols_call else 0.0
+
     def _third_friday(y, m):
         count, day = 0, 1
         while True:
@@ -9186,6 +9221,13 @@ def api_lancamento_coberto(ticker):
         bid = float(o.get('bid') or 0)
         ask = float(o.get('ask') or 0)
 
+        var_dia = o.get('variation')
+        try:
+            var_dia = round(float(var_dia), 2) if var_dia not in (None, '') else None
+        except (TypeError, ValueError):
+            var_dia = None
+        vol_rel = round(vol_fin / vol_mediana, 1) if vol_mediana > 0 and vol_fin > 0 else None
+
         rows.append({
             'symbol':    sym,
             'exp':       due,
@@ -9193,6 +9235,10 @@ def api_lancamento_coberto(ticker):
             'strike':    round(strike, 2),
             'itm_pct':   round((spot - strike) / spot * 100, 1),   # >0 = ITM
             'premium':   round(close, 2),
+            'var_dia':   var_dia,
+            'vol_rel':   vol_rel,
+            'vol_alto':  bool(vol_rel is not None and vol_rel >= 3 and vol_fin >= 10000),
+            '_ts':       _ts_date(o),
             'teorico':   _teorico_serie(o, spot, strike, due, True, _ewma_lc, selic),
             'bid':       round(bid, 2) if bid else None,
             'ask':       round(ask, 2) if ask else None,
@@ -9206,6 +9252,38 @@ def api_lancamento_coberto(ticker):
             'vol_qtd':   round(vol_qtd, 0),
             'trades':    int(trades) if trades > 0 else 0,
         })
+
+    # "Negociada hoje": sessão de referência = data mais recente de último negócio.
+    datas = [r['_ts'] for r in rows if r['_ts']]
+    sessao = max(datas) if datas else None
+    for r in rows:
+        r['hoje'] = (r['_ts'] == sessao) if (sessao and r['_ts']) else None
+        r['ult_neg'] = r['_ts'].isoformat() if r['_ts'] else None
+        del r['_ts']
+
+    # Resumo da atividade do dia (sobre TODAS as séries, antes do corte)
+    vol_total = sum(r['vol_fin'] for r in rows)
+    por_venc = {}
+    for r in rows:
+        por_venc[r['exp']] = por_venc.get(r['exp'], 0.0) + r['vol_fin']
+    venc_top = sorted(por_venc.items(), key=lambda kv: -kv[1])[:3]
+    resumo = {
+        'vol_total':  round(vol_total, 2),
+        'n_series':   len(rows),
+        'n_hoje':     sum(1 for r in rows if r['hoje']),
+        'n_vol_alto': sum(1 for r in rows if r['vol_alto']),
+        'sessao':     sessao.isoformat() if sessao else None,
+        'vol_mediana': round(vol_mediana, 2),
+        'venc_top':   [{'exp': e, 'vol_fin': round(v, 2),
+                        'pct': round(v / vol_total * 100, 1) if vol_total else 0}
+                       for e, v in venc_top],
+        'maiores':    [{'symbol': r['symbol'], 'exp': r['exp'], 'dc': r['dc'],
+                        'strike': r['strike'], 'vol_fin': r['vol_fin'],
+                        'trades': r['trades'], 'var_dia': r['var_dia'],
+                        'vol_alto': r['vol_alto']}
+                       for r in sorted(rows, key=lambda x: -x['vol_fin'])[:5]
+                       if r['vol_fin'] > 0],
+    }
 
     rows.sort(key=lambda x: -x['taxa_ex'])
     # No máximo 10 alternativas por vencimento
@@ -9223,6 +9301,7 @@ def api_lancamento_coberto(ticker):
         'selic':       round(selic, 2),
         'rows':        capped[:60],
         'total':       len(rows),
+        'resumo':      resumo,
     })
 
 

@@ -191,7 +191,8 @@ table.pl-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
          }).join('') + '</ul></div>';
     h += '<div class="pl-card" style="grid-column:span 2;min-width:0;"><span class="lbl">Maiores negócios da sessão</span><ul>' +
          (s.maiores || []).map(function(m) {
-           return '<li><span><span class="pl-badge">' + m.symbol + '</span> ' +
+           return '<li><span><span class="pl-badge pl-pick" data-sym="' + m.symbol + '" style="cursor:pointer;" ' +
+                  'title="Clique para ver o detalhamento">' + m.symbol + '</span> ' +
                   (m.vol_alto ? '🔥 ' : '') + brl(m.strike) + ' · ' + dateBR(m.exp) +
                   ' <span style="color:var(--text-secondary);">(' + m.dc + 'd)</span></span>' +
                   '<span>' + volK(m.vol_fin) + (m.trades ? ' · ' + m.trades + ' neg.' : '') +
@@ -407,7 +408,10 @@ table.pl-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   function refreshModal() {
     var d = window.__plData;
     var modal = document.getElementById('pl-modal');
-    var r = (window.__plView || d.rows)[parseInt(modal.dataset.i)];   // índice da lista exibida (filtrada)
+    var r = modal.dataset.sym
+      ? d.rows.filter(function(x) { return x.symbol === modal.dataset.sym; })[0]       // aberto pelo quadro "Maiores negócios"
+      : (window.__plView || d.rows)[parseInt(modal.dataset.i)];                         // índice da lista exibida (filtrada)
+    if (!r) return;
     var qty = parseInt(document.getElementById('plm-qty').value) || 100;
     document.getElementById('plm-title').textContent =
       'Venda de PUT ' + d.ticker + ' — ' + r.symbol + ' K=' + brl(r.strike) + ' · ' + dateBR(r.exp);
@@ -457,7 +461,20 @@ table.pl-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var tr = ev.target.closest('tr[data-i]');
     if (!tr) return;
     var modal = document.getElementById('pl-modal');
+    delete modal.dataset.sym;
     modal.dataset.i = tr.dataset.i;
+    refreshModal();
+    modal.style.display = 'flex';
+  });
+  // Ticker no quadro "Maiores negócios da sessão" → mesmo detalhamento da linha da tabela.
+  document.getElementById('pl-resumo').addEventListener('click', function(ev) {
+    var b = ev.target.closest('.pl-pick');
+    if (!b || !window.__plData) return;
+    var sym = b.dataset.sym;
+    var achou = window.__plData.rows.some(function(x) { return x.symbol === sym; });
+    if (!achou) { window.location.href = '/busca-opcao?t=' + encodeURIComponent(sym); return; }
+    var modal = document.getElementById('pl-modal');
+    modal.dataset.sym = sym;
     refreshModal();
     modal.style.display = 'flex';
   });

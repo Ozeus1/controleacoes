@@ -1005,9 +1005,9 @@
                 title="Abre o gráfico do ativo (candles, médias, volume, zoom e linhas) aqui na página">
             <span id="pf-graf-seta">▸</span> 📈 Gráfico do ativo — {{ underlying }}
         </button>
-        <label style="margin-left:1rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
+        <label style="display:inline-flex;align-items:center;width:auto;margin:0 0 0 1rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
                title="Mostra no gráfico do ativo uma linha horizontal em cada breakeven do payoff">
-            <input type="checkbox" id="pf-chk-be" onchange="localStorage.setItem('graf-be', this.checked ? '1' : '0'); pfAplicaBE();"> Mostrar breakevens
+            <input type="checkbox" id="pf-chk-be" style="width:auto;display:inline-block;margin:0 .3rem 0 0;padding:0;vertical-align:middle;" onchange="localStorage.setItem('graf-be', this.checked ? '1' : '0'); pfAplicaBE();"> Mostrar breakevens
         </label>
         <div id="pf-graf-host" style="display:none;margin-top:.5rem;"></div>
     </div>

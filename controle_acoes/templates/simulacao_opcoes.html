@@ -507,6 +507,10 @@
                 title="Abre o gráfico do ativo (candles, médias, volume, zoom e linhas) aqui na página">
             <span id="sim-graf-seta">▸</span> 📈 Gráfico do ativo — <span id="sim-graf-ativo">{{ sim.underlying if sim else '' }}</span>
         </button>
+        <label style="margin-left:1rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
+               title="Mostra no gráfico do ativo uma linha horizontal em cada breakeven do payoff">
+            <input type="checkbox" id="sim-chk-be" onchange="localStorage.setItem('graf-be', this.checked ? '1' : '0'); simAplicaBE();"> Mostrar breakevens
+        </label>
         <div id="sim-graf-host" style="display:none;margin-top:.5rem;"></div>
     </div>
 
@@ -1131,6 +1135,8 @@ function drawChart(legs) {
     document.getElementById('m-gain').textContent=maxGain>1e7?'∞':fmtBRL(maxGain);
     document.getElementById('m-loss').textContent=maxLoss<-1e7?'-∞':fmtBRL(maxLoss);
     document.getElementById('m-be').textContent=bes.length?bes.map(fmtBRL).join(' / '):'—';
+    window.__pfBE = bes.slice();                              // alimenta os níveis do gráfico do ativo (checkbox)
+    if (window.simAplicaBE) window.simAplicaBE();
 
     // POP via log-normal (Black-Scholes)
     (function() {
@@ -1765,8 +1771,17 @@ window.simGraficoAtivo = function () {
     host.dataset.ativo = ativo;
     var preco = window.__simSpot > 0 ? window.__simSpot : null;
     MyChart.embed(host, ativo, false, preco ? { price: preco, change: window.__simSpotChg } : null, { compacto: false });
+    simAplicaBE();
     host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
+// Breakevens do payoff como linhas horizontais no gráfico do ativo (se o checkbox estiver marcado)
+window.simAplicaBE = function () {
+    var host = document.getElementById('sim-graf-host'), chk = document.getElementById('sim-chk-be');
+    if (!chk || !(window.MyChart && MyChart.setLevels)) return;
+    if (!host || host.style.display === 'none' || !host.dataset.ativo) return;
+    MyChart.setLevels(chk.checked ? (window.__pfBE || []).map(function (p) { return { price: p, label: 'BE' }; }) : []);
+};
+(function () { var c = document.getElementById('sim-chk-be'); if (c) c.checked = localStorage.getItem('graf-be') === '1'; })();
 
 // ── Editar no simulador da Cadeia de Opções (aceita qualquer estrutura) ──────
 function editarEmCadeia() {

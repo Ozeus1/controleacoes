@@ -1135,7 +1135,16 @@ function ensureModal() {
 
 // ── Abertura ──────────────────────────────────────────────────────────────────
 // Abre em janela (modal) — comportamento de sempre.
+// Níveis horizontais (ex.: breakevens do payoff) desenhados sobre os candles.
+// [{price, label, color}] — definidos pela página DEPOIS de open/embed (que os limpam).
+var _levels = [];
+MyChart.setLevels = function(arr) {
+    _levels = (arr || []).filter(function(l) { return l && isFinite(l.price) && l.price > 0; });
+    if (_state) _draw();
+};
+
 MyChart.open = function(ticker, isIntl, quote) {
+    _levels = [];
     _host = null;
     _abrir(ticker, isIntl, quote);
 };
@@ -1145,6 +1154,7 @@ MyChart.open = function(ticker, isIntl, quote) {
 // opts.compacto = false → área larga da página: cabeçalho completo (zoom, ferramentas, Graf, Investidor10) e gráfico mais baixo que largo.
 MyChart.embed = function(host, ticker, isIntl, quote, opts) {
     if (!host) return;
+    _levels = [];
     _host = host;
     _hostCompacto = !(opts && opts.compacto === false);
     _abrir(ticker, isIntl, quote);
@@ -1394,6 +1404,14 @@ function _draw() {
             if (vis[i].l < priceMin) priceMin = vis[i].l;
             if (vis[i].h > priceMax) priceMax = vis[i].h;
         }
+        // Níveis (breakevens) próximos entram na escala automática para não ficarem fora da tela
+        var _ref = vis[vis.length - 1].c;
+        _levels.forEach(function(lv) {
+            if (Math.abs(lv.price - _ref) / _ref <= 0.30) {
+                if (lv.price < priceMin) priceMin = lv.price;
+                if (lv.price > priceMax) priceMax = lv.price;
+            }
+        });
         var pad5 = (priceMax - priceMin) * 0.05 || priceMax * 0.01;
         priceMin -= pad5; priceMax += pad5;
     }
@@ -1462,6 +1480,21 @@ function _draw() {
         ctx.fillRect(xc - candleW/2, Math.min(yPx(c.o), yPx(c.c)),
                      candleW, Math.max(1, Math.abs(yPx(c.c) - yPx(c.o))));
     }
+
+    // Níveis horizontais (breakevens do payoff)
+    _levels.forEach(function(lv) {
+        if (lv.price < priceMin || lv.price > priceMax) return;
+        var yl = yPx(lv.price), colr = lv.color || '#f59e0b';
+        ctx.strokeStyle = colr; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, yl); ctx.lineTo(W - padR, yl); ctx.stroke();
+        ctx.setLineDash([]);
+        var txt = (lv.label || '') + ' ' + fmtPrice(lv.price);
+        ctx.font = 'bold 10px Inter,sans-serif';
+        var tw = ctx.measureText(txt).width + 8;
+        ctx.fillStyle = 'rgba(15,23,42,.9)'; ctx.fillRect(padL + 4, yl - 16, tw, 14);
+        ctx.fillStyle = colr; ctx.textAlign = 'left';
+        ctx.fillText(txt, padL + 8, yl - 5);
+    });
 
     // Linhas de tendência salvas — não desenha se estiverem ocultas para
     // este ticker (botão 👁), mas continuam salvas e clicáveis pra edição

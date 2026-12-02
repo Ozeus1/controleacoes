@@ -1005,6 +1005,10 @@
                 title="Abre o gráfico do ativo (candles, médias, volume, zoom e linhas) aqui na página">
             <span id="pf-graf-seta">▸</span> 📈 Gráfico do ativo — {{ underlying }}
         </button>
+        <label style="margin-left:1rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
+               title="Mostra no gráfico do ativo uma linha horizontal em cada breakeven do payoff">
+            <input type="checkbox" id="pf-chk-be" onchange="localStorage.setItem('graf-be', this.checked ? '1' : '0'); pfAplicaBE();"> Mostrar breakevens
+        </label>
         <div id="pf-graf-host" style="display:none;margin-top:.5rem;"></div>
     </div>
     {% endif %}
@@ -1291,6 +1295,8 @@ document.addEventListener('fullscreenchange', function () {
     document.getElementById('m-max-loss').textContent = maxLoss < -1e7 ? '-∞' : fmtBRL(maxLoss);
     document.getElementById('m-be').textContent =
         breakevens.length ? breakevens.map(fmtBRL).join(' / ') : '—';
+    window.__pfBE = breakevens.slice();                       // alimenta os níveis do gráfico do ativo (checkbox)
+    if (window.pfAplicaBE) window.pfAplicaBE();
     var pnlEl = document.getElementById('m-pnl');
     // fmtBRL usa valor absoluto; sem o sinal explícito, "R$ 21,00" em vermelho
     // era lido como lucro por quem não repara na cor.
@@ -1829,8 +1835,17 @@ window.pfGraficoAtivo = function () {
     var preco = cv && cv.dataset.spot !== '' ? parseFloat(cv.dataset.spot) : null;
     var var_ = cv && cv.dataset.change !== '' ? parseFloat(cv.dataset.change) : null;
     MyChart.embed(host, {{ underlying|upper|tojson }}, false, preco > 0 ? { price: preco, change: var_ } : null, { compacto: false });
+    pfAplicaBE();
     host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
+// Breakevens do payoff como linhas horizontais no gráfico do ativo (se o checkbox estiver marcado)
+window.pfAplicaBE = function () {
+    var host = document.getElementById('pf-graf-host'), chk = document.getElementById('pf-chk-be');
+    if (!chk || !(window.MyChart && MyChart.setLevels)) return;
+    if (!host || host.style.display === 'none') return;
+    MyChart.setLevels(chk.checked ? (window.__pfBE || []).map(function (p) { return { price: p, label: 'BE' }; }) : []);
+};
+(function () { var c = document.getElementById('pf-chk-be'); if (c) c.checked = localStorage.getItem('graf-be') === '1'; })();
 </script>
 {% endif %}
 {# ── Reverter: ordem inversa da montagem, no formato do Pnt (modal compartilhado: static/js/pnt_boca.js) ── #}

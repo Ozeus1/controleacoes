@@ -20,8 +20,9 @@
     <form method="POST" id="op-form">
         <input type="hidden" name="option_type" value="{{ option_type if option_type else (option.option_type if option else 'VENDA_CALL') }}">
 
-{% set auto = (not edit) and option_type in ('VENDA_PUT', 'VENDA_CALL') %}
-{% set eh_call = option_type == 'VENDA_CALL' %}
+{% set auto = (not edit) and option_type in ('VENDA_PUT', 'VENDA_CALL', 'COMPRA_CALL', 'COMPRA_PUT') %}
+{% set eh_call = option_type in ('VENDA_CALL', 'COMPRA_CALL') %}
+{% set eh_compra = option_type in ('COMPRA_CALL', 'COMPRA_PUT') %}
         {% if auto %}
         {# Venda a seco de PUT / venda coberta de CALL (cadastro novo): só ticker, quantidade, valor e data da venda;
            ativo objeto, strike e vencimento vêm da ficha da opção na OpLab. #}
@@ -31,17 +32,17 @@
                    style="text-transform: uppercase;" autocomplete="off" onblur="aoBuscar()">
         </div>
         <div class="form-group">
-            <label for="quantity">Quantidade Vendida</label>
+            <label for="quantity">{{ 'Quantidade Comprada' if eh_compra else 'Quantidade Vendida' }}</label>
             <input type="number" id="quantity" name="quantity" class="form-control" required min="1">
         </div>
         <div class="row">
             <div class="col-md-6 form-group">
-                <label for="sale_price">Valor de Venda / Prêmio Recebido (R$)</label>
+                <label for="sale_price">{{ 'Valor de Compra (Prêmio R$)' if eh_compra else 'Valor de Venda / Prêmio Recebido (R$)' }}</label>
                 <input type="text" id="sale_price" name="sale_price" class="form-control" required placeholder="0,00">
                 <small id="ao-ult" style="color: var(--text-secondary);"></small>
             </div>
             <div class="col-md-6 form-group">
-                <label for="entry_date">Data da Venda</label>
+                <label for="entry_date">{{ 'Data da Compra' if eh_compra else 'Data da Venda' }}</label>
                 <input type="date" id="entry_date" name="entry_date" class="form-control" required>
             </div>
         </div>
@@ -155,7 +156,7 @@
 {% endif %}
 </form>
 </div>
-{% if option_type in ('VENDA_PUT', 'VENDA_CALL') and not edit %}
+{% if auto %}
 <script>
 // Busca a ficha da opção (OpLab) e preenche ativo objeto, strike e vencimento.
 // Se o tipo da opção não bater com o da operação (CALL × PUT), avisa e limpa; se a busca falhar, libera os campos para digitar à mão.
@@ -184,8 +185,8 @@ function aoBuscar() {
                 st.textContent = '';
                 ['underlying_asset', 'strike_price', 'expiration_date'].forEach(function (id) { document.getElementById(id).value = ''; });
                 er.textContent = aoEhCall
-                    ? t + ' é uma PUT, não uma CALL. Para vender PUT use "Venda a Seco de Put"; ou confira o ticker da CALL.'
-                    : t + ' é uma CALL, não uma PUT. Para vender CALL use "Venda Coberta de Call"; ou confira o ticker da PUT.';
+                    ? t + ' é uma PUT, não uma CALL. Confira o ticker da CALL ou use o cadastro de PUT.'
+                    : t + ' é uma CALL, não uma PUT. Confira o ticker da PUT ou use o cadastro de CALL.';
                 er.style.display = 'block';
                 return;
             }
@@ -195,7 +196,9 @@ function aoBuscar() {
             st.textContent = '✓ ok';
             var u = document.getElementById('ao-ult');
             if (d.last) {
-                u.textContent = 'Último negócio: R$ ' + Number(d.last).toFixed(2).replace('.', ',');
+                u.textContent = 'Último negócio: R$ ' + Number(d.last).toFixed(2).replace('.', ',') +
+                    (d.ask ? ' · ask R$ ' + Number(d.ask).toFixed(2).replace('.', ',') : '') +
+                    (d.bid ? ' · bid R$ ' + Number(d.bid).toFixed(2).replace('.', ',') : '');
                 var sp = document.getElementById('sale_price');
                 if (!sp.value) sp.placeholder = Number(d.last).toFixed(2).replace('.', ',');
             }

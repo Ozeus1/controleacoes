@@ -28039,6 +28039,18 @@ def api_liquidez(ticker):
         delta_min = float(request.args.get('delta_min', '')) if request.args.get('delta_min', '') != '' else None
     except (TypeError, ValueError):
         delta_min = None
+    # Filtro opcional ITM / OTM (CALL ITM: strike < spot; PUT ITM: strike > spot)
+    _mon = request.args.get('moneyness', '').strip().lower()
+    if _mon in ('itm', 'otm') and spot_price:
+        _sp = float(spot_price)
+        def _is_itm(r, is_call):
+            k = r.get('strike')
+            if not k:
+                return False
+            return (k < _sp) if is_call else (k > _sp)
+        _want = (_mon == 'itm')
+        calls = [r for r in calls if _is_itm(r, True) == _want]
+        puts = [r for r in puts if _is_itm(r, False) == _want]
     if delta_min is not None:
         calls = [r for r in calls if r.get('delta') is not None and abs(r['delta']) > delta_min]
         puts = [r for r in puts if r.get('delta') is not None and abs(r['delta']) > delta_min]

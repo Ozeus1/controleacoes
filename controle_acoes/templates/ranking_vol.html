@@ -382,7 +382,10 @@
           <label class="liq-chk"><input type="checkbox" class="liq-nm" value="24"> 24</label>
           <label class="liq-chk"><input type="checkbox" id="liq-weekly"> + semanais</label>
         </div>
-        <div style="display:flex;align-items:center;gap:.4rem">
+        <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;justify-content:flex-end">
+          <span>Moneyness:</span>
+          <label class="liq-chk"><input type="checkbox" id="liq-itm" checked> ITM</label>
+          <label class="liq-chk"><input type="checkbox" id="liq-otm" checked> OTM</label>
           <label class="liq-chk"><input type="checkbox" id="liq-delta-on"> Somente |Delta| &gt;</label>
           <input type="number" id="liq-delta-val" value="0.30" step="0.05" min="0" max="1" style="width:70px;padding:.15rem .3rem;background:var(--input-bg,#0f172a);border:1px solid var(--border-color);color:var(--text-primary);border-radius:5px">
         </div>
@@ -755,6 +758,11 @@
     var c = document.querySelector('#modal-liquidez .liq-nm:checked');
     return c ? parseInt(c.value, 10) : 3;
   }
+  function _liqMoney(){
+    var i = document.getElementById('liq-itm'), o = document.getElementById('liq-otm');
+    if(!i || !o || i.checked === o.checked) return '';   // ambos (ou nenhum) = sem filtro
+    return i.checked ? 'itm' : 'otm';
+  }
   function _liqDeltaMin(){
     var on = document.getElementById('liq-delta-on'), v = document.getElementById('liq-delta-val');
     if(!on || !on.checked || !v || v.value === '') return null;
@@ -773,6 +781,14 @@
         // comportamento exclusivo: 3 / 6 / 12 / 24 (sempre um marcado)
         boxes.forEach(function(o){ o.checked = (o === b); });
         localStorage.setItem('liq-nmeses', b.value);
+        if(_liqCurrentTicker){ _liqSelectedExpiry = null; _loadLiqTicker(_liqCurrentTicker); }
+      });
+    });
+    ['liq-itm','liq-otm'].forEach(function(id){
+      var el = document.getElementById(id); if(!el) return;
+      var sv = localStorage.getItem(id); if(sv !== null) el.checked = (sv === '1');
+      el.addEventListener('change', function(){
+        localStorage.setItem(id, el.checked ? '1' : '0');
         if(_liqCurrentTicker){ _liqSelectedExpiry = null; _loadLiqTicker(_liqCurrentTicker); }
       });
     });
@@ -938,15 +954,15 @@
     _liqSyncSelect(ticker);
 
     var nMeses = _liqNMeses(), weekly = _liqWeekly();
-    var dMin = _liqDeltaMin();
-    var cacheKey = ticker + ':d' + (dMin == null ? '-' : dMin) + ':' + limit + ':' + nMeses + ':' + (weekly?'w':'m') + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
+    var dMin = _liqDeltaMin(), mon = _liqMoney();
+    var cacheKey = ticker + ':m' + (mon||'-') + ':d' + (dMin == null ? '-' : dMin) + ':' + limit + ':' + nMeses + ':' + (weekly?'w':'m') + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
     if(_liqCache[cacheKey]){
       if(isSearchSummary) _renderLiqSearchSummary(_liqCache[cacheKey]);
       else _renderLiq(_liqCache[cacheKey]);
       return;
     }
 
-    var params = 'limit=' + encodeURIComponent(limit) + '&n_meses=' + nMeses + '&weekly=' + (weekly ? 1 : 0) + (dMin != null ? '&delta_min=' + dMin : '');
+    var params = 'limit=' + encodeURIComponent(limit) + '&n_meses=' + nMeses + '&weekly=' + (weekly ? 1 : 0) + (dMin != null ? '&delta_min=' + dMin : '') + (mon ? '&moneyness=' + mon : '');
     if(isSearchSummary) params += '&summary=1';
     if(_liqMode === 'search' && _liqSelectedExpiry) params += '&expiry=' + encodeURIComponent(_liqSelectedExpiry);
 

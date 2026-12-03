@@ -696,6 +696,7 @@
   var _liqCurrentTicker = null;
   var _liqMode = 'normal';
   var _liqSelectedExpiry = null;
+  var _liqTodas = false;   // Busca ITM/OTM: todas as opções listadas, negociadas ou não
   function _setLiqIvVisible(show){
     document.querySelectorAll('#modal-liquidez .liq-table th.liq-vol-head, #modal-liquidez .liq-table td.liq-last-vol').forEach(function(el){
       el.style.display = show ? '' : 'none';
@@ -860,10 +861,10 @@
         '<td>'+fmtN(o.strike)+'</td>'+
         '<td>'+spotPctHtml+'</td>'+
         '<td>'+liqHtml+'</td>'+
-        '<td>'+fmtN(o.close)+'</td>'+
+        '<td>'+(o.close>0 ? fmtN(o.close) : '—')+'</td>'+
         '<td style="color:#fbbf24">'+fmtN(o.teorico)+'</td>'+
-        '<td>'+fmtN(o.bid)+'</td>'+
-        '<td>'+fmtN(o.ask)+'</td>'+
+        '<td>'+(o.bid>0 ? fmtN(o.bid) : '—')+'</td>'+
+        '<td>'+(o.ask>0 ? fmtN(o.ask) : '—')+'</td>'+
         '<td>'+(o.delta!=null ? fmtN(o.delta,2) : '—')+'</td>'+
         '<td class="liq-last-vol">'+(o.last_vol!=null ? fmtN(o.last_vol,2)+'%' : '—')+'</td>'+
         '<td class="liq-col-var" title="'+varText+'" style="color:'+varColor+'">'+varText+'</td>'+
@@ -914,10 +915,10 @@
     var html = '<div style="display:flex;flex-direction:column;gap:.55rem;width:100%">';
     html += '<div style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center">'
       + '<div style="background:var(--hover-bg,#334155);border-radius:6px;padding:.4rem .8rem">'
-      + 'Opções negociadas não vencidas: <strong>'+d.total_options+'</strong></div>'
+      + (_liqTodas ? 'Opções listadas não vencidas: ' : 'Opções negociadas não vencidas: ') + '<strong>'+d.total_options+'</strong></div>'
       + spotHtml + '</div>';
     if(!rows.length){
-      html += '<div style="color:var(--text-secondary);padding:.75rem 0">Nenhum vencimento com opções negociadas.</div>';
+      html += '<div style="color:var(--text-secondary);padding:.75rem 0">Nenhum vencimento com opções ' + (_liqTodas ? 'listadas' : 'negociadas') + '.</div>';
     }else{
       html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.45rem">';
       rows.forEach(function(r){
@@ -946,7 +947,7 @@
     document.getElementById('liq-title').textContent = '💧 Liquidez — ' + ticker;
     document.getElementById('liq-loading').style.display = 'block';
     if(_liqMode === 'search'){
-      document.getElementById('liq-title').textContent = 'Busca Liquidez — ' + ticker;
+      document.getElementById('liq-title').textContent = (_liqTodas ? 'Busca ITM / OTM — ' : 'Busca Liquidez — ') + ticker;
     }
     document.getElementById('liq-loading').textContent   = 'Buscando dados via OpLab…';
     document.getElementById('liq-tables').style.display  = 'none';
@@ -955,14 +956,14 @@
 
     var nMeses = _liqNMeses(), weekly = _liqWeekly();
     var dMin = _liqDeltaMin(), mon = _liqMoney();
-    var cacheKey = ticker + ':m' + (mon||'-') + ':d' + (dMin == null ? '-' : dMin) + ':' + limit + ':' + nMeses + ':' + (weekly?'w':'m') + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
+    var cacheKey = (_liqTodas ? 'T:' : '') + ticker + ':m' + (mon||'-') + ':d' + (dMin == null ? '-' : dMin) + ':' + limit + ':' + nMeses + ':' + (weekly?'w':'m') + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
     if(_liqCache[cacheKey]){
       if(isSearchSummary) _renderLiqSearchSummary(_liqCache[cacheKey]);
       else _renderLiq(_liqCache[cacheKey]);
       return;
     }
 
-    var params = 'limit=' + encodeURIComponent(limit) + '&n_meses=' + nMeses + '&weekly=' + (weekly ? 1 : 0) + (dMin != null ? '&delta_min=' + dMin : '') + (mon ? '&moneyness=' + mon : '');
+    var params = 'limit=' + encodeURIComponent(limit) + '&n_meses=' + nMeses + '&weekly=' + (weekly ? 1 : 0) + (dMin != null ? '&delta_min=' + dMin : '') + (mon ? '&moneyness=' + mon : '') + (_liqTodas ? '&todas=1' : '');
     if(isSearchSummary) params += '&summary=1';
     if(_liqMode === 'search' && _liqSelectedExpiry) params += '&expiry=' + encodeURIComponent(_liqSelectedExpiry);
 
@@ -1068,6 +1069,7 @@
   }
 
   window.openLiquidez = function(ticker){
+    _liqTodas = false;
     _liqMode = 'normal';
     _liqSelectedExpiry = null;
     var tickers = _visibleTickers();
@@ -1079,7 +1081,8 @@
     _loadLiqTicker(first);
   };
 
-  window.openBuscaLiquidez = function(ticker){
+  window.openBuscaLiquidez = function(ticker, todas){
+    _liqTodas = !!todas;
     _liqMode = 'search';
     _liqSelectedExpiry = null;
     var tickers = _visibleTickers();
@@ -1108,7 +1111,12 @@
     if(e.key==='Escape' && _liqModal.style.display==='flex') closeLiquidez();
   });
   if(new URLSearchParams(window.location.search).get('busca_liquidez')){
-    setTimeout(function(){ openBuscaLiquidez(); }, 80);
+    var _todasQ = !!new URLSearchParams(window.location.search).get('todas');
+    if(_todasQ){   // Busca ITM: abre só com ITM marcado (dá para mudar nos checkboxes)
+      var _i = document.getElementById('liq-itm'), _o = document.getElementById('liq-otm');
+      if(_i && _o){ _i.checked = true; _o.checked = false; }
+    }
+    setTimeout(function(){ openBuscaLiquidez(undefined, _todasQ); }, 80);
   }
 })();
 </script>

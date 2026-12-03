@@ -27838,6 +27838,8 @@ def api_liquidez(ticker):
     except (TypeError, ValueError):
         n_meses = 3
     include_weekly = request.args.get('weekly', '0') == '1'
+    # Busca ITM: lista TODAS as opções da cadeia, negociadas ou não
+    todas = request.args.get('todas') == '1'
     token  = Settings.get_value('oplab_token', user_id=current_user.id)
     if not token:
         return jsonify({'error': 'Token OpLab não configurado. Configure em Perfil → OpLab.'}), 400
@@ -27928,7 +27930,7 @@ def api_liquidez(ticker):
         # "Strike com negócio": exige volume financeiro > 0 no pregão, não só
         # um close antigo de quando a série ainda era negociada — senão a
         # tabela mostra série parada como se tivesse liquidez hoje.
-        if close <= 0 or volume <= 0:
+        if not todas and (close <= 0 or volume <= 0):
             continue
         open_int = o.get('open_interest') or o.get('openInterest') or 0
         var_pct  = o.get('variation') or o.get('change') or o.get('pct_change') or 0
@@ -28057,11 +28059,12 @@ def api_liquidez(ticker):
         except Exception:
             row['teorico'] = None
         # Delta: se a OpLab não mandou, calcula por Black-Scholes com a VI da opção
-        if row.get('delta') is None and spot_price and row.get('strike') and row.get('last_vol'):
+        _iv_d = row.get('last_vol') or (_ewma_liq if todas else None)   # sem negócio: usa a vol. do ativo (EWMA)
+        if row.get('delta') is None and spot_price and row.get('strike') and _iv_d:
             try:
                 _T = max((datetime.strptime(str(row['due_date'])[:10], '%Y-%m-%d').date() - date.today()).days, 0) / 252.0
                 _g = _bs_greeks(float(spot_price), float(row['strike']), _T,
-                                math.log(1 + _selic() / 100), float(row['last_vol']) / 100.0,
+                                math.log(1 + _selic() / 100), float(_iv_d) / 100.0,
                                 'PUT' if 'PUT' in str(row.get('category') or '').upper() else 'CALL')
                 if _g.get('delta') is not None:
                     row['delta'] = round(_g['delta'], 3)
@@ -28125,6 +28128,10 @@ def api_liquidez(ticker):
     # Ordena por volume desc, retorna o limite selecionado de cada lado
     calls.sort(key=lambda x: x['volume'], reverse=True)
     puts.sort(key=lambda x: x['volume'], reverse=True)
+    if todas and spot_price:
+        # sem volume para ordenar: os strikes mais próximos do spot primeiro
+        calls.sort(key=lambda x: abs((x.get('strike') or 0) - spot_price))
+        puts.sort(key=lambda x: abs((x.get('strike') or 0) - spot_price))
 
     def _top_by_expiry(rows):
         """Top N (por volume) DENTRO DE CADA VENCIMENTO, não globalmente —
@@ -28166,6 +28173,7 @@ def api_liquidez(ticker):
         'spot_price':     spot_price,
         'spot_change':    spot_change,
         'due_dates':      due_dates,
+        'todas':          todas,
     })
 
 

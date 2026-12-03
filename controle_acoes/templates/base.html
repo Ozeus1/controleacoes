@@ -329,7 +329,9 @@
                             </a>
                             <div class="nav-dropdown-menu nav-submenu">
                                 <a href="{{ url_for('ranking_volatilidade', busca_liquidez=1) }}"
-                                   class="{{ 'active' if request.endpoint == 'ranking_volatilidade' and request.args.get('busca_liquidez') else '' }}">💧 Liquidez</a>
+                                   class="{{ 'active' if request.endpoint == 'ranking_volatilidade' and request.args.get('busca_liquidez') and not request.args.get('todas') else '' }}">💧 Liquidez</a>
+                                <a href="{{ url_for('ranking_volatilidade', busca_liquidez=1, todas=1) }}"
+                                   class="{{ 'active' if request.endpoint == 'ranking_volatilidade' and request.args.get('todas') else '' }}">🎚️ ITM / OTM</a>
                                 <a href="{{ url_for('busca_opcao') }}"
                                    class="{{ 'active' if request.endpoint == 'busca_opcao' else '' }}">🔍 Opções</a>
                                 {# Estruturas: uma página só, com as abas Comuns / Avançadas (busca_operacoes e busca_operacoes_avancadas) #}

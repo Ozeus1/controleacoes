@@ -14072,12 +14072,20 @@ def api_fyt_scc():
         alvo = float(str(request.args.get('taxa') or '3').replace(',', '.'))
     except ValueError:
         alvo = 3.0
-    exp_iso = (request.args.get('exp') or '')[:10]
     from datetime import date as _d
-    try:
-        _d.fromisoformat(exp_iso)
-    except ValueError:
+    exps = []
+    for _e in str(request.args.get('exp') or '').split(','):
+        _e = _e.strip()[:10]
+        try:
+            _d.fromisoformat(_e)
+        except ValueError:
+            continue
+        if _e not in exps:
+            exps.append(_e)
+    exps = exps[:8]
+    if not exps:
         return jsonify({'error': 'Informe o vencimento.'}), 400
+    exp_iso = exps[0]
     uid = current_user.id
     token = Settings.get_value('oplab_token', user_id=uid)
     if not token:
@@ -14089,24 +14097,25 @@ def api_fyt_scc():
     # Filtro opcional: só ativos em alta no dia (variação > 0)
     so_alta = request.args.get('so_alta') == '1'
     n_antes = len(tickers)
-    if so_alta:
-        vars_dia = {}
-        if usar_brapi_scc:
+    # Variação do dia de cada ativo (coluna Var% e filtro "só em alta")
+    vars_dia = {}
+    if usar_brapi_scc:
+        try:
+            for tk, info in (get_quotes(list(tickers), user_id=uid) or {}).items():
+                if info:
+                    vars_dia[tk.upper()] = info.get('change_percent')
+        except Exception:
+            app.logger.exception('scc var_dia: BRAPI falhou')
+    else:
+        from concurrent.futures import ThreadPoolExecutor as _TPE
+        def _vd(tk):
             try:
-                for tk, info in (get_quotes(list(tickers), user_id=uid) or {}).items():
-                    if info:
-                        vars_dia[tk.upper()] = info.get('change_percent')
+                return tk, _spot_oplab(tk, token)[1]
             except Exception:
-                app.logger.exception('scc so_alta: BRAPI falhou')
-        else:
-            from concurrent.futures import ThreadPoolExecutor as _TPE
-            def _vd(tk):
-                try:
-                    return tk, _spot_oplab(tk, token)[1]
-                except Exception:
-                    return tk, None
-            with _TPE(max_workers=8) as _ex:
-                vars_dia = dict(_ex.map(_vd, list(tickers)))
+                return tk, None
+        with _TPE(max_workers=8) as _ex:
+            vars_dia = dict(_ex.map(_vd, list(tickers)))
+    if so_alta:
         def _em_alta(tk):
             try:
                 return float(vars_dia.get(tk)) > 0
@@ -14118,21 +14127,30 @@ def api_fyt_scc():
     from concurrent.futures import ThreadPoolExecutor
 
     def _one(tk):
-        try:
-            return _scc_ativo(tk, exp_iso, op, alvo, token, uid, selic, market_open, spots.get(tk))
-        except Exception:
-            app.logger.exception('scc %s', tk)
-            return None
+        out = []
+        for ex_iso in exps:
+            try:
+                r = _scc_ativo(tk, ex_iso, op, alvo, token, uid, selic, market_open, spots.get(tk))
+            except Exception:
+                app.logger.exception('scc %s', tk)
+                r = None
+            if r:
+                try:
+                    r['var_dia'] = round(float(vars_dia.get(tk)), 2) if vars_dia.get(tk) is not None else None
+                except (TypeError, ValueError):
+                    r['var_dia'] = None
+                out.append(r)
+        return out
 
     with ThreadPoolExecutor(max_workers=6) as ex:
-        res = [r for r in ex.map(_one, tickers) if r]
+        res = [r for lst in ex.map(_one, tickers) for r in lst]
     if op == 'taxa':
         res.sort(key=lambda r: (abs(r['lucro'] - alvo), -r['prot']))
     elif op == 'atm':
         res.sort(key=lambda r: -r['lucro'])
     else:
         res.sort(key=lambda r: (abs(r['prot'] - alvo), -r['dist']))
-    return jsonify({'op': op, 'taxa': alvo, 'exp': exp_iso, 'rows': res[:80], 'total': len(res),
+    return jsonify({'op': op, 'taxa': alvo, 'exp': exp_iso, 'rows': res[:80 * len(exps)], 'total': len(res), 'multi_exp': len(exps) > 1,
                     'varridos': len(tickers), 'varridos_total': n_antes, 'so_alta': so_alta,
                     'market_open': market_open})
 

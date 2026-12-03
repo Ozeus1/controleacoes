@@ -874,8 +874,11 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-cc-taxa"><option value="1">Taxa de ~1%</option><option value="2">Taxa de ~2%</option><option value="3" selected>Taxa de ~3%</option><option value="4">Taxa de ~4%</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-cc-exp">Vencimento</label>
-        <select id="fyt-cc-exp"></select>
+        <label for="fyt-cc-exp-btn">Vencimento(s)</label>
+        <div class="fyt-ms" id="fyt-cc-exp-ms">
+          <button type="button" class="fyt-ms-btn" id="fyt-cc-exp-btn">Selecione...</button>
+          <div class="fyt-ms-lista" id="fyt-cc-exp-lista" style="display:none;"></div>
+        </div>
       </div>
     </div>
 
@@ -4998,8 +5001,27 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     return out;
   }
   window.__CC = (function() {
-    var elOp = document.getElementById('fyt-cc-op'), elTx = document.getElementById('fyt-cc-taxa'), elEx = document.getElementById('fyt-cc-exp');
-    elEx.innerHTML = fytSextas(14).map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
+    var elOp = document.getElementById('fyt-cc-op'), elTx = document.getElementById('fyt-cc-taxa');
+    var exBtn = document.getElementById('fyt-cc-exp-btn'), exLista = document.getElementById('fyt-cc-exp-lista');
+    var exOpts = fytSextas(14);
+    exLista.innerHTML = exOpts.map(function(e, i) {
+      return '<label><input type="checkbox" class="fyt-cc-exp-chk" value="' + e.iso + '"' + (i === 0 ? ' checked' : '') + '> ' + e.label + '</label>';
+    }).join('');
+    function exSel() {
+      return Array.prototype.slice.call(exLista.querySelectorAll('.fyt-cc-exp-chk:checked')).map(function(c) { return c.value; });
+    }
+    function exAtualiza() {
+      var v = exSel();
+      exBtn.textContent = !v.length ? 'Selecione...' : (v.length === 1 ? exOpts.filter(function(e) { return e.iso === v[0]; })[0].label : v.length + ' vencimentos');
+    }
+    exBtn.addEventListener('click', function(ev) { ev.stopPropagation(); exLista.style.display = exLista.style.display === 'none' ? '' : 'none'; });
+    exLista.addEventListener('click', function(ev) { ev.stopPropagation(); });
+    exLista.addEventListener('change', function(ev) {
+      if (!exSel().length && ev.target) ev.target.checked = true;   // sempre pelo menos um
+      exAtualiza();
+    });
+    document.addEventListener('click', function() { exLista.style.display = 'none'; });
+    exAtualiza();
     function sync() {
       document.getElementById('fyt-cc-taxa-wrap').style.display = (elOp.value === 'atm') ? 'none' : '';
       elTx.options[0].textContent = (elOp.value === 'otm') ? 'Prêmio de ~1%' : 'Taxa de ~1%';
@@ -5008,7 +5030,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       elTx.options[3].textContent = (elOp.value === 'otm') ? 'Prêmio de ~4%' : 'Taxa de ~4%';
     }
     elOp.addEventListener('change', sync);
-    return {sync: sync, query: function() { return new URLSearchParams({op: elOp.value, taxa: elTx.value, exp: elEx.value}); }};
+    return {sync: sync, query: function() { return new URLSearchParams({op: elOp.value, taxa: elTx.value, exp: exSel().join(',')}); }};
   })();
 
   function buscarScc() {
@@ -5038,14 +5060,16 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     h += '<div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.4rem;">' + d.rows.length + ' de ' + d.varridos + ' ativos' + (d.so_alta ? ' em alta no dia (de ' + d.varridos_total + ' da lista)' : '') +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') + '</div>';
-    h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr><th style="text-align:left;">Ativo</th><th>Spot</th><th style="text-align:left;">Opção</th><th>Strike</th>' +
+    h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr><th style="text-align:left;">Ativo</th><th>Spot</th><th title="Variação do dia do ativo">Var%</th><th style="text-align:left;">Opção</th>' + (d.multi_exp ? '<th>Venc.</th>' : '') + '<th>Strike</th>' +
       '<th title="Strike ÷ spot − 1: negativo = ITM">Dist. Spot</th><th title="Valor recebido pela CALL vendida">Prêmio</th>' +
       '<th title="Quanto o ativo pode cair até o breakeven (spot − prêmio)">% Proteção</th>' +
       '<th title="(strike + prêmio − spot) ÷ spot, e o equivalente em % do CDI do período">% Lucro máx. | Taxa</th></tr></thead><tbody>';
     d.rows.forEach(function(r, i) {
       h += '<tr data-i="' + i + '" title="Clique para ver o detalhamento">' +
         '<td style="text-align:left;color:#60a5fa;">' + r.ativo + '</td><td>' + brl(r.spot) + '</td>' +
+        '<td class="' + (r.var_dia > 0 ? 'pos' : (r.var_dia < 0 ? 'neg' : '')) + '">' + (r.var_dia != null ? (r.var_dia > 0 ? '+' : '') + fmt(r.var_dia) + '%' : '—') + '</td>' +
         '<td style="text-align:left;white-space:nowrap;"><span class="neg">−' + r.symbol + '</span> ' + b4Estilo(r.estilo) + (r.src === 'ultimo' ? ' <span style="font-size:.68rem;color:var(--text-secondary);">últ.</span>' : '') + '</td>' +
+        (d.multi_exp ? '<td>' + dateBR(r.exp) + '</td>' : '') +
         '<td>' + brl(r.strike) + '</td><td class="' + (r.dist < 0 ? 'pos' : '') + '">' + fmt(r.dist) + '%</td><td>' + brl(r.premio) + '</td>' +
         '<td>' + fmt(r.prot, 1) + '%' + (d.op === 'otm' && r.cdi_prot != null ? ' <span style="font-size:.72rem;color:var(--text-secondary);">(' + fmt(r.cdi_prot, 0) + '% CDI)</span>' : '') + '</td>' +
         '<td class="pos"><strong>' + fmt(r.lucro) + '%</strong>' + (r.cdi_lucro != null ? ' <span style="font-size:.72rem;color:var(--text-secondary);">(' + fmt(r.cdi_lucro, 0) + '% CDI)</span>' : '') + '</td></tr>';

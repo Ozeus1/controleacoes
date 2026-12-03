@@ -252,84 +252,47 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
 {# Rascunhos/estudos (tabela SimulacaoOpcoes, a mesma da tela "Simulação de
    Opções") com 2+ pernas. As operações REAIS (StructuredOp) continuam só
    em /opcoes — esta tabela é apenas para consultar/editar simulações. #}
-{% if simulacoes_estrutura %}
-<div class="card" id="simulacoes-estrutura" style="margin-top:1.5rem;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:.5rem;">
-        <h3 style="margin:0;">Simulações Salvas</h3>
-        <a href="{{ url_for('simulacao_new') }}" class="btn btn-primary btn-sm">+ Nova Simulação</a>
+{# ══════════════════════ GRÁFICO DO ATIVO + BREAKEVENS ═════════════ #}
+{# Substitui a antiga tabela "Simulações Salvas" (continuam em /simulacoes). #}
+<div class="card" id="vp-graf-card" style="margin-top:1.5rem;">
+    <div style="display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:.6rem;">
+        <h3 style="margin:0;">📈 Gráfico do ativo <span id="vp-graf-ativo" style="color:var(--text-secondary);font-size:.9em;"></span></h3>
+        <label style="display:inline-flex;align-items:center;width:auto;margin:0;font-size:.8rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
+               title="Desenha no gráfico do ativo uma linha horizontal em cada breakeven do payoff">
+            <input type="checkbox" id="vp-chk-be" style="width:auto;display:inline-block;margin:0 .3rem 0 0;padding:0;vertical-align:middle;"
+                   onchange="localStorage.setItem('vp-graf-be', this.checked ? '1' : '0'); vpAplicaBE();"> Mostrar breakevens
+        </label>
+        <a href="{{ url_for('simulacao_new') }}" class="btn btn-primary btn-sm" style="margin-left:auto;">+ Nova Simulação</a>
     </div>
-    <div class="table-scroll">
-        <table class="no-datatable" style="width:100%; font-size:.88rem;">
-            <thead>
-                <tr>
-                    <th>Ativo</th><th>Nome</th><th>Pernas</th><th>Venc.</th>
-                    <th>Montagem</th><th>Lucro Máx</th>
-                    <th>Prejuízo Máx</th><th>Breakeven(s)</th>
-                    <th title="Probability of Profit calculada via Black-Scholes (referencial — simulação não tem cotação ao vivo)">POP</th>
-                    <th>Ações</th>
-                </tr>
-            </thead>
-            <tbody>
-            {% for item in simulacoes_estrutura %}
-            {% set sim = item.sim %}
-            <tr>
-                <td><span class="ticker-badge">{{ sim.underlying or '—' }}</span></td>
-                <td><strong>{{ sim.name or '(sem nome)' }}</strong><br>
-                    <small style="color:var(--text-secondary);">{{ sim.created_at.strftime('%d/%m/%Y') if sim.created_at else '' }}</small>
-                </td>
-                <td>
-                    {% for leg in sim.legs %}
-                    <div style="font-size:.8rem; margin-bottom:.15rem; white-space:nowrap;">
-                        <span style="display:inline-block; padding:.1rem .4rem; border-radius:4px; font-weight:600;
-                            background:{{ 'rgba(239,68,68,.15)' if leg.side=='SELL' else 'rgba(16,185,129,.15)' }};
-                            color:{{ 'var(--danger-color)' if leg.side=='SELL' else 'var(--success-color)' }};">
-                            {{ 'V' if leg.side=='SELL' else 'C' }}</span>
-                        {{ leg.quantity }}× <span class="ticker-badge" style="font-size:.78rem; padding:.05rem .35rem;">{{ leg.ticker or sim.underlying }}</span>
-                        {{ leg.leg_type }}{% if leg.leg_type != 'STOCK' %} K={{ "%.2f"|format(leg.strike or 0)|replace('.', ',') }}{% endif %}
-                        @ {{ "%.2f"|format(leg.premium or 0)|replace('.', ',') }}
-                    </div>
-                    {% endfor %}
-                </td>
-                <td style="white-space:nowrap;">
-                    {{ item.nearest_exp | date_fmt if item.nearest_exp else '—' }}
-                </td>
-                <td class="{{ 'positive' if item.is_credit else 'negative' }}" style="white-space:nowrap;">
-                    R$ {{ "%.2f"|format(item.net|abs)|replace('.', ',') }}
-                    <br><small>{{ '✅ crédito' if item.is_credit else '💰 débito' }}</small>
-                </td>
-                <td class="positive" style="white-space:nowrap;">
-                    {% if item.gain_unl %}<span title="Ilimitado">∞</span>
-                    {% else %}R$ {{ "%.2f"|format(item.max_gain)|replace('.', ',') }}{% endif %}
-                </td>
-                <td class="negative" style="white-space:nowrap;">
-                    {% if item.loss_unl %}<span title="Ilimitado">-∞</span>
-                    {% else %}R$ {{ "%.2f"|format(item.max_loss|abs)|replace('.', ',') }}{% endif %}
-                </td>
-                <td style="white-space:nowrap; font-size:.82rem;">
-                    {% if item.bes %}
-                        {% for be in item.bes %}R$ {{ "%.2f"|format(be)|replace('.', ',') }}<br>{% endfor %}
-                    {% else %}—{% endif %}
-                </td>
-                <td style="text-align:center; white-space:nowrap;">
-                    {% if item['pop'] is not none %}
-                    <span class="{{ 'positive' if item['pop'] >= 50 else 'negative' }}" style="font-weight:600;">{{ "%.1f"|format(item['pop'])|replace('.', ',') }}%</span>
-                    {% else %}<span style="color:var(--text-secondary);">—</span>{% endif %}
-                </td>
-                <td class="actions" style="white-space:nowrap;">
-                    <a href="{{ url_for('simulacao_edit', id=sim.id) }}" class="btn btn-sm btn-primary" title="Editar / ver gráfico">✏️</a>
-                    <a href="{{ url_for('simflex') }}?abrir={{ sim.id }}" class="btn btn-sm btn-azul" title="Abrir no SimFlex">🧩</a>
-                    <form action="{{ url_for('simulacao_delete', id=sim.id) }}" method="post" style="display:inline;">
-                        <button type="submit" class="btn btn-sm btn-danger" title="Excluir"
-                                onclick="return confirm('Excluir esta simulação?')">🗑️</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <div id="vp-graf-host"><div style="color:var(--text-secondary);font-size:.85rem;padding:1rem 0;">Informe o Ativo para ver o gráfico.</div></div>
 </div>
-{% endif %}
+<script>
+(function () {
+    var chk = document.getElementById('vp-chk-be');
+    chk.checked = localStorage.getItem('vp-graf-be') !== '0';      // padrão: ligado
+    window.vpAplicaBE = function () {
+        var host = document.getElementById('vp-graf-host');
+        if (!host || !host.dataset.ativo || !(window.MyChart && MyChart.setLevels)) return;
+        MyChart.setLevels(chk.checked ? (window.__pfBE || []).filter(function (p) { return p > 0; })
+            .map(function (p) { return { price: p, label: 'BE' }; }) : []);
+    };
+    function vpGraf() {
+        var el = document.getElementById('e-ativo'), host = document.getElementById('vp-graf-host');
+        if (!el || !host) return;
+        var ativo = (el.value || '').trim().toUpperCase();
+        if (!ativo || !/^[A-Z0-9]{4,8}$/.test(ativo) || host.dataset.ativo === ativo) return;
+        if (!(window.MyChart && MyChart.embed)) return;
+        host.dataset.ativo = ativo;
+        document.getElementById('vp-graf-ativo').textContent = '— ' + ativo;
+        var sp = parseFloat((document.getElementById('e-spot') || {}).value);
+        host.innerHTML = '';
+        MyChart.embed(host, ativo, false, sp > 0 ? { price: sp, change: null } : null, { compacto: false });
+        vpAplicaBE();
+    }
+    setInterval(vpGraf, 1200);       // acompanha o ativo digitado/preenchido, sem depender de um evento específico
+    setTimeout(vpGraf, 300);
+})();
+</script>
 
 <!-- Modal gráfico TradingView -->
 <div id="tv-modal" style="display:none; position:fixed; inset:0; z-index:9999;
@@ -474,6 +437,8 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             prev = p; prevS = s;
         }
         var unlimited = (payoff(hi * 1.5) - payoff(hi * 1.4)) > 0.005;
+        window.__pfBE = bes.slice();                 // alimenta os breakevens do gráfico do ativo
+        if (window.vpAplicaBE) setTimeout(window.vpAplicaBE, 0);
 
         // Gregas agregadas por unidade da estrutura (VI extraída do prêmio de cada perna)
         var delta = 0, gamma = 0, theta = 0, ivSum = 0, ivN = 0;

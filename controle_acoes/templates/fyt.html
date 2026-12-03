@@ -879,6 +879,13 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       </div>
     </div>
 
+    <div class="fyt-campo" id="fyt-cc-alta-wrap" style="display:none;flex-direction:row;align-items:center;gap:.4rem;justify-content:flex-end;">
+      <input type="checkbox" id="fyt-cc-alta" autocomplete="off" style="width:auto;cursor:pointer;">
+      <label for="fyt-cc-alta" style="text-transform:none;font-size:.8rem;cursor:pointer;"
+             title="Marcado: varre só os ativos da lista que estão em alta hoje (variação do dia &gt; 0). Desmarcado: varre todos.">
+        📈 só ações em alta no dia</label>
+    </div>
+
     <div class="fyt-campo" style="flex-direction:row;align-items:center;gap:.4rem;justify-content:flex-end;">
       <input type="checkbox" id="fyt-usar-brapi" autocomplete="off" style="width:auto;cursor:pointer;">
       <label for="fyt-usar-brapi" style="text-transform:none;font-size:.8rem;cursor:pointer;opacity:.75;"
@@ -2053,6 +2060,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     if (v === 'box4' || v === 'scc') document.getElementById('fyt-vol-strip').style.display = 'none';
     else if (document.getElementById('fyt-vol-row').innerHTML) document.getElementById('fyt-vol-strip').style.display = '';   // volta a mostrar (sem nova consulta)
     document.getElementById('fyt-filtros-cc').style.display     = (v === 'scc') ? 'contents' : 'none';
+    document.getElementById('fyt-cc-alta-wrap').style.display   = (v === 'scc') ? 'flex' : 'none';
     document.getElementById('fyt-ajuda-cc').style.display       = (v === 'scc') ? '' : 'none';
     if (v === 'scc') window.__CC.sync();
     if (v === 'box4') b4Prepara();
@@ -5006,7 +5014,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   function buscarScc() {
     loading.style.display = 'block'; loading.textContent = '⏳ Varrendo os ativos da lista Com liquidez…';
     errBox.style.display = 'none'; hintBox.style.display = 'none'; results.innerHTML = ''; spotEl.innerHTML = '';
-    fetch('/api/fyt-scc?' + window.__CC.query().toString() + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : ''))
+    fetch('/api/fyt-scc?' + window.__CC.query().toString() + (document.getElementById('fyt-cc-alta').checked ? '&so_alta=1' : '') + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : ''))
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         loading.style.display = 'none'; loading.textContent = '⏳ Varrendo a cadeia de opções…';
@@ -5028,7 +5036,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         (d.market_open ? ' (no pregão exige-se book na CALL)' : '') + '. Tente outro vencimento ou outra taxa.</div>';
       return;
     }
-    h += '<div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.4rem;">' + d.rows.length + ' de ' + d.varridos + ' ativos' +
+    h += '<div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.4rem;">' + d.rows.length + ' de ' + d.varridos + ' ativos' + (d.so_alta ? ' em alta no dia (de ' + d.varridos_total + ' da lista)' : '') +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') + '</div>';
     h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr><th style="text-align:left;">Ativo</th><th>Spot</th><th style="text-align:left;">Opção</th><th>Strike</th>' +
       '<th title="Strike ÷ spot − 1: negativo = ITM">Dist. Spot</th><th title="Valor recebido pela CALL vendida">Prêmio</th>' +

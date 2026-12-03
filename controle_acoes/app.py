@@ -14084,7 +14084,35 @@ def api_fyt_scc():
         return jsonify({'error': 'Token OpLab não configurado'}), 400
     selic = _selic()
     tickers = list(dict.fromkeys(['BOVA11', 'SMAL11'] + _sugestoes_liquidez(uid)))[:60]
-    spots = _spots_fyt(tickers, uid, token, request.args.get('source') == 'brapi')
+    usar_brapi_scc = request.args.get('source') == 'brapi'
+    spots = _spots_fyt(tickers, uid, token, usar_brapi_scc)
+    # Filtro opcional: só ativos em alta no dia (variação > 0)
+    so_alta = request.args.get('so_alta') == '1'
+    n_antes = len(tickers)
+    if so_alta:
+        vars_dia = {}
+        if usar_brapi_scc:
+            try:
+                for tk, info in (get_quotes(list(tickers), user_id=uid) or {}).items():
+                    if info:
+                        vars_dia[tk.upper()] = info.get('change_percent')
+            except Exception:
+                app.logger.exception('scc so_alta: BRAPI falhou')
+        else:
+            from concurrent.futures import ThreadPoolExecutor as _TPE
+            def _vd(tk):
+                try:
+                    return tk, _spot_oplab(tk, token)[1]
+                except Exception:
+                    return tk, None
+            with _TPE(max_workers=8) as _ex:
+                vars_dia = dict(_ex.map(_vd, list(tickers)))
+        def _em_alta(tk):
+            try:
+                return float(vars_dia.get(tk)) > 0
+            except (TypeError, ValueError):
+                return False
+        tickers = [tk for tk in tickers if _em_alta(tk)]
     _nb = now_brt()
     market_open = (_nb.weekday() < 5 and (10, 0) <= (_nb.hour, _nb.minute) < _b3_fechamento())
     from concurrent.futures import ThreadPoolExecutor
@@ -14105,7 +14133,8 @@ def api_fyt_scc():
     else:
         res.sort(key=lambda r: (abs(r['prot'] - alvo), -r['dist']))
     return jsonify({'op': op, 'taxa': alvo, 'exp': exp_iso, 'rows': res[:80], 'total': len(res),
-                    'varridos': len(tickers), 'market_open': market_open})
+                    'varridos': len(tickers), 'varridos_total': n_antes, 'so_alta': so_alta,
+                    'market_open': market_open})
 
 
 @app.route('/api/fyt-seagull/<ticker>')

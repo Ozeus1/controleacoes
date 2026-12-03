@@ -16,7 +16,7 @@
   }
   #modal-liquidez .liq-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     gap: .75rem;
   }
   #modal-liquidez .liq-table-card {
@@ -42,7 +42,7 @@
     border-collapse: collapse;
     font-size: .74rem;
     line-height: 1.15;
-    min-width: 600px !important;
+    min-width: 980px !important;
     table-layout: fixed;
     width: 100%;
   }
@@ -98,6 +98,8 @@
     color: #c4b5fd;
     font-weight: 700;
   }
+  #modal-liquidez .liq-chk { display:inline-flex; align-items:center; gap:.2rem; margin:0; width:auto; cursor:pointer; }
+  #modal-liquidez .liq-chk input { width:auto; margin:0; padding:0; }
   .liq-ticker-switcher summary {
     cursor: pointer;
     font-size: .8rem;
@@ -362,6 +364,15 @@
     <!-- Resumo volumes -->
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap">
       <div id="liq-summary" style="display:flex;gap:1rem;flex-wrap:wrap;font-size:.85rem;flex:1;min-width:260px"></div>
+      <div style="display:flex;flex-direction:column;gap:.35rem;align-items:flex-end;font-size:.8rem;color:var(--text-secondary)">
+        <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:flex-end">
+          <span>Vencimentos mensais:</span>
+          <label class="liq-chk"><input type="checkbox" class="liq-nm" value="3" checked> 3</label>
+          <label class="liq-chk"><input type="checkbox" class="liq-nm" value="6"> 6</label>
+          <label class="liq-chk"><input type="checkbox" class="liq-nm" value="12"> 12</label>
+          <label class="liq-chk"><input type="checkbox" class="liq-nm" value="24"> 24</label>
+          <label class="liq-chk"><input type="checkbox" id="liq-weekly"> + semanais</label>
+        </div>
       <label style="display:flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--text-secondary)">
         Linhas
         <select id="liq-limit" style="background:var(--input-bg,#0f172a);border:1px solid var(--border-color);color:var(--text-primary);border-radius:5px;padding:.2rem .35rem">
@@ -370,6 +381,7 @@
           <option value="60">60</option>
         </select>
       </label>
+      </div>
     </div>
 
     <!-- Loading / erro -->
@@ -385,24 +397,34 @@
         <div class="liq-table-wrap">
           <table class="liq-table no-datatable">
             <colgroup>
-              <col style="width:19%">
-              <col style="width:10%">
-              <col style="width:12%">
-              <col style="width:10%">
-              <col style="width:10%">
-              <col style="width:15%">
-              <col style="width:13%">
-              <col style="width:13%">
+              <col style="width:14%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:7%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:7%">
+              <col style="width:8%">
+              <col style="width:9%">
+              <col style="width:7%">
             </colgroup>
             <thead>
               <tr>
                 <th>Opção</th>
                 <th>Strike</th>
                 <th>% Spot</th>
+                <th>Liquidez</th>
                 <th>Últ.</th>
+                <th>Bid</th>
+                <th>Ask</th>
+                <th>Delta</th>
                 <th class="liq-vol-head">VI</th>
                 <th>Var%</th>
-                <th>Vol.</th>
+                <th>Contratos</th>
+                <th>Vol. Fin.</th>
                 <th>Venc.</th>
               </tr>
             </thead>
@@ -416,24 +438,34 @@
         <div class="liq-table-wrap">
           <table class="liq-table no-datatable">
             <colgroup>
-              <col style="width:19%">
-              <col style="width:10%">
-              <col style="width:12%">
-              <col style="width:10%">
-              <col style="width:10%">
-              <col style="width:15%">
-              <col style="width:13%">
-              <col style="width:13%">
+              <col style="width:14%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:7%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:6%">
+              <col style="width:7%">
+              <col style="width:8%">
+              <col style="width:9%">
+              <col style="width:7%">
             </colgroup>
             <thead>
               <tr>
                 <th>Opção</th>
                 <th>Strike</th>
                 <th>% Spot</th>
+                <th>Liquidez</th>
                 <th>Últ.</th>
+                <th>Bid</th>
+                <th>Ask</th>
+                <th>Delta</th>
                 <th class="liq-vol-head">VI</th>
                 <th>Var%</th>
-                <th>Vol.</th>
+                <th>Contratos</th>
+                <th>Vol. Fin.</th>
                 <th>Venc.</th>
               </tr>
             </thead>
@@ -651,7 +683,7 @@
   var _liqMode = 'normal';
   var _liqSelectedExpiry = null;
   function _setLiqIvVisible(show){
-    document.querySelectorAll('#modal-liquidez .liq-table th:nth-child(5), #modal-liquidez .liq-table td:nth-child(5)').forEach(function(el){
+    document.querySelectorAll('#modal-liquidez .liq-table th.liq-vol-head, #modal-liquidez .liq-table td.liq-last-vol').forEach(function(el){
       el.style.display = show ? '' : 'none';
     });
   }
@@ -708,13 +740,38 @@
   }
   function fmtN(v,d){ return v!=null ? parseFloat(v).toFixed(d||2) : '—'; }
 
+  function _liqNMeses(){
+    var c = document.querySelector('#modal-liquidez .liq-nm:checked');
+    return c ? parseInt(c.value, 10) : 3;
+  }
+  function _liqWeekly(){ var w = document.getElementById('liq-weekly'); return !!(w && w.checked); }
+  (function(){
+    var boxes = document.querySelectorAll('#modal-liquidez .liq-nm');
+    var saved = localStorage.getItem('liq-nmeses');
+    boxes.forEach(function(b){ b.checked = (b.value === (saved || '3')); });
+    var w = document.getElementById('liq-weekly');
+    if(w) w.checked = localStorage.getItem('liq-weekly') === '1';
+    boxes.forEach(function(b){
+      b.addEventListener('change', function(){
+        // comportamento exclusivo: 3 / 6 / 12 / 24 (sempre um marcado)
+        boxes.forEach(function(o){ o.checked = (o === b); });
+        localStorage.setItem('liq-nmeses', b.value);
+        if(_liqCurrentTicker){ _liqSelectedExpiry = null; _loadLiqTicker(_liqCurrentTicker); }
+      });
+    });
+    if(w) w.addEventListener('change', function(){
+      localStorage.setItem('liq-weekly', w.checked ? '1' : '0');
+      if(_liqCurrentTicker){ _liqSelectedExpiry = null; _loadLiqTicker(_liqCurrentTicker); }
+    });
+  })();
+
   var _liqActiveVenc = null;  // vencimento selecionado para filtro (null = todos)
 
   function _renderTable(tbodyId, rows, colorClass, spot){
     var tb = document.getElementById(tbodyId);
     tb.innerHTML = '';
     if(!rows || !rows.length){
-      tb.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:.75rem">Sem dados</td></tr>';
+      tb.innerHTML='<tr><td colspan="13" style="text-align:center;color:var(--text-secondary);padding:.75rem">Sem dados</td></tr>';
       return;
     }
     rows.forEach(function(o){
@@ -737,13 +794,20 @@
       tr.dataset.due = due;
       var varText = (parseFloat(o.var_pct)>=0?'+':'')+fmtN(o.var_pct)+'%';
       var volText = fmtBRL(o.volume);
+      var liqCor = {'Alta':'#34d399','Média':'#fbbf24','Baixa':'#f87171'}[o.liquidez] || '#94a3b8';
+      var liqHtml = '<span style="color:'+liqCor+';font-weight:700" title="Spread bid/ask: '+(o.spread_pct!=null?o.spread_pct+'%':'n/d')+'">'+(o.liquidez||'—')+'</span>';
       tr.innerHTML =
         '<td><span class="liq-opt-badge" style="color:'+colorClass+'">'+o.symbol+'</span></td>'+
         '<td>'+fmtN(o.strike)+'</td>'+
         '<td>'+spotPctHtml+'</td>'+
+        '<td>'+liqHtml+'</td>'+
         '<td>'+fmtN(o.close)+'</td>'+
+        '<td>'+fmtN(o.bid)+'</td>'+
+        '<td>'+fmtN(o.ask)+'</td>'+
+        '<td>'+(o.delta!=null ? fmtN(o.delta,2) : '—')+'</td>'+
         '<td class="liq-last-vol">'+(o.last_vol!=null ? fmtN(o.last_vol,2)+'%' : '—')+'</td>'+
         '<td class="liq-col-var" title="'+varText+'" style="color:'+varColor+'">'+varText+'</td>'+
+        '<td>'+(o.contratos!=null ? Number(o.contratos).toLocaleString('pt-BR') : '—')+'</td>'+
         '<td class="liq-col-vol" title="'+volText+'" style="font-weight:600">'+volText+'</td>'+
         '<td class="liq-col-venc" title="'+venc+'" style="color:var(--text-secondary)">'+venc+'</td>';
       tb.appendChild(tr);
@@ -822,14 +886,15 @@
     document.getElementById('liq-summary').innerHTML     = '';
     _liqSyncSelect(ticker);
 
-    var cacheKey = ticker + ':' + limit + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
+    var nMeses = _liqNMeses(), weekly = _liqWeekly();
+    var cacheKey = ticker + ':' + limit + ':' + nMeses + ':' + (weekly?'w':'m') + ':' + _liqMode + ':' + (_liqSelectedExpiry || 'summary');
     if(_liqCache[cacheKey]){
       if(isSearchSummary) _renderLiqSearchSummary(_liqCache[cacheKey]);
       else _renderLiq(_liqCache[cacheKey]);
       return;
     }
 
-    var params = 'limit=' + encodeURIComponent(limit);
+    var params = 'limit=' + encodeURIComponent(limit) + '&n_meses=' + nMeses + '&weekly=' + (weekly ? 1 : 0);
     if(isSearchSummary) params += '&summary=1';
     if(_liqMode === 'search' && _liqSelectedExpiry) params += '&expiry=' + encodeURIComponent(_liqSelectedExpiry);
 

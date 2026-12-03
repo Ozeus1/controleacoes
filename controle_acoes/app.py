@@ -27787,7 +27787,7 @@ def api_liquidez(ticker):
     # semanais opcionais — em vez de sempre buscar TODOS os vencimentos
     # futuros disponíveis, como a rota fazia antes.
     try:
-        n_meses = max(1, min(int(request.args.get('n_meses', 3)), 12))
+        n_meses = max(1, min(int(request.args.get('n_meses', 3)), 24))
     except (TypeError, ValueError):
         n_meses = 3
     include_weekly = request.args.get('weekly', '0') == '1'
@@ -27851,11 +27851,33 @@ def api_liquidez(ticker):
             close = float(close or 0)
         except (TypeError, ValueError):
             close = 0
-        volume   = o.get('volume_financial') or o.get('financial_volume') or o.get('volume') or 0
+        _vol_fin_raw = o.get('volume_financial') or o.get('financial_volume')
+        volume   = _vol_fin_raw or o.get('volume') or 0
         try:
             volume = float(volume or 0)
         except (TypeError, ValueError):
             volume = 0
+        # Contratos negociados: campo próprio quando a API separa financeiro de
+        # quantidade; senão estima por financeiro / preço.
+        _contr = None
+        if _vol_fin_raw:
+            for _k in ('volume', 'quantity', 'contracts', 'trades_volume'):
+                try:
+                    _cv = float(o.get(_k) or 0)
+                except (TypeError, ValueError):
+                    _cv = 0
+                if _cv > 0:
+                    _contr = int(round(_cv))
+                    break
+        if _contr is None and volume > 0 and close > 0:
+            _contr = int(round(volume / close))
+        _delta = o.get('delta')
+        if _delta is None and isinstance(o.get('greeks'), dict):
+            _delta = o['greeks'].get('delta')
+        try:
+            _delta = round(float(_delta), 3) if _delta is not None else None
+        except (TypeError, ValueError):
+            _delta = None
         # "Strike com negócio": exige volume financeiro > 0 no pregão, não só
         # um close antigo de quando a série ainda era negociada — senão a
         # tabela mostra série parada como se tivesse liquidez hoje.
@@ -27888,6 +27910,8 @@ def api_liquidez(ticker):
             'bid':      round(float(bid), 2) if bid else None,
             'ask':      round(float(ask), 2) if ask else None,
             'due_date': due_date,
+            'contratos': _contr,
+            'delta':    _delta,
         }
 
         if 'PUT' in cat or cat == 'P':
@@ -27996,6 +28020,30 @@ def api_liquidez(ticker):
 
     for row in calls + puts:
         row['last_vol'] = _calc_option_iv(row)
+        # Delta: se a OpLab não mandou, calcula por Black-Scholes com a VI da opção
+        if row.get('delta') is None and spot_price and row.get('strike') and row.get('last_vol'):
+            try:
+                _T = max((datetime.strptime(str(row['due_date'])[:10], '%Y-%m-%d').date() - date.today()).days, 0) / 252.0
+                _g = _bs_greeks(float(spot_price), float(row['strike']), _T,
+                                math.log(1 + _selic() / 100), float(row['last_vol']) / 100.0,
+                                'PUT' if 'PUT' in str(row.get('category') or '').upper() else 'CALL')
+                if _g.get('delta') is not None:
+                    row['delta'] = round(_g['delta'], 3)
+            except Exception:
+                pass
+        # Liquidez: combina volume financeiro e spread bid/ask
+        _b, _a = row.get('bid'), row.get('ask')
+        _spr = None
+        if _b and _a and _a > 0 and _a >= _b:
+            _spr = (_a - _b) / ((_a + _b) / 2.0) * 100.0
+        row['spread_pct'] = round(_spr, 1) if _spr is not None else None
+        _v = row.get('volume') or 0
+        if _v >= 100000 and (_spr is not None and _spr <= 10):
+            row['liquidez'] = 'Alta'
+        elif _v >= 20000 and (_spr is None or _spr <= 25):
+            row['liquidez'] = 'Média'
+        else:
+            row['liquidez'] = 'Baixa'
 
     def _top_by_expiry(rows):
         """Top N (por volume) DENTRO DE CADA VENCIMENTO, não globalmente —

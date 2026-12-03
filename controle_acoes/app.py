@@ -27935,30 +27935,6 @@ def api_liquidez(ticker):
         calls = [row for row in calls if row.get('due_date') in vencs_permitidos]
         puts = [row for row in puts if row.get('due_date') in vencs_permitidos]
 
-    expiry_summary_map = {}
-    for row in calls:
-        due = row.get('due_date')
-        if due:
-            expiry_summary_map.setdefault(due, {'due_date': due, 'calls': 0, 'puts': 0})
-            expiry_summary_map[due]['calls'] += 1
-    for row in puts:
-        due = row.get('due_date')
-        if due:
-            expiry_summary_map.setdefault(due, {'due_date': due, 'calls': 0, 'puts': 0})
-            expiry_summary_map[due]['puts'] += 1
-    expiry_summary = [expiry_summary_map[k] for k in sorted(expiry_summary_map.keys())]
-
-    if expiry_filter:
-        calls = [row for row in calls if row.get('due_date') == expiry_filter]
-        puts = [row for row in puts if row.get('due_date') == expiry_filter]
-
-    vol_total_call = sum(row['volume'] for row in calls)
-    vol_total_put = sum(row['volume'] for row in puts)
-
-    # Ordena por volume desc, retorna o limite selecionado de cada lado
-    calls.sort(key=lambda x: x['volume'], reverse=True)
-    puts.sort(key=lambda x: x['volume'], reverse=True)
-
     # Cotação do ativo subjacente (spot) via brapi ou yfinance
     spot_price = None
     spot_change = None
@@ -28018,8 +27994,21 @@ def api_liquidez(ticker):
         except Exception:
             return None
 
+    try:
+        _ewma_liq = _oplab_ewma(ticker, token) if spot_price else None
+    except Exception:
+        _ewma_liq = None
+    _selic_liq = _selic()
+    _raw_by_sym = {str(o.get('symbol') or o.get('ticker') or '').upper(): o for o in opt_list}
+
     for row in calls + puts:
         row['last_vol'] = _calc_option_iv(row)
+        try:
+            row['teorico'] = _teorico_serie(_raw_by_sym.get(row['symbol'], {}), spot_price, row.get('strike') or 0,
+                                            str(row['due_date'])[:10], 'PUT' not in str(row.get('category') or '').upper(),
+                                            _ewma_liq, _selic_liq) if spot_price else None
+        except Exception:
+            row['teorico'] = None
         # Delta: se a OpLab não mandou, calcula por Black-Scholes com a VI da opção
         if row.get('delta') is None and spot_price and row.get('strike') and row.get('last_vol'):
             try:
@@ -28044,6 +28033,39 @@ def api_liquidez(ticker):
             row['liquidez'] = 'Média'
         else:
             row['liquidez'] = 'Baixa'
+
+    # Filtro opcional: só opções com |delta| > delta_min
+    try:
+        delta_min = float(request.args.get('delta_min', '')) if request.args.get('delta_min', '') != '' else None
+    except (TypeError, ValueError):
+        delta_min = None
+    if delta_min is not None:
+        calls = [r for r in calls if r.get('delta') is not None and abs(r['delta']) > delta_min]
+        puts = [r for r in puts if r.get('delta') is not None and abs(r['delta']) > delta_min]
+
+    expiry_summary_map = {}
+    for row in calls:
+        due = row.get('due_date')
+        if due:
+            expiry_summary_map.setdefault(due, {'due_date': due, 'calls': 0, 'puts': 0})
+            expiry_summary_map[due]['calls'] += 1
+    for row in puts:
+        due = row.get('due_date')
+        if due:
+            expiry_summary_map.setdefault(due, {'due_date': due, 'calls': 0, 'puts': 0})
+            expiry_summary_map[due]['puts'] += 1
+    expiry_summary = [expiry_summary_map[k] for k in sorted(expiry_summary_map.keys())]
+
+    if expiry_filter:
+        calls = [row for row in calls if row.get('due_date') == expiry_filter]
+        puts = [row for row in puts if row.get('due_date') == expiry_filter]
+
+    vol_total_call = sum(row['volume'] for row in calls)
+    vol_total_put = sum(row['volume'] for row in puts)
+
+    # Ordena por volume desc, retorna o limite selecionado de cada lado
+    calls.sort(key=lambda x: x['volume'], reverse=True)
+    puts.sort(key=lambda x: x['volume'], reverse=True)
 
     def _top_by_expiry(rows):
         """Top N (por volume) DENTRO DE CADA VENCIMENTO, não globalmente —

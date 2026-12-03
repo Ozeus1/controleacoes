@@ -20,6 +20,7 @@
     box-sizing: border-box;
   }
   #modal-liquidez { padding: 0 !important; }
+  #modal-liquidez .liq-panel { min-height: calc(100vh - var(--liq-top, 0px)); }
   #modal-liquidez .liq-table tbody tr[data-sym] { cursor: pointer; }
   #modal-liquidez .liq-table tbody tr[data-sym]:hover td { background: rgba(255,255,255,.06); }
   #modal-liquidez .liq-grid {
@@ -793,6 +794,20 @@
     });
   })();
 
+  // Abre abaixo do cabeçalho/menu de navegação do site (não por cima dele)
+  function _liqAjustaTopo(){
+    var nav = document.getElementById('main-nav');
+    var hd = document.querySelector('header');
+    var top = 0;
+    if(hd){ var r = hd.getBoundingClientRect(); top = Math.max(0, Math.round(r.bottom)); }
+    else if(nav){ top = Math.max(0, Math.round(nav.getBoundingClientRect().bottom)); }
+    if(top > window.innerHeight * 0.6) top = 0;   // celular: cabeçalho enorme
+    _liqModal.style.top = top + 'px';
+    _liqModal.style.setProperty('--liq-top', top + 'px');
+    if(hd && getComputedStyle(hd).position !== 'static') hd.style.zIndex = 10001;
+  }
+  window.addEventListener('resize', function(){ if(_liqModal.style.display === 'flex') _liqAjustaTopo(); });
+
   var _liqActiveVenc = null;  // vencimento selecionado para filtro (null = todos)
 
   function _renderTable(tbodyId, rows, colorClass, spot){
@@ -1044,6 +1059,7 @@
     var first = ticker || tickers[0];
     _renderLiqTickerButtons(tickers);
     _liqModal.style.display = 'flex';
+    _liqAjustaTopo();
     _loadLiqTicker(first);
   };
 
@@ -1055,6 +1071,7 @@
     var first = ticker || tickers[0];
     _renderLiqTickerButtons(tickers);
     _liqModal.style.display = 'flex';
+    _liqAjustaTopo();
     _loadLiqTicker(first);
   };
 

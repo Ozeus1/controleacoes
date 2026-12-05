@@ -328,7 +328,7 @@
     <div style="padding: 1rem;">
         <h3>Lucro por Estratégia e Mês (últimos 12 meses)</h3>
     </div>
-    <div style="padding: 0 1rem 1rem; position: relative; height: 400px;">
+    <div style="padding: 0 1rem 1rem; position: relative; height: 520px;">
         <canvas id="historyChart"></canvas>
     </div>
 </div>
@@ -363,7 +363,7 @@
             {% endfor %}
         </select>
     </div>
-    <div style="padding:0 1rem 1rem; position:relative; height:340px;">
+    <div style="padding:0 1rem 1rem; position:relative; height:460px;">
         <canvas id="dailyChart"></canvas>
     </div>
     <div style="padding:0 1rem 1rem; display:flex; gap:1.5rem; flex-wrap:wrap; font-size:.88rem;">
@@ -997,6 +997,14 @@ function filterByStrategy() { applyFilters(); }
             cumulProfits.push(running);
         });
 
+        function fmtK(v) {
+            var a = Math.abs(v), sg = v < 0 ? '-' : '';
+            if (a >= 1e6) return sg + 'R$ ' + (a / 1e6).toFixed(1).replace('.', ',') + 'M';
+            if (a >= 1e3) return sg + 'R$ ' + (a / 1e3).toFixed(1).replace('.', ',') + 'k';
+            return sg + 'R$ ' + a.toFixed(0);
+        }
+        var maxAbsDia = Math.max.apply(null, totals.map(function(v){ return Math.abs(v); }).concat([1]));
+
         document.getElementById('daily-total').textContent = fmtBRL(grandTotal);
         document.getElementById('daily-total').style.color = grandTotal >= 0 ? 'var(--success-color)' : 'var(--danger-color)';
         document.getElementById('daily-pos').textContent = posCount;
@@ -1060,30 +1068,30 @@ function filterByStrategy() { applyFilters(); }
                                     if ((datasets[k].data[dataIdx] || 0) > 0 && val > 0) { isLast = false; break; }
                                     if ((datasets[k].data[dataIdx] || 0) < 0 && val < 0) { isLast = false; break; }
                                 }
-                                return isLast;
+                                if (!isLast) return false;
                             }
-                            return true;
+                            // dias com muitas barras: só rotula as de maior valor absoluto
+                            var tot = cat ? ctx.dataset.data[ctx.dataIndex] : datasets.reduce(function(a, ds){ return a + (ds.data[ctx.dataIndex] || 0); }, 0);
+                            return Math.abs(tot) >= maxAbsDia * (days.length > 16 ? 0.25 : 0.06);
                         },
                         formatter: function(value, ctx) {
-                            // Label da barra: valor em R$
-                            if (!cat) {
-                                var dataIdx = ctx.dataIndex;
-                                var total = datasets.reduce(function(a, ds){ return a + (ds.data[dataIdx] || 0); }, 0);
-                                return total !== 0 ? fmtBRL(total) : '';
-                            }
-                            return value !== 0 ? fmtBRL(value) : '';
+                            var t = cat ? value : datasets.reduce(function(a, ds){ return a + (ds.data[ctx.dataIndex] || 0); }, 0);
+                            return t !== 0 ? fmtK(t) : '';
                         },
-                        color: themeColors.text,
+                        color: '#e2e8f0',
+                        backgroundColor: 'rgba(15,23,42,.85)', borderRadius: 4,
+                        padding: { top: 2, bottom: 2, left: 4, right: 4 },
                         anchor: function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'end' : 'start'; },
                         align: function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'top' : 'bottom'; },
-                        font: { size: 9, weight: 'bold' },
+                        offset: 4, clamp: true,
+                        font: { size: 11, weight: '700' },
                     }
                 },
                 scales: {
                     x: {
                         stacked: !cat,
                         ticks: { color: themeColors.textSecondary },
-                        grid: { color: 'var(--total-row-bg)' },
+                        grid: { color: 'rgba(148,163,184,.14)' },
                         title: { display: true, text: 'Dia do mês', color: themeColors.textSecondary }
                     },
                     y: {
@@ -1092,7 +1100,7 @@ function filterByStrategy() { applyFilters(); }
                             color: themeColors.textSecondary,
                             callback: function(v) { return 'R$ ' + v.toLocaleString('pt-BR'); }
                         },
-                        grid: { color: 'var(--total-row-bg)' }
+                        grid: { color: 'rgba(148,163,184,.14)' }
                     }
                 }
             }
@@ -1152,6 +1160,58 @@ function filterByStrategy() { applyFilters(); }
         }
     });
 
+    // Valores compactos nos rótulos (R$ 1,2k) — rótulo completo fica no tooltip
+    function fmtK(v) {
+        var a = Math.abs(v), sg = v < 0 ? '-' : '';
+        if (a >= 1e6) return sg + 'R$ ' + (a / 1e6).toFixed(1).replace('.', ',') + 'M';
+        if (a >= 1e3) return sg + 'R$ ' + (a / 1e3).toFixed(1).replace('.', ',') + 'k';
+        return sg + 'R$ ' + a.toFixed(0);
+    }
+    // Maior pilha positiva / negativa por mês: define o que é "barra grande o bastante" para ter rótulo
+    var barDs = rawDatasets.filter(function(d) { return d.label !== 'Rentab. acumulada'; });
+    var maxPos = 1;
+    chartMonths.forEach(function(m, i) {
+        var pos = 0, neg = 0;
+        barDs.forEach(function(d) { var v = d.data[i] || 0; if (v > 0) pos += v; else neg += v; });
+        maxPos = Math.max(maxPos, pos, -neg);
+    });
+    // Barras: empilhadas por mês, cantos suaves; sem rótulo em fatias pequenas
+    barDs.forEach(function(d) {
+        d.stack = 'mes';
+        d.borderRadius = 3;
+        d.borderSkipped = false;
+        d.maxBarThickness = 54;
+        d.datalabels = {
+            display: function(c) { return Math.abs(c.dataset.data[c.dataIndex] || 0) >= maxPos * 0.09; },
+            formatter: function(v) { return fmtK(v); },
+            color: '#ffffff',
+            anchor: 'center', align: 'center',
+            font: { size: 11, weight: '600' },
+            textStrokeColor: 'rgba(0,0,0,.35)', textStrokeWidth: 2,
+        };
+    });
+    // Linha de rentabilidade acumulada: rótulo em "pílula" legível, acima do ponto
+    var lineDs = rawDatasets.filter(function(d) { return d.label === 'Rentab. acumulada'; })[0];
+    if (lineDs) {
+        lineDs.order = 0;
+        lineDs.pointRadius = 4;
+        lineDs.pointBorderColor = '#0f172a';
+        lineDs.pointBorderWidth = 2;
+        lineDs.borderWidth = 3;
+        lineDs.datalabels = {
+            display: true,
+            formatter: function(v) { return fmtPct(v); },
+            color: '#fde68a',
+            backgroundColor: 'rgba(15,23,42,.85)',
+            borderColor: 'rgba(251,191,36,.6)', borderWidth: 1, borderRadius: 4,
+            padding: { top: 2, bottom: 2, left: 5, right: 5 },
+            font: { size: 11, weight: '700' },
+            anchor: 'end', align: 'top', offset: 6,
+            clamp: true,
+        };
+    }
+    var gridCol = 'rgba(148,163,184,.14)';
+
     var ctx = document.getElementById('historyChart').getContext('2d');
     new Chart(ctx, {
         type: 'bar',
@@ -1163,61 +1223,61 @@ function filterByStrategy() { applyFilters(); }
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { top: 26, right: 6 } },
+            interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: { labels: { color: themeColors.text } },
+                legend: {
+                    position: 'top',
+                    labels: { color: themeColors.text, usePointStyle: true, pointStyle: 'rectRounded',
+                              boxWidth: 12, boxHeight: 12, padding: 16, font: { size: 13 } }
+                },
                 tooltip: {
+                    padding: 10, boxPadding: 4, titleFont: { size: 13, weight: '700' }, bodyFont: { size: 12 },
                     callbacks: {
+                        title: function(items) { return 'Mês ' + items[0].label; },
                         label: function(context) {
                             if (context.dataset.label === 'Rentab. acumulada') {
                                 var idx = context.dataIndex;
                                 var mes = monthRentab[chartMonths[idx]] || 0;
-                                return 'Acumulada: ' + fmtPct(context.parsed.y) +
-                                       '  |  Mês: ' + fmtPct(mes);
+                                return 'Rentab. acumulada: ' + fmtPct(context.parsed.y) +
+                                       '  (mês: ' + fmtPct(mes) + ')';
                             }
                             var v = context.parsed.y;
+                            if (!v) return null;
                             var pctArr = context.dataset.pct_data;
                             var pct = pctArr ? pctArr[context.dataIndex] : 0;
-                            return context.dataset.label + ': ' + fmtBRL(v) +
-                                   '  (' + fmtPct(pct) + ')';
+                            return context.dataset.label + ': ' + fmtBRL(v) + '  (' + fmtPct(pct) + ')';
+                        },
+                        footer: function(items) {
+                            var tot = 0;
+                            items.forEach(function(i) { if (i.dataset.label !== 'Rentab. acumulada') tot += i.parsed.y || 0; });
+                            return 'Total do mês: ' + fmtBRL(tot);
                         }
                     }
                 },
-                datalabels: {
-                    color: themeColors.text,
-                    anchor: function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'end' : 'start'; },
-                    align:  function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'top'  : 'bottom'; },
-                    font: { size: 9, weight: 'bold' },
-                    formatter: function(value, ctx) {
-                        // Linha acumulada: já tem datalabels próprios
-                        if (ctx.dataset.label === 'Rentab. acumulada') return '';
-                        if (value === 0) return '';
-                        // Barras: mostra % do mês desta estratégia
-                        var pctArr = ctx.dataset.pct_data;
-                        var pct = pctArr ? pctArr[ctx.dataIndex] : 0;
-                        return pct !== 0 ? fmtPct(pct) : '';
-                    }
-                }
+                datalabels: { display: false }
             },
             scales: {
                 x: {
-                    stacked: false,
-                    ticks: { color: themeColors.textSecondary },
-                    grid:  { color: 'var(--total-row-bg)' }
+                    stacked: true,
+                    ticks: { color: themeColors.textSecondary, font: { size: 12 } },
+                    grid:  { display: false }
                 },
                 y: {
+                    stacked: true,
                     position: 'left',
                     ticks: {
-                        color: themeColors.textSecondary,
-                        callback: function(v) { return 'R$ ' + v.toLocaleString('pt-BR'); }
+                        color: themeColors.textSecondary, font: { size: 12 },
+                        callback: function(v) { return fmtK(v); }
                     },
-                    grid: { color: 'var(--total-row-bg)' }
+                    grid: { color: gridCol }
                 },
                 y2: {
                     position: 'right',
                     grid: { drawOnChartArea: false },
                     ticks: {
-                        color: '#fbbf24',
-                        callback: function(v) { return v.toFixed(1).replace('.', ',') + '%'; }
+                        color: '#fbbf24', font: { size: 12 },
+                        callback: function(v) { return v.toFixed(0) + '%'; }
                     }
                 }
             }

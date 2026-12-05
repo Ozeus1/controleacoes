@@ -23337,6 +23337,29 @@ def api_importar_b3():
 # Patrimônio: totais por tipo, snapshots diários e curva de evolução
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _calls_itm_patrimonio(user_id):
+    """Compra a seco de CALL (Calls ITM) conta como patrimônio: valor de mercado atual
+    (qtd × cotação da opção; sem cotação, o preço pago), mais investido e lucro não realizado.
+    Só posições ainda não vencidas. Retorna dict(valor, investido, lucro, n)."""
+    hoje = date.today()
+    valor = invest = 0.0
+    n = 0
+    try:
+        for o in Option.query.filter_by(user_id=user_id, option_type='COMPRA_CALL').all():
+            if o.expiration_date and o.expiration_date < hoje:
+                continue
+            q = o.quantity or 0
+            pago = o.sale_price or 0
+            atual = o.current_option_price if (o.current_option_price or 0) > 0 else pago
+            valor += q * atual
+            invest += q * pago
+            n += 1
+    except Exception:
+        app.logger.exception('_calls_itm_patrimonio falhou (user %s)', user_id)
+    return {'valor': round(valor, 2), 'investido': round(invest, 2),
+            'lucro': round(valor - invest, 2), 'n': n}
+
+
 def _equity_by_type(user_id):
     """Patrimônio atual a preço de mercado, separado por tipo.
     Retorna (total, acoes, fiis, etfs). ETF é tipo próprio; SWING conta como ação."""
@@ -23364,7 +23387,7 @@ def record_portfolio_snapshot(user_id):
         if snap is None:
             snap = PortfolioSnapshot(user_id=user_id, snap_date=today_iso)
             db.session.add(snap)
-        snap.total_equity = round(total, 2)
+        snap.total_equity = round(total + _calls_itm_patrimonio(user_id)['valor'], 2)   # inclui Calls ITM (compra a seco)
         snap.total_acoes  = round(acoes, 2)
         snap.total_fiis   = round(fiis, 2)
         snap.total_etfs   = round(etfs, 2)
@@ -23607,6 +23630,11 @@ def resumo():
     # Re-loop or initialize above? Let's initialize total_etfs above.
     total_etfs = sum((a.quantity * (a.current_price if a.current_price > 0 else a.avg_price)) for a in assets if a.type == 'ETF')
 
+    # Compra a seco de CALL (Calls ITM) entra no patrimônio
+    calls_itm = _calls_itm_patrimonio(current_user.id)
+    total_calls_itm = calls_itm['valor']
+    total_equity += total_calls_itm
+
             
     # Process FII Details for Table and Broad Chart
     fii_table_data = []
@@ -23671,7 +23699,7 @@ def resumo():
         return d.strftime('%Y-%m')
 
     # Base antiga (fórmula original): desfaz o lucro dos meses posteriores.
-    base_neg_now = (total_acoes + total_etfs) or 1     # ações+ETF (lucro é negociado)
+    base_neg_now = (total_acoes + total_etfs + total_calls_itm) or 1     # ações+ETF+Calls ITM (lucro é negociado)
     base_div_now = (total_acoes + total_fiis) or 1     # ações+FII (dividendos)
     month_profit = {k: monthly_profit.get(k, 0) for k in sorted_months}
     def _old_base(base_now, mk_prev):
@@ -23686,7 +23714,9 @@ def resumo():
         prev = _prev_month(mk)
         s = snap_by_month.get(prev)
         if s is not None:                              # snapshot real → regra nova
-            bn = (s.total_acoes or 0) + (s.total_etfs or 0)
+            # sobra do total_equity além de ações+FIIs+ETFs = Calls ITM guardadas no snapshot
+            _calls_snap = max((s.total_equity or 0) - (s.total_acoes or 0) - (s.total_fiis or 0) - (s.total_etfs or 0), 0)
+            bn = (s.total_acoes or 0) + (s.total_etfs or 0) + _calls_snap
             bd = (s.total_acoes or 0) + (s.total_fiis or 0)
             return (bn if bn > 0 else base_neg_now,
                     bd if bd > 0 else base_div_now)
@@ -23772,6 +23802,7 @@ def resumo():
     return render_template('resumo.html',
                          total_equity=total_equity, total_acoes=total_acoes,
                          total_fiis=total_fiis, total_etfs=total_etfs,
+                         total_calls_itm=total_calls_itm, calls_itm=calls_itm,
                          total_dividends=total_dividends,
                          total_realized_profit=total_realized_profit,
                          avg_4m_realized_profit=avg_4m_realized_profit,
@@ -24201,6 +24232,8 @@ def history():
     total_acoes_atual = sum((a.current_price or a.avg_price or 0) * a.quantity for a in acoes_assets)
     if total_acoes_atual <= 0:
         total_acoes_atual = sum((a.avg_price or 0) * a.quantity for a in acoes_assets) or 1
+    # Calls ITM (compra a seco) também são patrimônio: entram na base dos percentuais de ganho
+    total_acoes_atual += _calls_itm_patrimonio(current_user.id)['valor']
 
     # Lucro total por mês (todas estratégias) — para estimar patrimônio inicial de cada mês
     # Lógica: patrimônio_inicio_mês[M] = valor_atual − soma_lucros_dos_meses_posteriores_a_M

@@ -147,6 +147,14 @@
             <div class="kpi-sub">{{ ((total_fiis / total_equity * 100) if total_equity > 0 else 0) | pct }}</div>
         </a>
         {% endif %}
+        {% if total_calls_itm > 0 %}
+        <a href="{{ url_for('opcoes') }}" class="card kpi-card kpi-link" title="Compra a seco de CALL (Calls ITM): valor de mercado das posições">
+            <div class="kpi-label">Calls ITM (compra a seco)</div>
+            <div class="kpi-value">{{ total_calls_itm | brl }}</div>
+            <div class="kpi-sub">{{ ((total_calls_itm / total_equity * 100) if total_equity > 0 else 0) | pct }}
+                · <span style="color: {{ 'var(--success-color)' if calls_itm.lucro >= 0 else 'var(--danger-color)' }};">{{ calls_itm.lucro | brl }}</span> não realizado</div>
+        </a>
+        {% endif %}
         <a href="{{ url_for('acoes') }}#etf-section" class="card kpi-card kpi-link">
             <div class="kpi-label">ETFs</div>
             <div class="kpi-value">{{ total_etfs | brl }}</div>
@@ -177,7 +185,7 @@
     <!-- Pizzas 2x2 — donut com total no centro + legenda em lista (valor + %) -->
     <div class="pies-grid">
         <div class="card pie-card">
-            <h3>Alocação (Ações vs FIIs vs ETFs)</h3>
+            <h3>Alocação (Ações vs FIIs vs ETFs vs Calls ITM)</h3>
             <div class="pie-box"><canvas id="allocationChart"></canvas></div>
             <div class="donut-legend" id="allocationLegend"></div>
         </div>
@@ -540,9 +548,9 @@
             { legendId: 'broadLegend', centerLabel: 'Total FIIs' });
 
         // 2. Alocação Ações × FIIs × ETFs
-        donutChart('allocationChart', ['Ações', 'FIIs', 'ETFs'],
-            [{{ total_acoes }}, {{ total_fiis }}, {{ total_etfs }}],
-            ['#6366f1', '#10b981', '#8b5cf6'],
+        donutChart('allocationChart', ['Ações', 'FIIs', 'ETFs', 'Calls ITM'],
+            [{{ total_acoes }}, {{ total_fiis }}, {{ total_etfs }}, {{ total_calls_itm }}],
+            ['#6366f1', '#10b981', '#8b5cf6', '#f59e0b'],
             { legendId: 'allocationLegend', centerLabel: 'Total' });
 
         // 3. Tipos de FIIs

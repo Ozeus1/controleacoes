@@ -608,7 +608,6 @@
                     {% set _sptype = 'PUT' if 'PUT' in (item.spread.spread_type or '') else 'CALL' %}
                     {% set _spexp  = item.spread.expiration_date.strftime('%Y-%m-%d') %}
                     {{ roll_sim_link(
-                    {{ roll_auto_link(item.option) }}
                         item.spread.leg_long_ticker  ~ ',' ~ _sptype ~ ',BUY,'  ~ item.spread.quantity ~ ',' ~ '%.2f'|format(item.spread.leg_long_price or 0)  ~ ',' ~ '%.2f'|format(item.spread.leg_long_strike or 0)  ~ ',' ~ _spexp
                         ~ '|' ~
                         item.spread.leg_short_ticker ~ ',' ~ _sptype ~ ',SELL,' ~ item.spread.quantity ~ ',' ~ '%.2f'|format(item.spread.leg_short_price or 0) ~ ',' ~ '%.2f'|format(item.spread.leg_short_strike or 0) ~ ',' ~ _spexp,
@@ -818,7 +817,6 @@
                     {% endfor %}
                     {% if roll_legs %}
                     {{ roll_sim_link(roll_legs|join('|'), op.underlying_asset, 'Rolagem ' ~ op.name, 'est:' ~ op.id) }}
-                    {{ roll_auto_link(item.option) }}
                     {% endif %}
                     <a href="{{ url_for('manejo_grafico') }}?est={{ op.id }}" class="btn btn-sm btn-teal"
                        title="Manejo gráfico (payoff)">📈</a>

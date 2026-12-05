@@ -212,8 +212,8 @@
                 <th>Var dia % Opção</th>
                 <th title="Delta em módulo — verde ≤0,30 | laranja 0,30-0,50 | vermelho ≥0,70">Δ Delta</th>
                 <th>Valor Atual</th>
-                <th>Lucro R$</th>
-                <th>Lucro %</th>
+                <th class="profit-col-head">Lucro R$</th>
+                <th class="profit-col-head">Lucro %</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -277,10 +277,10 @@
                             onclick="editDeltaPut({{ item.option.id }}, {{ delta_abs if delta_abs is not none else "''" }})">✏️</button>
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_val|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 <td class="actions" style="white-space:nowrap;">
@@ -360,8 +360,8 @@
                 <th>Atualiz.</th>
                 <th>Var dia % Opção</th>
                 <th>Valor Atual</th>
-                <th>Lucro R$</th>
-                <th>Lucro %</th>
+                <th class="profit-col-head">Lucro R$</th>
+                <th class="profit-col-head">Lucro %</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -385,10 +385,10 @@
                     {{ (item.option.daily_change or 0)|brl_fmt }}%
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_value|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 <td class="actions" style="white-space:nowrap;">
@@ -464,8 +464,8 @@
                 <th>Atualiz.</th>
                 <th>Var dia % Opção</th>
                 <th>Valor Atual</th>
-                <th>Lucro R$</th>
-                <th>Lucro %</th>
+                <th class="profit-col-head">Lucro R$</th>
+                <th class="profit-col-head">Lucro %</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -489,10 +489,10 @@
                     {{ (item.option.daily_change or 0)|brl_fmt }}%
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_value|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 <td class="actions" style="white-space:nowrap;">

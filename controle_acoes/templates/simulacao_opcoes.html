@@ -472,6 +472,7 @@
         <div title="Probability of Profit — probabilidade de lucro no vencimento via Black-Scholes">
             <span>POP</span><br><strong id="m-pop">—</strong>
         </div>
+        <div id="m-margem-box" style="display:none;" title="Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem"><span>Margem aprox.</span><br><strong id="m-margem">—</strong></div>
         <div id="m-now-box" style="display:none;" title="Resultado no vencimento se o preço do ativo ficar onde está agora"><span>Lucro atual</span><br><strong id="m-now">—</strong></div>
         <div id="m-nowpct-box" style="display:none;" title="Lucro atual ÷ Lucro máximo (mesmo critério da coluna Lucro % da página Opções): quanto do lucro máximo já foi capturado (aqui, no vencimento, com o preço do ativo onde está agora)"><span>Lucro %</span><br><strong id="m-nowpct">—</strong></div>
         <div id="m-spot-box" style="display:none;"><span id="m-spot-lbl">Spot</span><br><strong id="m-spot">—</strong></div>
@@ -1138,13 +1139,34 @@ function drawChart(legs) {
     window.__pfBE = bes.slice();                              // alimenta os níveis do gráfico do ativo (checkbox)
     if (window.simAplicaBE) window.simAplicaBE();
 
+    // Margem aproximada (mesma regra do SimFlex): perda ilimitada → 15% do ativo + prêmio por série
+    // vendida, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada → perda máx. + crédito; débito → 0
+    (function() {
+        var box = document.getElementById('m-margem-box'), el = document.getElementById('m-margem');
+        if (!box || !el) return;
+        var Sm = stockRef > 0 ? stockRef : 0;
+        if (!Sm) { box.style.display = 'none'; return; }
+        var mC = 0, mP = 0;
+        legs.forEach(function(l) {
+            if (l.type === 'STOCK' || l.side !== 'SELL') return;
+            var m = l.qty * (0.15 * Sm + l.premium);
+            if (l.type === 'CALL') mC += m; else mP += m;
+        });
+        var far = payoffAt(Sm * 6, legs, multiExp, refDateStr) - payoffAt(Sm * 4, legs, multiExp, refDateStr);
+        var ilim = maxLoss < -1e7 || far < -(Math.abs(maxLoss) * 0.02 + 1);   // perda cresce sem limite à direita
+        var margem = ilim ? Math.max(mC, mP) : (net > 0 ? Math.max(0, -maxLoss) + net : 0);
+        box.style.display = '';
+        el.textContent = margem > 0 ? fmtBRL(margem) : 'R$ 0,00';
+        el.className = margem > 0 ? 'negative' : '';
+    })();
+
     // POP via log-normal (Black-Scholes)
     (function() {
         var popEl = document.getElementById('m-pop');
         if (!bes.length) { popEl.textContent = '—'; popEl.className = ''; return; }
         // Estima spot e sigma a partir das pernas vendidas
         var spotLeg = legs.find(function(l){ return l.type === 'STOCK'; });
-        var S = stockRef > 0 ? stockRef : (spotLeg ? spotLeg.entry : (legs[0] ? legs[0].strike : 0));
+        var S = stockRef > 0 ? stockRef : (spotLeg ? spotLeg.premium : (legs[0] ? legs[0].strike : 0));
         if (!S || S <= 0) { popEl.textContent = '—'; return; }
         // Usa vencimento mais próximo em dias
         var today = new Date(); today.setHours(0,0,0,0);
@@ -1157,9 +1179,23 @@ function drawChart(legs) {
         legs.forEach(function(l){
             if (l.type === 'STOCK') return;
             if (l.iv > 0) { sigmas.push(l.iv); return; }   // l.iv já é fração (readLegs divide por 100)
-            // Proxy simples: prêmio / strike como IV estimada
-            if (l.entry > 0 && l.strike > 0) sigmas.push(Math.min(l.entry / l.strike * Math.sqrt(252 / Math.max(T * 252, 1)), 2));
+            // Sem VI informada: resolve a VI implícita do prêmio (bisseção em Black-Scholes)
+            if (l.premium > 0 && l.strike > 0) {
+                var Tl = Math.max(((l.exp ? new Date(l.exp + 'T00:00:00') : new Date(minExp + 'T00:00:00')) - today) / (365.25 * 86400000), 1/365);
+                var rr = Math.log(1 + SELIC_RATE / 100), isC = l.type === 'CALL';
+                var intr = isC ? Math.max(0, S - l.strike * Math.exp(-rr * Tl)) : Math.max(0, l.strike * Math.exp(-rr * Tl) - S);
+                if (l.premium > intr + 1e-6) {
+                    var a = 0.02, b = 3.0;
+                    for (var it = 0; it < 60; it++) {
+                        var m = (a + b) / 2;
+                        if (blackScholes(S, l.strike, Tl, rr, m, isC) > l.premium) b = m; else a = m;
+                    }
+                    var iv0 = (a + b) / 2;
+                    if (iv0 > 0.03 && iv0 < 2.9) sigmas.push(iv0);
+                }
+            }
         });
+        if (!sigmas.length) sigmas.push(0.30);   // último recurso: vol padrão 30% a.a.
         if (!sigmas.length) { popEl.textContent = '—'; return; }
         var sigma = sigmas.reduce(function(a,b){ return a+b; }, 0) / sigmas.length;
         var r = Math.log(1 + SELIC_RATE / 100);

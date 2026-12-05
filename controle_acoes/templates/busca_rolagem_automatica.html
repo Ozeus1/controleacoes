@@ -864,6 +864,17 @@ window.brSalvarProducao = function () {
     proxima();
 };
 
+// Pré-preenchimento vindo das tabelas de /opcoes (botão 🔁 Rolagem automática)
+(function () {
+    var q = new URLSearchParams(window.location.search);
+    if (q.get('add') !== '1' || !q.get('ticker')) return;
+    var id = parseInt(q.get('id'), 10);
+    window.brAdicionaPosicao('option', id, q.get('ticker'), q.get('side') || 'SELL', q.get('opt') || 'CALL',
+        parseFloat(q.get('strike')) || 0, q.get('exp') || '', parseInt(q.get('qty'), 10) || 0,
+        parseFloat(q.get('avg')) || 0, q.get('und') || '');
+    if (window.history && history.replaceState) history.replaceState(null, '', window.location.pathname);
+})();
+
 brRenderInputs();
 })();
 </script>

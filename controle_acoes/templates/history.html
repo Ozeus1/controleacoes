@@ -1018,7 +1018,34 @@ function filterByStrategy() { applyFilters(); }
 
         if (dailyChart) dailyChart.destroy();
 
+        // Uma barra por dia = resultado líquido do dia (todas as categorias, ou só a filtrada).
+        // A composição por estratégia fica no tooltip.
         var ctx2 = document.getElementById('dailyChart').getContext('2d');
+        var catsDia = cat ? [cat] : allStrats;
+        var porDia = days.map(function(d) {
+            var det = [];
+            catsDia.forEach(function(sn) {
+                if (dailyData[month][d].hasOwnProperty(sn)) det.push([sn, dailyData[month][d][sn] || 0]);
+            });
+            return det;
+        });
+        var totDia = totals.map(function(v) { return Math.round(v * 100) / 100; });
+        var altura = ctx2.canvas.clientHeight || 460;
+        var gPos = ctx2.createLinearGradient(0, 0, 0, altura);
+        gPos.addColorStop(0, '#34d399'); gPos.addColorStop(1, '#059669');
+        var gNeg = ctx2.createLinearGradient(0, 0, 0, altura);
+        gNeg.addColorStop(0, '#f87171'); gNeg.addColorStop(1, '#dc2626');
+        datasets = [{
+            label: 'Resultado do dia',
+            data: totDia,
+            backgroundColor: totDia.map(function(v) { return v >= 0 ? gPos : gNeg; }),
+            borderRadius: 5,
+            borderSkipped: false,
+            barPercentage: 0.78,
+            categoryPercentage: 0.9,
+            maxBarThickness: 64,
+            minBarLength: 3,
+        }];
         dailyChart = new Chart(ctx2, {
             type: 'bar',
             data: { labels: labels, datasets: datasets },
@@ -1035,17 +1062,19 @@ function filterByStrategy() { applyFilters(); }
                     evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
                 },
                 plugins: {
-                    legend: { labels: { color: themeColors.text } },
+                    legend: { display: false },
                     tooltip: {
+                        padding: 10, boxPadding: 4,
                         callbacks: {
                             title: function(items) { return 'Dia ' + items[0].label + '/' + month.replace('-','/'); },
                             label: function(item) {
-                                var v = item.parsed.y;
-                                return item.dataset.label + ': ' + fmtBRL(v);
+                                var i = item.dataIndex, out = [];
+                                porDia[i].forEach(function(p) { out.push(p[0] + ': ' + fmtBRL(p[1])); });
+                                return out;
                             },
                             footer: function(items) {
                                 var dataIdx = items[0].dataIndex;
-                                var dayTotal = items.reduce(function(a, i){ return a + i.parsed.y; }, 0);
+                                var dayTotal = totDia[dataIdx];
                                 var cumul    = cumulProfits[dataIdx] || 0;
                                 var base     = basePortfolio;
                                 var pctDay   = base > 0 ? (dayTotal / base * 100) : 0;
@@ -1058,32 +1087,35 @@ function filterByStrategy() { applyFilters(); }
                         }
                     },
                     datalabels: {
-                        // Valor de cada fatia DENTRO da barra (como no gráfico dos últimos 12 meses);
-                        // fatias pequenas ficam sem rótulo — o valor completo está no tooltip.
-                        display: function(ctx) {
-                            return Math.abs(ctx.dataset.data[ctx.dataIndex] || 0) >= maxAbsFatia * 0.10;
-                        },
-                        formatter: function(value) { return fmtK(value); },
-                        color: '#ffffff',
-                        anchor: 'center', align: 'center',
-                        textStrokeColor: 'rgba(0,0,0,.35)', textStrokeWidth: 2,
-                        font: { size: 12, weight: '600' },
+                        // Valor do dia em destaque, acima da barra (ganho) ou abaixo (perda, em vermelho)
+                        display: function(ctx) { return (totDia[ctx.dataIndex] || 0) !== 0; },
+                        formatter: function(v) { return fmtK(v); },
+                        color: function(ctx) { return (totDia[ctx.dataIndex] || 0) >= 0 ? '#f1f5f9' : '#f87171'; },
+                        anchor: function(ctx) { return (totDia[ctx.dataIndex] || 0) >= 0 ? 'end' : 'start'; },
+                        align:  function(ctx) { return (totDia[ctx.dataIndex] || 0) >= 0 ? 'top' : 'bottom'; },
+                        offset: 3, clamp: true,
+                        font: { size: 13, weight: '800' },
                     }
                 },
+                layout: { padding: { top: 28, bottom: 6, right: 6 } },
                 scales: {
                     x: {
-                        stacked: !cat,
-                        ticks: { color: themeColors.textSecondary },
-                        grid: { color: 'rgba(148,163,184,.14)' },
+                        stacked: false,
+                        ticks: { color: themeColors.textSecondary, font: { size: 12, weight: '600' } },
+                        grid: { display: false },
                         title: { display: true, text: 'Dia do mês', color: themeColors.textSecondary }
                     },
                     y: {
-                        stacked: !cat,
+                        stacked: false,
+                        grace: '12%',
                         ticks: {
-                            color: themeColors.textSecondary,
-                            callback: function(v) { return 'R$ ' + v.toLocaleString('pt-BR'); }
+                            color: themeColors.textSecondary, font: { size: 12 },
+                            callback: function(v) { return fmtK(v); }
                         },
-                        grid: { color: 'rgba(148,163,184,.14)' }
+                        grid: {
+                            color: function(c) { return c.tick && c.tick.value === 0 ? 'rgba(226,232,240,.55)' : 'rgba(148,163,184,.13)'; },
+                            lineWidth: function(c) { return c.tick && c.tick.value === 0 ? 2 : 1; }
+                        }
                     }
                 }
             }

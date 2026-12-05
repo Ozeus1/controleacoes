@@ -945,7 +945,7 @@ function filterByStrategy() { applyFilters(); }
                 label: cat,
                 data: data,
                 backgroundColor: data.map(function(v){ return v >= 0 ? baseColor : '#ef4444'; }),
-                borderRadius: 4,
+                borderRadius: 4, maxBarThickness: 54,
                 barPercentage: 0.7,
                 // Garante um traço mínimo visível em dias com resultado líquido
                 // zero (ganhos e perdas se cancelando) — sem isso a barra some
@@ -963,7 +963,7 @@ function filterByStrategy() { applyFilters(); }
                     data: data,
                     backgroundColor: stratColor(s, allStrats.indexOf(s)),
                     borderRadius: 3,
-                    stack: 'day',
+                    stack: 'day', maxBarThickness: 54, borderSkipped: false,
                     // Garante um traço mínimo visível quando as operações do dia
                     // somam exatamente R$0 (ganhos e perdas se cancelando) — sem
                     // isso a pilha inteira desaparece e o dia parece sem nenhuma
@@ -1003,7 +1003,8 @@ function filterByStrategy() { applyFilters(); }
             if (a >= 1e3) return sg + 'R$ ' + (a / 1e3).toFixed(1).replace('.', ',') + 'k';
             return sg + 'R$ ' + a.toFixed(0);
         }
-        var maxAbsDia = Math.max.apply(null, totals.map(function(v){ return Math.abs(v); }).concat([1]));
+        var maxAbsFatia = 1;
+        datasets.forEach(function(ds) { ds.data.forEach(function(v) { maxAbsFatia = Math.max(maxAbsFatia, Math.abs(v || 0)); }); });
 
         document.getElementById('daily-total').textContent = fmtBRL(grandTotal);
         document.getElementById('daily-total').style.color = grandTotal >= 0 ? 'var(--success-color)' : 'var(--danger-color)';
@@ -1057,34 +1058,16 @@ function filterByStrategy() { applyFilters(); }
                         }
                     },
                     datalabels: {
+                        // Valor de cada fatia DENTRO da barra (como no gráfico dos últimos 12 meses);
+                        // fatias pequenas ficam sem rótulo — o valor completo está no tooltip.
                         display: function(ctx) {
-                            if (!cat) {
-                                var dsIdx = ctx.datasetIndex;
-                                var dataIdx = ctx.dataIndex;
-                                var val = ctx.dataset.data[dataIdx];
-                                if (val === 0) return false;
-                                var isLast = true;
-                                for (var k = dsIdx + 1; k < datasets.length; k++) {
-                                    if ((datasets[k].data[dataIdx] || 0) > 0 && val > 0) { isLast = false; break; }
-                                    if ((datasets[k].data[dataIdx] || 0) < 0 && val < 0) { isLast = false; break; }
-                                }
-                                if (!isLast) return false;
-                            }
-                            // dias com muitas barras: só rotula as de maior valor absoluto
-                            var tot = cat ? ctx.dataset.data[ctx.dataIndex] : datasets.reduce(function(a, ds){ return a + (ds.data[ctx.dataIndex] || 0); }, 0);
-                            return Math.abs(tot) >= maxAbsDia * (days.length > 16 ? 0.25 : 0.06);
+                            return Math.abs(ctx.dataset.data[ctx.dataIndex] || 0) >= maxAbsFatia * 0.10;
                         },
-                        formatter: function(value, ctx) {
-                            var t = cat ? value : datasets.reduce(function(a, ds){ return a + (ds.data[ctx.dataIndex] || 0); }, 0);
-                            return t !== 0 ? fmtK(t) : '';
-                        },
-                        color: '#e2e8f0',
-                        backgroundColor: 'rgba(15,23,42,.85)', borderRadius: 4,
-                        padding: { top: 2, bottom: 2, left: 4, right: 4 },
-                        anchor: function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'end' : 'start'; },
-                        align: function(ctx) { return ctx.dataset.data[ctx.dataIndex] >= 0 ? 'top' : 'bottom'; },
-                        offset: 4, clamp: true,
-                        font: { size: 11, weight: '700' },
+                        formatter: function(value) { return fmtK(value); },
+                        color: '#ffffff',
+                        anchor: 'center', align: 'center',
+                        textStrokeColor: 'rgba(0,0,0,.35)', textStrokeWidth: 2,
+                        font: { size: 12, weight: '600' },
                     }
                 },
                 scales: {

@@ -1045,6 +1045,28 @@ function filterByStrategy() { applyFilters(); }
             categoryPercentage: 0.9,
             maxBarThickness: 64,
             minBarLength: 3,
+            order: 2,
+        }, {
+            type: 'line',
+            label: 'Acumulado no mês',
+            data: cumulProfits.map(function(v) { return Math.round((v || 0) * 100) / 100; }),
+            yAxisID: 'y1',
+            order: 1,
+            borderColor: '#fbbf24',
+            backgroundColor: '#fbbf24',
+            borderWidth: 3,
+            tension: 0.25,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#fbbf24',
+            pointBorderColor: '#0f172a',
+            pointBorderWidth: 2,
+            datalabels: {
+                display: function(c) { return c.dataIndex === c.dataset.data.length - 1; },
+                formatter: function(v) { return 'Acum. ' + fmtK(v); },
+                color: '#fbbf24', anchor: 'end', align: 'left', offset: 8,
+                font: { size: 13, weight: '800' }
+            }
         }];
         dailyChart = new Chart(ctx2, {
             type: 'bar',
@@ -1062,9 +1084,10 @@ function filterByStrategy() { applyFilters(); }
                     evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
                 },
                 plugins: {
-                    legend: { display: false },
+                    legend: { display: true, labels: { color: themeColors.textSecondary, usePointStyle: true } },
                     tooltip: {
                         padding: 10, boxPadding: 4,
+                        filter: function(it) { return it.datasetIndex === 0; },
                         callbacks: {
                             title: function(items) { return 'Dia ' + items[0].label + '/' + month.replace('-','/'); },
                             label: function(item) {
@@ -1104,6 +1127,12 @@ function filterByStrategy() { applyFilters(); }
                         ticks: { color: themeColors.textSecondary, font: { size: 12, weight: '600' } },
                         grid: { display: false },
                         title: { display: true, text: 'Dia do mês', color: themeColors.textSecondary }
+                    },
+                    y1: {
+                        position: 'right',
+                        grace: '12%',
+                        ticks: { color: '#fbbf24', font: { size: 12 }, callback: function(v) { return fmtK(v); } },
+                        grid: { drawOnChartArea: false }
                     },
                     y: {
                         stacked: false,

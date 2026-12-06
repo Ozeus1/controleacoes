@@ -246,6 +246,9 @@
     Roda: zoom no X (preço) · arraste: mover no X · Shift+roda: zoom no Y (R$) · Shift+arraste: mover no Y · duplo clique: resetar.
     O gráfico mostra o payoff no vencimento mais curto.
   </p>
+
+  <!-- Gráfico do ativo (MyChart) com breakevens, aberto sob demanda -->
+  <div id="simu-ativo-graf"></div>
 </div>
 
 <!-- ── Modal: abrir simulação salva ────────────────────────────────── -->
@@ -298,6 +301,17 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
+<script>
+AtivoGraf.mount(document.getElementById('simu-ativo-graf'), {
+    ticker: function () { return (document.getElementById('sim-ativo') || {}).value || ''; },
+    quote:  function () {
+        var t = ((document.getElementById('sim-ativo') || {}).value || '').trim().toUpperCase();
+        return typeof CADEIA !== 'undefined' && CADEIA && CADEIA.spot > 0 && (!CADEIA.ticker || CADEIA.ticker === t)
+            ? { price: CADEIA.spot, change: CADEIA.spot_change } : null;
+    }
+});
+</script>
 <script>
 (function () {
 'use strict';
@@ -1022,6 +1036,7 @@ function desenha(legs) {
             document.getElementById(id).textContent = '—';
         });
         document.getElementById('sim-aviso').style.display = 'none';
+        if (window.AtivoGraf) AtivoGraf.update({ bes: [] });
         return;
     }
 
@@ -1098,6 +1113,8 @@ function desenha(legs) {
 
     PayoffStyle.areas(ctx, geo, Sarr, Parr, xPx, yPx, y0);
     PayoffStyle.curva(ctx, Sarr, Parr, xPx, yPx, PayoffStyle.CORES.venc, 2);
+    // gráfico do ativo: breakevens acompanham o payoff desta tela
+    if (window.AtivoGraf) AtivoGraf.update({ bes: bes.slice() });
 
     // Curvas teóricas (payoff real / delta / theta) na data do slider
     var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-sim'),

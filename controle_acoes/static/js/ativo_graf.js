@@ -3,22 +3,19 @@
  *   AtivoGraf.mount(elemento, { ticker: function () { return 'BOVA11'; },
  *                               quote:  function () { return { price: 167.55, change: -0.48 }; } });
  *   // a cada redesenho do payoff da página:
- *   AtivoGraf.update({ bes: [171.57, 208.73], payoff: function (S) { return ...R$...; } });
- * Os checkboxes "Mostrar breakevens" / "Mostrar payoff" ficam salvos no navegador (mesmas chaves
- * das telas Payoff e Simulador). */
+ *   AtivoGraf.update({ bes: [171.57, 208.73] });
+ * O checkbox "Mostrar breakevens" fica salvo no navegador (mesma chave das telas Payoff e Simulador). */
 (function () {
-    var _cfg = null, _el = null, _dados = { bes: [], payoff: null };
+    var _cfg = null, _el = null, _dados = { bes: [] };
 
     function q(sel) { return _el ? _el.querySelector(sel) : null; }
     function aberto() { var h = q('.ag-host'); return !!(h && h.style.display !== 'none' && h.dataset.ativo); }
 
     function aplica() {
         if (!aberto() || !window.MyChart) return;
-        var be = q('.ag-chk-be'), pf = q('.ag-chk-pf');
+        var be = q('.ag-chk-be');
         if (MyChart.setLevels)
             MyChart.setLevels(be && be.checked ? (_dados.bes || []).map(function (p) { return { price: p, label: 'BE' }; }) : []);
-        if (MyChart.setPayoff)
-            MyChart.setPayoff(pf && pf.checked && typeof _dados.payoff === 'function' ? _dados.payoff : null);
     }
 
     function ticker() {
@@ -60,19 +57,15 @@
                 '<span class="ag-seta">▸</span> 📈 Gráfico do ativo — <span class="ag-tk"></span></button>' +
                 '<label style="' + LBL + '" title="Mostra no gráfico do ativo uma linha horizontal em cada breakeven do payoff">' +
                 '<input type="checkbox" class="ag-chk-be" style="' + CHK + '"> Mostrar breakevens</label>' +
-                '<label style="' + LBL + '" title="Desenha à direita dos candles o payoff no vencimento, alinhado ao eixo de preço (verde = lucro, vermelho = prejuízo)">' +
-                '<input type="checkbox" class="ag-chk-pf" style="' + CHK + '"> Mostrar payoff</label>' +
                 '<div class="ag-host" style="display:none;margin-top:.5rem;"></div></div>';
             q('.ag-tk').textContent = ticker();
             q('.ag-btn').addEventListener('click', function () { toggle(); });
-            var be = q('.ag-chk-be'), pf = q('.ag-chk-pf');
+            var be = q('.ag-chk-be');
             be.checked = localStorage.getItem('graf-be') === '1';
-            pf.checked = localStorage.getItem('graf-pf') !== '0';
             be.addEventListener('change', function () { localStorage.setItem('graf-be', be.checked ? '1' : '0'); aplica(); });
-            pf.addEventListener('change', function () { localStorage.setItem('graf-pf', pf.checked ? '1' : '0'); aplica(); });
         },
         update: function (d) {
-            _dados = { bes: (d && d.bes) || [], payoff: d && d.payoff };
+            _dados = { bes: (d && d.bes) || [] };
             if (_el) {
                 var tk = q('.ag-tk'), t = ticker();
                 if (tk && !aberto()) tk.textContent = t;

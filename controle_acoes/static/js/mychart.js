@@ -1138,20 +1138,13 @@ function ensureModal() {
 // Níveis horizontais (ex.: breakevens do payoff) desenhados sobre os candles.
 // [{price, label, color}] — definidos pela página DEPOIS de open/embed (que os limpam).
 var _levels = [];
-// Perfil de payoff no vencimento (função S → R$) desenhado "deitado" numa faixa à direita dos
-// candles, alinhado ao eixo de preço: verde onde a estrutura ganha, vermelho onde perde.
-var _payoff = null;
-MyChart.setPayoff = function(fn, label) {
-    _payoff = (typeof fn === 'function') ? { fn: fn, label: label || 'Payoff no vencimento' } : null;
-    if (_state) _draw();
-};
 MyChart.setLevels = function(arr) {
     _levels = (arr || []).filter(function(l) { return l && isFinite(l.price) && l.price > 0; });
     if (_state) _draw();
 };
 
 MyChart.open = function(ticker, isIntl, quote) {
-    _levels = []; _payoff = null;
+    _levels = [];
     _host = null;
     _abrir(ticker, isIntl, quote);
 };
@@ -1161,7 +1154,7 @@ MyChart.open = function(ticker, isIntl, quote) {
 // opts.compacto = false → área larga da página: cabeçalho completo (zoom, ferramentas, Graf, Investidor10) e gráfico mais baixo que largo.
 MyChart.embed = function(host, ticker, isIntl, quote, opts) {
     if (!host) return;
-    _levels = []; _payoff = null;
+    _levels = [];
     _host = host;
     _hostCompacto = !(opts && opts.compacto === false);
     _abrir(ticker, isIntl, quote);
@@ -1399,11 +1392,6 @@ function _draw() {
     var padL = PAD.L, padR = _padR(), padT = PAD.T, padB = PAD.B;
     var cW   = W - padL - padR;
     var cH   = H - padT - padB;
-    // Faixa do payoff à direita: os candles ficam na parte esquerda (o layout guarda a largura reduzida,
-    // então mouse, linhas e volume continuam alinhados)
-    var payW = (_payoff && cW > 260) ? Math.round(Math.min(260, Math.max(120, cW * 0.24))) : 0;
-    cW -= payW;
-    _state._payW = payW;
 
     // Preço range — manual (pan/zoom vertical) ou automático
     var priceMin, priceMax;
@@ -1492,10 +1480,6 @@ function _draw() {
         ctx.fillRect(xc - candleW/2, Math.min(yPx(c.o), yPx(c.c)),
                      candleW, Math.max(1, Math.abs(yPx(c.c) - yPx(c.o))));
     }
-
-    // Perfil de payoff deitado na faixa da direita
-    if (payW) _drawPayoffBand(ctx, padL + cW + 10, W - padR - 6, padT, cH, priceMin, priceMax, yPx,
-                              vis[vis.length - 1].c, (_state.liveQuote && _state.liveQuote.price) || null);
 
     // Níveis horizontais (breakevens do payoff)
     _levels.forEach(function(lv) {
@@ -1601,64 +1585,6 @@ function _draw() {
     _drawVolume(vis, W, cW);
 }
 
-function _drawPayoffBand(ctx, x0, x1, padT, cH, pMin, pMax, yPx, lastClose, livePx) {
-    if (!(x1 - x0 > 40) || !(pMax > pMin)) return;
-    var fn = _payoff.fn, rows = [], step = 2, span = 0;
-    for (var k = 0; k <= cH; k += step) {
-        var pr = pMax - k / cH * (pMax - pMin), v = NaN;
-        try { v = pr > 0 ? +fn(pr) : NaN; } catch (e) {}
-        rows.push({ y: padT + k, p: pr, v: v });
-        if (isFinite(v) && Math.abs(v) > span) span = Math.abs(v);
-    }
-    if (!(span > 0)) span = 1;
-    span *= 1.08;
-    var xZ = (x0 + x1) / 2, half = (x1 - x0) / 2;
-    function xv(v) { return xZ + Math.max(-1, Math.min(1, v / span)) * half; }
-    function brl(v) {
-        return (v < 0 ? '−' : '+') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-    }
-    // fundo e separador
-    ctx.fillStyle = 'rgba(30,41,59,.45)'; ctx.fillRect(x0 - 6, padT, x1 - x0 + 12, cH);
-    ctx.strokeStyle = 'rgba(100,116,139,.45)'; ctx.lineWidth = 1; ctx.setLineDash([]);
-    ctx.beginPath(); ctx.moveTo(x0 - 6, padT); ctx.lineTo(x0 - 6, padT + cH); ctx.stroke();
-    // áreas de lucro/prejuízo (faixas horizontais a partir do zero)
-    rows.forEach(function(r) {
-        if (!isFinite(r.v) || Math.abs(r.v) < 1e-9) return;
-        ctx.fillStyle = r.v > 0 ? 'rgba(16,185,129,.30)' : 'rgba(239,68,68,.30)';
-        var xa = xv(r.v);
-        ctx.fillRect(Math.min(xZ, xa), r.y - step / 2, Math.abs(xa - xZ), step);
-    });
-    // eixo zero
-    ctx.strokeStyle = 'rgba(148,163,184,.6)'; ctx.beginPath(); ctx.moveTo(xZ, padT); ctx.lineTo(xZ, padT + cH); ctx.stroke();
-    // curva
-    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.8; ctx.beginPath();
-    var started = false;
-    rows.forEach(function(r) {
-        if (!isFinite(r.v)) { started = false; return; }
-        var x = xv(r.v);
-        if (!started) { ctx.moveTo(x, r.y); started = true; } else ctx.lineTo(x, r.y);
-    });
-    ctx.stroke(); ctx.lineWidth = 1;
-    // título e escala
-    ctx.font = 'bold 10px Inter,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(_payoff.label, xZ, padT + 11);
-    ctx.font = '9px Inter,sans-serif'; ctx.fillStyle = '#64748b';
-    ctx.textAlign = 'left';  ctx.fillText(brl(-span / 1.08), x0, padT + cH - 4);
-    ctx.textAlign = 'right'; ctx.fillText(brl(span / 1.08), x1, padT + cH - 4);
-    // resultado no preço atual
-    var pAt = livePx > 0 ? livePx : lastClose, vAt = NaN;
-    try { vAt = +fn(pAt); } catch (e) {}
-    if (isFinite(vAt) && pAt >= pMin && pAt <= pMax) {
-        var ya = yPx(pAt), xa = xv(vAt);
-        ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.arc(xa, ya, 3.5, 0, 2 * Math.PI); ctx.fill();
-        var t = brl(vAt); ctx.font = 'bold 10px Inter,sans-serif';
-        var tw = ctx.measureText(t).width + 8, tx = Math.max(x0 - 4, Math.min(x1 - tw, xa - tw / 2));
-        ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(tx, ya - 20, tw, 14);
-        ctx.fillStyle = vAt >= 0 ? '#34d399' : '#f87171'; ctx.textAlign = 'left';
-        ctx.fillText(t, tx + 4, ya - 9);
-    }
-}
-
 function _drawVolume(vis, W, cW) {
     var vcvs = document.getElementById('mc-vol-canvas');
     if (!vcvs) return;
@@ -1670,7 +1596,7 @@ function _drawVolume(vis, W, cW) {
     ctx2.clearRect(0, 0, VW, VH);
     ctx2.fillStyle = '#0f172a'; ctx2.fillRect(0, 0, VW, VH);
 
-    var vCW   = VW - PAD.L - _padR() - ((_state && _state._payW) || 0);
+    var vCW   = VW - PAD.L - _padR();
     var maxV  = 1;
     for (var i = 0; i < vis.length; i++) if (vis[i].v > maxV) maxV = vis[i].v;
     var vSlots = (_state._visCount || vis.length) - 1 || 1;

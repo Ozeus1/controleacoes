@@ -512,10 +512,6 @@
                title="Mostra no gráfico do ativo uma linha horizontal em cada breakeven do payoff">
             <input type="checkbox" id="sim-chk-be" style="width:auto;display:inline-block;margin:0 .3rem 0 0;padding:0;vertical-align:middle;" onchange="localStorage.setItem('graf-be', this.checked ? '1' : '0'); simAplicaBE();"> Mostrar breakevens
         </label>
-        <label style="display:inline-flex;align-items:center;width:auto;margin:0 0 0 1rem;font-size:.78rem;color:var(--text-secondary);cursor:pointer;white-space:nowrap;"
-               title="Desenha à direita dos candles o payoff no vencimento, alinhado ao eixo de preço (verde = lucro, vermelho = prejuízo)">
-            <input type="checkbox" id="sim-chk-pf" style="width:auto;display:inline-block;margin:0 .3rem 0 0;padding:0;vertical-align:middle;" onchange="localStorage.setItem('graf-pf', this.checked ? '1' : '0'); simAplicaBE();"> Mostrar payoff
-        </label>
         <div id="sim-graf-host" style="display:none;margin-top:.5rem;"></div>
     </div>
 
@@ -1168,7 +1164,6 @@ function drawChart(legs) {
     document.getElementById('m-loss').textContent=maxLoss<-1e7?'-∞':fmtBRL(maxLoss);
     document.getElementById('m-be').textContent=bes.length?bes.map(fmtBRL).join(' / '):'—';
     window.__pfBE = bes.slice();                              // alimenta os níveis do gráfico do ativo (checkbox)
-    window.__pfFn = function (S) { return payoffAt(S, legs, multiExp, refDateStr); };   // payoff deitado no gráfico do ativo
     if (window.simAplicaBE) window.simAplicaBE();
 
     // Margem aproximada (mesma regra do SimFlex): perda ilimitada → 15% do ativo + prêmio por série
@@ -1859,11 +1854,8 @@ window.simAplicaBE = function () {
     if (!chk || !(window.MyChart && MyChart.setLevels)) return;
     if (!host || host.style.display === 'none' || !host.dataset.ativo) return;
     MyChart.setLevels(chk.checked ? (window.__pfBE || []).map(function (p) { return { price: p, label: 'BE' }; }) : []);
-    var cpf = document.getElementById('sim-chk-pf');
-    if (MyChart.setPayoff) MyChart.setPayoff(cpf && cpf.checked ? window.__pfFn : null);
 };
-(function () { var c = document.getElementById('sim-chk-be'); if (c) c.checked = localStorage.getItem('graf-be') === '1';
-               var p = document.getElementById('sim-chk-pf'); if (p) p.checked = localStorage.getItem('graf-pf') !== '0'; })();
+(function () { var c = document.getElementById('sim-chk-be'); if (c) c.checked = localStorage.getItem('graf-be') === '1'; })();
 
 // ── Editar no simulador da Cadeia de Opções (aceita qualquer estrutura) ──────
 function editarEmCadeia() {

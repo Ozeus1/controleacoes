@@ -234,7 +234,7 @@ table.cadeia td.empty{color:#334155;}
       Roda do mouse para zoom · arraste para mover · duplo clique para resetar
     </p>
 
-    <!-- Gráfico do ativo (MyChart) com breakevens e o payoff deitado, aberto sob demanda -->
+    <!-- Gráfico do ativo (MyChart) com breakevens, aberto sob demanda -->
     <div id="cad-ativo-graf"></div>
   </div>
 
@@ -242,7 +242,7 @@ table.cadeia td.empty{color:#334155;}
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('cad-ativo-graf'), {
     ticker: function () { return (document.getElementById('sim-underlying-input') || {}).value || window.__cadTk || ''; },
@@ -793,7 +793,7 @@ function drawChartC(legs){
   var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-c'),
                                        function () { drawChartC(readLegsC()); });
   _ctrl.sincroniza(legs);
-  if(!legs||!legs.length){ if(window.AtivoGraf) AtivoGraf.update({bes:[],payoff:null}); return; }
+  if(!legs||!legs.length){ if(window.AtivoGraf) AtivoGraf.update({bes:[]}); return; }
 
   var expDates=getExpDatesC(legs), multiExp=expDates.length>1;
   var refDateStr=multiExp?expDates[0]:null;
@@ -838,8 +838,8 @@ function drawChartC(legs){
     var p1=Parr[j],p2=Parr[j+1];
     if(p1*p2<0){var be=Sarr[j]+(-p1)*(Sarr[j+1]-Sarr[j])/(p2-p1);bes.push(Math.round(be*100)/100);}
   }
-  // gráfico do ativo: breakevens e payoff deitado acompanham o payoff da simulação
-  if(window.AtivoGraf) AtivoGraf.update({bes:bes.slice(),payoff:function(Sv){return payoffAtC(Sv,legs,multiExp,refDateStr);}});
+  // gráfico do ativo: breakevens acompanham o payoff da simulação
+  if(window.AtivoGraf) AtivoGraf.update({bes:bes.slice()});
   // Faixa de realce entre spot e o breakeven mais próximo
   if(curSpot&&curSpot>=Smin&&curSpot<=Smax&&bes.length){
     var beProxC=bes.reduce(function(a,b){

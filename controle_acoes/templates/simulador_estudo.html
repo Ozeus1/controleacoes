@@ -293,7 +293,7 @@
     <div class="sim-hint" style="margin-top:.5rem;">Gregas no preço atual do ativo e na data do slider ("Dias para o vencimento"). O papel inserido entra só no payoff e nas gregas desta tela.</div>
   </div>
 
-  <!-- Gráfico do ativo (MyChart) com breakevens e o payoff deitado, aberto sob demanda -->
+  <!-- Gráfico do ativo (MyChart) com breakevens, aberto sob demanda -->
   <div id="se-ativo-graf"></div>
 </div>
 
@@ -347,7 +347,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
-<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('se-ativo-graf'), {
     ticker: function () { return (document.getElementById('sim-ativo') || {}).value || ''; },
@@ -1077,7 +1077,7 @@ function desenha(legs) {
         });
         document.getElementById('sim-aviso').style.display = 'none';
         var _jb = document.getElementById('sim-jumba'); if (_jb) _jb.style.display = 'none';
-        if (window.AtivoGraf) AtivoGraf.update({ bes: [], payoff: null });
+        if (window.AtivoGraf) AtivoGraf.update({ bes: [] });
         return;
     }
 
@@ -1154,9 +1154,8 @@ function desenha(legs) {
 
     PayoffStyle.areas(ctx, geo, Sarr, Parr, xPx, yPx, y0);
     PayoffStyle.curva(ctx, Sarr, Parr, xPx, yPx, PayoffStyle.CORES.venc, 2);
-    // gráfico do ativo: breakevens e payoff deitado acompanham o payoff desta tela
-    if (window.AtivoGraf) AtivoGraf.update({ bes: bes.slice(),
-        payoff: function (S) { return payoffAt(S, uteis, multiExp, refDateStr); } });
+    // gráfico do ativo: breakevens acompanham o payoff desta tela
+    if (window.AtivoGraf) AtivoGraf.update({ bes: bes.slice() });
 
     // Curvas teóricas (payoff real / delta / theta) na data do slider
     var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-sim'),

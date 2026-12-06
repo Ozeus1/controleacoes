@@ -150,6 +150,9 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   <div id="bo-loading">⏳ Varrendo a cadeia de opções…</div>
   <div id="bo-error"></div>
   <div id="bo-results"></div>
+
+  {# Painel de orientação da estrutura selecionada (Conceito · Seleção · Busca e Colunas · Risco · Manejo) #}
+  <div id="guia-op-host"></div>
 </div>
 
 <!-- Modal: resumo da operação -->
@@ -220,6 +223,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     strangle_vendido: '🔗 Strangle vendido — venda de CALL OTM + PUT OTM, delta entre 15 e 35 em cada ponta (lucro se o papel ficar entre os strikes)',
     zebra: '🦓 ZEBRA — compra 2 CALLs ITM (Δ ≈ 0,70) + venda 1 CALL ATM (Δ ≈ 0,50); delta ≈ +1 com extrínseco líquido ≈ 0 (substitui a ação com fração do capital, Theta ~zero)'
   };
+  window.__OP_TITLES = OP_TITLES;   // usado pelo painel de orientação (guia_painel.js)
 
   // ── Utilitários ────────────────────────────────────────────────────────────
   function fmt(v, dec) {
@@ -1573,5 +1577,11 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   var qTicker = new URLSearchParams(location.search).get('ticker');
   if (qTicker) { boSetAtivo(qTicker); load(qTicker); }
 })();
+</script>
+<script src="{{ url_for('static', filename='js/guia_operacoes.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/guia_painel.js') }}?v=1"></script>
+<script>
+  GuiaPainel.init({host: 'guia-op-host', btnSel: '.bo-obtn', resultsSel: '#bo-results',
+                   titles: window.__OP_TITLES || {}, specs: {}});
 </script>
 {% endblock %}

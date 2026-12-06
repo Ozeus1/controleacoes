@@ -5565,7 +5565,8 @@ def ajuda_operacoes():
 def busca_operacoes_avancadas():
     """Página: busca de operações avançadas (guia técnico Vol. 2), por categoria."""
     ranking_vol = _ranking_dropdown_rows(current_user.id)
-    return render_template('busca_operacoes_avancadas.html', ranking_vol=ranking_vol, selic=_selic())
+    return render_template('busca_operacoes_avancadas.html', ranking_vol=ranking_vol, selic=_selic(),
+                           adv_specs=_ADV_SPECS)
 
 
 # Especificações das operações avançadas (guia técnico Vol. 2).

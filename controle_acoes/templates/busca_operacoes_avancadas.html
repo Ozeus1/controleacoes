@@ -230,6 +230,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   <div id="ba-loading">⏳ Varrendo a cadeia de opções…</div>
   <div id="ba-error"></div>
   <div id="ba-results"></div>
+
+  {# Painel de orientação da estrutura selecionada (Conceito · Seleção · Busca e Colunas · Risco · Manejo) #}
+  <div id="guia-op-host"></div>
 </div>
 
 <!-- Modal -->
@@ -328,6 +331,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     bear_straddle_ha: '🐻⚖️ Bear Straddle / HA — vende straddle curto ATM + compra 2 PUTs em vencimento posterior, 1 strike abaixo; baixa/lateral com convexidade · estimado por BS',
     straddle_strangle_swap: '🔀 Long Straddle-Strangle Swap (do livro) — vende straddle curto ATM + compra strangle longo OTM (2 diagonais); neutra, lucra com o Theta das curtas · estimado por BS'
   };
+  window.__OP_TITLES = OP_TITLES;   // usado pelo painel de orientação (guia_painel.js)
   var OP_NAMES = {};
   Object.keys(OP_TITLES).forEach(function(k) {
     // Remove os emojis do início do título. Emojis "keycap" (📦3️⃣) trazem um
@@ -996,5 +1000,11 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   var qTicker = new URLSearchParams(location.search).get('ticker');
   if (qTicker) { baSetAtivo(qTicker); load(qTicker); }
 })();
+</script>
+<script src="{{ url_for('static', filename='js/guia_operacoes.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/guia_painel.js') }}?v=1"></script>
+<script>
+  GuiaPainel.init({host: 'guia-op-host', btnSel: '.ba-obtn', resultsSel: '#ba-results',
+                   titles: window.__OP_TITLES || {}, specs: {{ adv_specs|tojson }}});
 </script>
 {% endblock %}

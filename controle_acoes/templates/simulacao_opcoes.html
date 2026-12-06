@@ -907,6 +907,20 @@ function payoffAt(S, legs, multiExp, refDateStr) {
     return total;
 }
 
+// VI implícita do prêmio (bisseção em Black-Scholes). Retorna 0 se não houver solução plausível.
+function impliedVolSim(S, K, T, r, price, isCall) {
+    if (!(S > 0 && K > 0 && T > 0 && price > 0)) return 0;
+    var intr = isCall ? Math.max(0, S - K * Math.exp(-r * T)) : Math.max(0, K * Math.exp(-r * T) - S);
+    if (price <= intr + 1e-6) return 0;
+    var a = 0.02, b = 3.0;
+    for (var it = 0; it < 60; it++) {
+        var m = (a + b) / 2;
+        if (blackScholes(S, K, T, r, m, isCall) > price) b = m; else a = m;
+    }
+    var v = (a + b) / 2;
+    return (v > 0.03 && v < 2.9) ? v : 0;
+}
+
 function fmtBRL(v) {
     return 'R$ ' + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
 }
@@ -969,6 +983,19 @@ function drawChart(legs) {
     // Sem perna de ação, usa a cotação do ativo buscada na OpLab/Yahoo (fetchSpotOnlySim)
     var stockRef  = stockLegs.length ? stockLegs[0].premium : (window.__simSpot || 0);
     if (!strikes.length && !stockRef) strikes = [50];
+
+    // Trava horizontal/diagonal sem VI informada: estima a VI de cada perna mais longa a partir do
+    // próprio prêmio (senão o payoff caía em "só intrínseco" e o gráfico ficava uma reta).
+    if (multiExp && stockRef > 0) {
+        var _hoje = new Date(); _hoje.setHours(0,0,0,0);
+        var _r0 = Math.log(1 + SELIC_RATE / 100);
+        legs.forEach(function(l) {
+            if (l.type === 'STOCK' || !l.exp || l.exp <= refDateStr || l.iv > 0) return;
+            var _T = Math.max((new Date(l.exp + 'T00:00:00') - _hoje) / (365.25 * 86400000), 1/365);
+            var _iv = impliedVolSim(stockRef, l.strike, _T, _r0, l.premium, l.type === 'CALL');
+            l.iv = _iv > 0 ? _iv : 0.30;
+        });
+    }
 
     // Âncoras: strikes das opções + preço da ação
     var anchors = strikes.slice();
@@ -1536,6 +1563,12 @@ function abrirEmCalculos() {
     // "Cotação do Ativo" em branco e nenhum POP era calculado.
     var spotFallback = stocks.length === 1 ? stocks[0].premium : (window.__simSpot || 0);
 
+    // Vencimentos diferentes (THL, calendário, diagonal): os modelos nomeados (trava, collar...)
+    // assumem um único vencimento — vai direto para o motor livre, que leva o vencimento de cada perna.
+    var _expsOp = [];
+    legs.forEach(function(l) { if (l.type !== 'STOCK' && l.exp && _expsOp.indexOf(l.exp) < 0) _expsOp.push(l.exp); });
+    if (_expsOp.length > 1) { abrirLivre(); return; }
+
     function go(op, A, B, C, spotVal, ratio) {
         var p = {st: '1', op: op, ativo: ativo, qty: qtyBase, exp: expS};
         var sv = spotVal || spotFallback;
@@ -1637,6 +1670,10 @@ function abrirEmCalculos() {
     // simulação: a aba Estruturas tem um motor genérico (op=livre) que monta o
     // payoff a partir das pernas em si. O editor da Cadeia continua disponível
     // pelo botão próprio, para quem quiser acrescentar ou remover pernas.
+    abrirLivre();
+    return;
+
+    function abrirLivre() {
     var ordem = legs.slice().sort(function(a, b) {
         if (a.type !== b.type) return a.type === 'STOCK' ? -1 : (b.type === 'STOCK' ? 1 : (a.type < b.type ? -1 : 1));
         return a.strike - b.strike;
@@ -1664,6 +1701,7 @@ function abrirEmCalculos() {
         return;
     }
     window.location.href = '/venda_puts?' + new URLSearchParams(pl).toString() + '#estrutura';
+    }
 }
 
 

@@ -116,7 +116,16 @@
 <div class="sf" id="sf">
   <div class="sf-tabs" id="sf-tabs"></div>
   <div id="sf-body"></div>
+  <!-- Gráfico do ativo (MyChart) com breakevens e o payoff deitado, aberto sob demanda -->
+  <div id="sf-ativo-graf" style="display:none;"></div>
 </div>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=1"></script>
+<script>
+AtivoGraf.mount(document.getElementById('sf-ativo-graf'), {
+    ticker: function () { return window.__sfTk || ''; },
+    quote:  function () { return window.__sfSpot > 0 ? { price: window.__sfSpot, change: window.__sfChg } : null; }
+});
+</script>
 
 <datalist id="sf-ativos">
   {% for rv in ranking_vol %}<option value="{{ rv.ticker }}">{% endfor %}
@@ -311,6 +320,7 @@ function lembraAbas() { try { localStorage.setItem('simflex_abas', JSON.stringif
 // ── lista de estratégias salvas ──────────────────────────────────────────
 function renderLista() {
   $('sf-body').innerHTML = '<div class="sf-list"><div class="sf-empty">⏳ carregando…</div></div>';
+  $('sf-ativo-graf').style.display = 'none';
   fetch('/api/simulacao/list').then(function (r) { return r.json(); }).then(function (l) {
     if (CUR !== 'list') return;
     if (!l.length) { $('sf-body').innerHTML = '<div class="sf-empty">Nenhuma estratégia salva. Use “＋ Criar”.</div>'; return; }
@@ -729,7 +739,9 @@ function calcula() {
 
   // métricas da estrutura
   CALC = null;
-  if (!S || !legs.length) { $('sf-stats').innerHTML = '<div class="sf-empty">Sem dados para o gráfico.</div>'; desenha(); return; }
+  window.__sfTk = t.ativo; window.__sfSpot = S; window.__sfChg = t.chg;
+  $('sf-ativo-graf').style.display = t.ativo ? '' : 'none';
+  if (!S || !legs.length) { $('sf-stats').innerHTML = '<div class="sf-empty">Sem dados para o gráfico.</div>'; desenha(); AtivoGraf.update({ bes: [], payoff: null }); return; }
   var dE = dataExp(legs) || hoje();
   var duE = du(hoje(), dE);
   var fExp = function (x) { return plEm(legs, x, dE, 'sai'); };
@@ -741,6 +753,8 @@ function calcula() {
   var gainUnl = far > Math.abs(maxG) * 0.02 + 1, lossUnl = far < -(Math.abs(minG) * 0.02 + 1);
   var bes = [];
   for (i = 1; i <= N; i++) { if ((ys[i - 1] < 0 && ys[i] >= 0) || (ys[i - 1] >= 0 && ys[i] < 0)) { bes.push(xs[i - 1] + (0 - ys[i - 1]) * (xs[i] - xs[i - 1]) / (ys[i] - ys[i - 1])); } }
+  // gráfico do ativo: breakevens e payoff deitado acompanham o payoff da aba
+  AtivoGraf.update({ bes: bes.map(function (b) { return Math.round(b * 100) / 100; }), payoff: fExp });
   // probabilidades (lognormal neutra ao risco)
   var sig = volProb(legs), Ty = Math.max(duE, 1) / 252, mu = Math.log(S) + (r - sig * sig / 2) * Ty, sd = sig * Math.sqrt(Ty);
   var pLucro = 0, M = 800;

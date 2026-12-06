@@ -17773,8 +17773,12 @@ def api_fyt_bwb(ticker):
     if not dues:
         return jsonify({'error': f'Nenhum vencimento com {"CALLs e PUTs" if hexa else tipo.upper() + "s"} para {ticker}.'}), 404
     monthlies = [d for d in dues if _is_monthly(d)]
-    limite = monthlies[1] if len(monthlies) >= 2 else (monthlies[0] if monthlies else dues[-1])
-    lista = [d for d in dues if d <= limite]
+    # Padrão: os 6 próximos vencimentos mensais; com semanais=1, também os semanais até o 6º mensal
+    limite = monthlies[5] if len(monthlies) >= 6 else (monthlies[-1] if monthlies else dues[-1])
+    _com_sem = (request.args.get('semanais') or '') in ('1', 'true', 'on')
+    lista = [d for d in dues if d <= limite and (_com_sem or d in monthlies)]
+    if not lista:
+        lista = [d for d in dues if d <= limite]
     exps_out = [{'exp': d, 'dc': max((_date.fromisoformat(d) - today).days, 0), 'mensal': _is_monthly(d)} for d in lista]
 
     req_exp = (request.args.get('exp') or '').strip()
@@ -18053,8 +18057,12 @@ def api_fyt_hexabox(ticker):
     if not dues:
         return jsonify({'error': f'Nenhum vencimento com CALLs e PUTs para {ticker}.'}), 404
     monthlies = [d for d in dues if _is_monthly(d)]
-    limite = monthlies[1] if len(monthlies) >= 2 else (monthlies[0] if monthlies else dues[-1])
-    lista = [d for d in dues if d <= limite]
+    # Padrão: os 6 próximos vencimentos mensais; com semanais=1, também os semanais até o 6º mensal
+    limite = monthlies[5] if len(monthlies) >= 6 else (monthlies[-1] if monthlies else dues[-1])
+    _com_sem = (request.args.get('semanais') or '') in ('1', 'true', 'on')
+    lista = [d for d in dues if d <= limite and (_com_sem or d in monthlies)]
+    if not lista:
+        lista = [d for d in dues if d <= limite]
     exps_out = [{'exp': d, 'dc': max((_date.fromisoformat(d) - today).days, 0), 'mensal': _is_monthly(d)} for d in lista]
 
     _now_b = now_brt()

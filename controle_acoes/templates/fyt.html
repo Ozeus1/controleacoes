@@ -386,8 +386,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-bb-lado"><option value="sup" selected>Superior (risco acima)</option><option value="inf">Inferior (risco abaixo)</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-bb-exp" title="Vencimento único das três pernas: semanais (W) e os dois próximos mensais (M)">Vencimento</label>
+        <label for="fyt-bb-exp" title="Vencimento único das três pernas: os 6 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
         <select id="fyt-bb-exp"></select>
+        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 6 próximos mensais (M)"><input type="checkbox" id="fyt-bb-sem"> + semanais</label>
       </div>
       <div class="fyt-campo" id="fyt-bb-asa-wrap">
         <label for="fyt-bb-asa" title="Asa normal (a menor). A asa quebrada é maior que ela, até o mesmo limite a mais. BOVA11/SMAL11: R$ 1 a 12; demais: R$ 0,25 a 3 — mesma regra do Booster">Asa</label>
@@ -422,8 +423,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-hx-tipo"><option value="bwb" selected>BWB (Broken Wing Butterfly)</option><option value="slide">Slide Estrutural</option><option value="booster">Booster Leão</option></select>
       </div>
       <div class="fyt-campo" id="fyt-hx-exp-wrap">
-        <label for="fyt-hx-exp" title="Vencimento único das 6 pernas: semanais (W) e os dois próximos mensais (M)">Vencimento</label>
+        <label for="fyt-hx-exp" title="Vencimento único das 6 pernas: os 6 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
         <select id="fyt-hx-exp"></select>
+        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 6 próximos mensais (M)"><input type="checkbox" id="fyt-hx-sem"> + semanais</label>
       </div>
       <div class="fyt-campo" id="fyt-hx-m-wrap" style="display:none;">
         <label for="fyt-hx-m" title="Regra da busca avançada: trava no próximo mensal ou no mensal seguinte; a venda é sempre no 1º semanal com ao menos 6 dias úteis (contando hoje) antes do próximo mensal">Mensal da trava</label>
@@ -3656,20 +3658,24 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       if (lista.some(function(e) { return e.exp === atual; })) sel.value = atual;
       else { var m = lista.filter(function(e) { return e.mensal; })[0]; if (m) sel.value = m.exp; }
     }
-    function calendario() {          // sextas (antecipadas em feriado) até o 2º mensal; a cadeia real substitui na 1ª busca
-      var M = fytMensaisLista(2).map(function(e) { return e.iso; }), hoje = new Date(), out = [];
+    function semanais() { var c = $('sem'); return !!(c && c.checked); }
+    function calendario(comSem) {    // 6 próximos mensais (+ semanais até o 6º, se marcado); a cadeia real substitui na 1ª busca
+      if (comSem === undefined) comSem = semanais();
+      var M = fytMensaisLista(6).map(function(e) { return e.iso; }), hoje = new Date(), out = [];
+      if (!comSem) return M.map(function(x) { return {exp: x, mensal: true}; });
       hoje.setHours(0, 0, 0, 0);
       var d = new Date(hoje);
       while (d.getDay() !== 5) d.setDate(d.getDate() + 1);
-      for (var n = 0; n < 20; n++, d.setDate(d.getDate() + 7)) {
+      for (var n = 0; n < 60; n++, d.setDate(d.getDate() + 7)) {
         var x = new Date(d);
         while (fytFeriadoB3(x) || x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() - 1);
         if (x <= hoje) continue;
-        if (iso(x) > M[1]) break;
+        if (iso(x) > M[5]) break;
         out.push({exp: iso(x), mensal: M.indexOf(iso(x)) >= 0});
       }
       return out;
     }
+    $('sem').addEventListener('change', function() { vencs(calendario()); });
     vencs(calendario());
     function poe(spot) {
       spotRef = spot;
@@ -3692,7 +3698,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       prepara: prepara, vencs: vencs, calendario: calendario, rotulo: rotulo,
       ajusta: function(spot, lista) { if (!ready && spot) poe(spot); if (lista && lista.length) vencs(lista); },
       query: function() { var a = dual('a'), p = dual('p');
-        return new URLSearchParams({ tipo: $('tipo').value, lado: $('lado').value, exp: $('exp').value, asa: $('asa').value,
+        return new URLSearchParams({ semanais: semanais() ? '1' : '', tipo: $('tipo').value, lado: $('lado').value, exp: $('exp').value, asa: $('asa').value,
           asa_c: $('asa-c').value, asa_p: $('asa-p').value, a_min: ready ? a[0] : '', a_max: ready ? a[1] : '', p_min: p[0], p_max: p[1] }); }
     };
   }
@@ -4076,11 +4082,13 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var t = $('tipo').value;
       $('p-a').value = -1; $('p-b').value = t === 'bwb' ? 2 : 1; desenha('p'); modo();
     });
-    vencs(window.__BB.calendario()); mensais(); modo();
+    function semanaisH() { var c = $('sem'); return !!(c && c.checked); }
+    $('sem').addEventListener('change', function() { vencs(window.__BB.calendario(semanaisH())); });
+    vencs(window.__BB.calendario(semanaisH())); mensais(); modo();
     function prepara() {
       opcoesAsa(); modo();
       var tk = tickerAtual(); if (!tk || tk === tkPrep) return; tkPrep = tk; ready = false;
-      vencs(window.__BB.calendario());
+      vencs(window.__BB.calendario(semanaisH()));
       fetch('/api/quote_hint/' + encodeURIComponent(tk)).then(function(r) { return r.json(); }).then(function(d) {
         if (tickerAtual() === tk && d && d.price) poe(d.price);
       }).catch(function() { tkPrep = ''; });
@@ -4096,6 +4104,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         else if (t === 'slide') q = {kind: 'slide', exp: $('exp').value, asa_cv: $('a1').value, asa_vv: $('a2').value};
         else q = {kind: 'booster', m: $('m').value};
         q.a_min = ready ? a[0] : ''; q.a_max = ready ? a[1] : ''; q.p_min = p[0]; q.p_max = p[1];
+        q.semanais = semanaisH() ? '1' : '';
         return new URLSearchParams(q);
       }
     };

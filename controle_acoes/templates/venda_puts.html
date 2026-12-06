@@ -877,6 +877,12 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                 fs.style.display = '';
                 var text = isMP ? (window.MP_LEG_LABELS && window.MP_LEG_LABELS[i] || cfg.legs[i]) : cfg.legs[i];
                 lbl.textContent = text;
+                // Vencimentos diferentes na estrutura (calendar/THL/diagonal): mostra o de cada perna
+                var _lv = UNI_CFG.livre;
+                if (op === 'livre' && _lv && _lv.cal && _lv.exps && _lv.exps[i]) {
+                    var _p = _lv.exps[i].split('-');
+                    if (_p.length === 3) lbl.textContent = text + ' · venc. ' + _p[2] + '/' + _p[1] + '/' + _p[0];
+                }
                 var ehPut = isMP ? MP_LEGS[i].t === 'P' : cfg.legs[i].indexOf('PUT') === 0;
                 var ehAcao = !isMP && cfg.legs[i].indexOf('AÇÃO') === 0;
                 lbl.style.color = ehAcao ? 'var(--text-secondary)'

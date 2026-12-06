@@ -773,6 +773,9 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     };
     if (pernas[2]) { params.ct2 = pernas[2].symbol; params.ck2 = pernas[2].strike; params.cp2 = pernas[2].preco; }
     if (pernas[3]) { params.dt  = pernas[3].symbol; params.dk  = pernas[3].strike; params.dp  = pernas[3].preco; }
+    // Vencimento de cada perna (só quando diferem: Calendar / THL)
+    var _ex = pernas.map(function(p) { return p.exp || ''; });
+    if (_ex.every(Boolean) && _ex.some(function(x) { return x !== _ex[0]; })) params.livre_exps = _ex.join('|');
     return '/venda_puts?' + new URLSearchParams(params).toString() + '#estrutura';
   }
 

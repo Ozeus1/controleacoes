@@ -10627,7 +10627,7 @@ def _pareia_estruturas(linhas, tol_qtd=0.10, tol_voi=0.45, min_medio=20000):
                 'presumida': True, 'abre': None, 'qtd': min(qc, ql),
                 'pernas': [
                     {k: p.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                           'qtd', 'trades', 'var_oi', 'lado_presumido')}
+                                           'qtd', 'trades', 'var_oi', 'lado_presumido', 'exp')}
                     for p in (curta, longa)
                 ],
             })
@@ -10687,7 +10687,7 @@ def _pareia_estruturas(linhas, tol_qtd=0.10, tol_voi=0.45, min_medio=20000):
                 'qtd': min(curta.get('qtd') or 0, longa.get('qtd') or 0),
                 'pernas': [
                     {k: p.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                           'qtd', 'trades', 'var_oi', 'lado_presumido')}
+                                           'qtd', 'trades', 'var_oi', 'lado_presumido', 'exp')}
                     for p in (curta, longa)
                 ],
             })

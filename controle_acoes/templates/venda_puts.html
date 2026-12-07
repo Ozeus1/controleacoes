@@ -195,32 +195,37 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             <div id="e-chart-tip" class="pf-tip"></div>
         </div>
 
-        {# Ações: salvar simulação / levar para o editor de pernas #}
-        <div id="e-actions" style="display:none; margin-top:1.25rem; gap:.6rem; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-verde" id="e-save-btn" 
-                    onclick="estruturaSalvarSim()" title="Salva esta estrutura nas Simulações de Opções">
-                💾 Salvar simulação
-            </button>
-            <button type="button" class="btn btn-sm btn-laranja" id="e-prod-btn" 
+        {# Ações (mesmos atalhos da Simulação de Opções) + barra de métricas da estrutura #}
+        <div id="e-actions" style="display:none; margin-top:1.25rem; gap:.5rem; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="estruturaNovaPerna('CALL')"
+                    title="Abre a estrutura na Simulação de Opções com uma CALL nova para preencher">+ Call</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="estruturaNovaPerna('PUT')"
+                    title="Abre a estrutura na Simulação de Opções com uma PUT nova para preencher">+ Put</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="estruturaNovaPerna('STOCK')"
+                    title="Abre a estrutura na Simulação de Opções com uma perna de ação para preencher">+ Ação</button>
+            <button type="button" class="btn btn-sm btn-verde" id="e-atualizar-btn" onclick="estruturaAtualizar()"
+                    title="Atualiza a cotação do ativo e os prêmios das pernas pela cadeia. Pregão aberto: preços executáveis do book (venda pelo BID, compra pelo ASK); fechado: último negócio">⟳ Atualizar</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="estruturaAddLeg()"
+                    title="Abre o editor da Cadeia de Opções com estas pernas — serve para qualquer estrutura, mesmo fora dos modelos padrão">🔗 Editar em Cadeia de Opções</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="estruturaAbrirEm('/simulador')"
+                    title="Salva e abre esta estrutura no Simulador (cadeia, vencimentos e strikes em lista)">🎯 Abrir no Simulador</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="estruturaAbrirEm('/payoff-live')"
+                    title="Salva e abre esta estrutura no Payoff (grade de opções com gregas, payoff com gregas e controles)">📉 Abrir no Payoff</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="estruturaSimFlex()"
+                    title="Abre esta estrutura (como está na tela, mesmo sem salvar) no SimFlex: curvas, gregas e probabilidades">🧩 Abrir no SimFlex</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="estruturaAbrirEm('/simulador-estudo')"
+                    title="Salva e abre esta estrutura no Simulador de Estudo (busca por ticker, gregas e papel de hedge)">🔬 Abrir no Estudo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="e-export-btn" onclick="estruturaExportarPnt()"
+                    title="Copia tickers, C/V, quantidades e o spread da montagem para armar a estratégia (Pnt)">📋 Exportar Pnt</button>
+            <button type="button" class="btn btn-sm btn-verde" id="e-save-btn"
+                    onclick="estruturaSalvarSim()" title="Salva esta estrutura nas Simulações de Opções">💾 Salvar</button>
+            <button type="button" class="btn btn-sm btn-laranja" id="e-prod-btn"
                     onclick="estruturaSalvarProducao()"
-                    title="Grava a operação nas tabelas de acompanhamento da página Opções (posição efetivamente lançada na bolsa): 1 opção → tabela da opção; trava de 2 pernas → Travas; demais → Operações Estruturadas">
-                🚀 Salvar em Produção
-            </button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="estruturaAddLeg()">
-                ➕ Adicionar perna / editar no simulador
-            </button>
-            <button type="button" id="e-export-btn"
-                    style="background:none; border:1px solid var(--border-color); color:var(--text-secondary);
-                           border-radius:6px; padding:.3rem .7rem; font-size:.8rem; cursor:pointer;
-                           transition:opacity .15s;"
-                    onmouseover="this.style.opacity='.75';" onmouseout="this.style.opacity='1';"
-                    onclick="estruturaExportarPnt()"
-                    title="Copia tickers, C/V, quantidades e o spread da montagem para a área de transferência">
-                📋 Exportar Pnt
-            </button>
-            <span style="font-size:.8rem; color:var(--text-secondary); align-self:center;">
-                Salva nas Simulações de Opções, ou abre a Cadeia de Opções para incluir mais pernas.
-            </span>
+                    title="Grava a operação nas tabelas de acompanhamento da página Opções (posição efetivamente lançada na bolsa): 1 opção → tabela da opção; trava de 2 pernas → Travas; demais → Operações Estruturadas">🚀 Salvar em Produção</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="estruturaFechar()"
+                    title="Fecha esta tela e volta para a anterior">✕ Fechar</button>
+            <div id="e-bar" style="flex-basis:100%; display:flex; flex-wrap:wrap; gap:.4rem 1.6rem; margin-top:.4rem;
+                 background:var(--hover-bg); border:1px solid var(--border-color); border-radius:8px; padding:.7rem 1rem; font-size:.84rem;"></div>
         </div>
     </div>
 </div>
@@ -1875,10 +1880,182 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                         exp: (lvExps && lvExps[li]) || expS};
             });
             document.getElementById('e-actions').style.display = 'flex';
+            estruturaBarra(payoffFn, spot);
         } else {
             document.getElementById('e-actions').style.display = 'none';
             window.__estruturaLegs = null;
         }
+    };
+
+    // ── Barra de métricas (mesma da Simulação de Opções): saldo, lucro/perda máx., breakevens, margem
+    // aprox. (regra do SimFlex), lucro atual (resultado no vencimento com o ativo onde está), lucro % e cotação
+    function estruturaBarra(payoffFn, spot) {
+        var bar = document.getElementById('e-bar'), legs = window.__estruturaLegs || [];
+        if (!bar) return;
+        var brl = function (v) { return 'R$ ' + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
+        var sgn = function (v) { return (v < 0 ? '−' : '+') + brl(v); };
+        var net = 0;   // > 0 crédito
+        legs.forEach(function (l) { net += (l.side === 'SELL' ? 1 : -1) * (l.qty || 0) * (l.premium || 0); });
+        var ks = legs.filter(function (l) { return l.type !== 'STOCK' && l.strike > 0; }).map(function (l) { return l.strike; });
+        var ref = spot > 0 ? spot : (ks.length ? Math.max.apply(null, ks) : 0);
+        var f = function (S) { var v = payoffFn(S); return isFinite(v) ? v : 0; };
+        var hi = Math.max(ref, ks.length ? Math.max.apply(null, ks) : 0) * 4 || 100, N = 800, xs = [], ys = [];
+        for (var i = 0; i <= N; i++) { var x = hi * i / N; xs.push(x); ys.push(f(x)); }
+        var maxG = Math.max.apply(null, ys), minG = Math.min.apply(null, ys);
+        var far = f(hi * 1.5) - f(hi);
+        var gainUnl = far > Math.abs(maxG) * 0.02 + 1, lossUnl = far < -(Math.abs(minG) * 0.02 + 1);
+        var bes = [];
+        for (i = 1; i <= N; i++) {
+            if ((ys[i - 1] < 0 && ys[i] >= 0) || (ys[i - 1] >= 0 && ys[i] < 0))
+                bes.push(xs[i - 1] + (0 - ys[i - 1]) * (xs[i] - xs[i - 1]) / (ys[i] - ys[i - 1]));
+        }
+        var mC = 0, mP = 0;
+        legs.forEach(function (l) {
+            if (l.type === 'STOCK' || l.side !== 'SELL' || !(ref > 0)) return;
+            var m = l.qty * (0.15 * ref + (l.premium || 0));
+            if (l.type === 'CALL') mC += m; else mP += m;
+        });
+        var margem = lossUnl ? Math.max(mC, mP) : (net > 0 ? Math.max(0, -minG) + net : 0);
+        var atual = spot > 0 ? f(spot) : null;
+        var pct = (atual != null && !gainUnl && maxG > 0) ? atual / maxG * 100 : null;
+        var ativo = ((document.getElementById('e-ativo') || {}).value || '').toUpperCase();
+        var cell = function (lbl, val, cls) {
+            return '<div><span style="color:var(--text-secondary);">' + lbl + '</span><br><strong class="' + (cls || '') + '">' + val + '</strong></div>';
+        };
+        bar.innerHTML =
+            cell('Saldo montagem', brl(net) + (net >= 0 ? ' (crédito)' : ' (débito)'), net >= 0 ? 'positive' : 'negative') +
+            cell('Lucro máx.', gainUnl ? 'Ilimitado' : brl(maxG), 'positive') +
+            cell('Perda máx.', lossUnl ? 'Ilimitada' : brl(Math.min(0, minG)), 'negative') +
+            cell('Breakeven(s)', bes.length ? bes.map(function (b) { return brl(b); }).join(' / ') : '—') +
+            cell('Margem aprox.', margem > 0 ? brl(margem) : 'R$ 0,00', margem > 0 ? 'negative' : '') +
+            (atual != null ? cell('Lucro atual', sgn(atual), atual >= 0 ? 'positive' : 'negative') : '') +
+            (atual != null ? cell('Lucro %', pct == null ? '—' : (pct < 0 ? '−' : '') + Math.abs(pct).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%',
+                                  pct == null ? '' : (pct >= 0 ? 'positive' : 'negative')) : '') +
+            (spot > 0 ? cell((ativo || 'Ativo') + ' agora', brl(spot)) : '');
+    }
+
+    function estruturaNomeBase() {
+        var ativo = (document.getElementById('e-ativo').value || '').toUpperCase();
+        var opSel = document.getElementById('e-op');
+        var nome  = (opSel.options[opSel.selectedIndex].text || 'Estrutura').replace(/[\p{Extended_Pictographic}️]/gu, '').trim();
+        return nomeComAtivo(nome, ativo);
+    }
+    function estruturaLegsStr(extra) {
+        var parts = (window.__estruturaLegs || []).map(function(l) {
+            return [l.ticker, l.type, l.side, l.qty,
+                    (l.premium || 0).toFixed(2), (l.strike || 0).toFixed(2), l.exp || ''].join(',');
+        });
+        if (extra) parts.push(extra);
+        return parts.join('|');
+    }
+
+    // + Call / + Put / + Ação: leva a estrutura para a Simulação de Opções com uma perna nova em branco
+    window.estruturaNovaPerna = function(tipo) {
+        var legs = window.__estruturaLegs;
+        if (!legs || !legs.length) { alert('Preencha a estrutura primeiro.'); return; }
+        var q0 = legs[0].qty || 100;
+        var extra = ['', tipo, 'BUY', q0, '0.00', '0.00', tipo === 'STOCK' ? '' : (legs[0].exp || '')].join(',');
+        var q = new URLSearchParams({sim: '1', ativo: (document.getElementById('e-ativo').value || '').toUpperCase(),
+                                     nome: estruturaNomeBase(), legs: estruturaLegsStr(extra)});
+        window.location.href = '/simulacao_opcoes/new?' + q.toString();
+    };
+
+    // Abrir no Simulador / Payoff / Estudo: grava a estrutura nas Simulações (a mesma, se já gravada aqui) e abre ?abrir=<id>
+    var __eSimId = null;
+    window.estruturaAbrirEm = function(destino) {
+        var legs = window.__estruturaLegs;
+        if (!legs || !legs.length) { alert('Preencha a estrutura primeiro.'); return; }
+        var body = {name: estruturaNomeBase(), underlying: (document.getElementById('e-ativo').value || '').toUpperCase(),
+                    legs: legs.map(function(l) {
+                        return {type: l.type, side: l.side, qty: l.qty, strike: l.strike,
+                                premium: l.premium, exp: l.exp || '', ticker: l.ticker, iv: 0};
+                    })};
+        if (__eSimId) body.id = __eSimId;
+        fetch('/api/simulacao/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+            .then(function(r) {
+                if (r.status === 401) throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+                return r.json();
+            })
+            .then(function(d) {
+                if (!d || d.error || !d.id) { alert('Erro ao salvar a simulação: ' + ((d && d.error) || 'sem id')); return; }
+                __eSimId = d.id;
+                window.location.href = destino + '?abrir=' + d.id;
+            })
+            .catch(function(e) { alert('Falha ao salvar a simulação: ' + (e.message || e)); });
+    };
+
+    // Abrir no SimFlex (sem salvar), em nova aba
+    window.estruturaSimFlex = function() {
+        var legs = window.__estruturaLegs;
+        if (!legs || !legs.length) { alert('Preencha a estrutura primeiro.'); return; }
+        var ativo = (document.getElementById('e-ativo').value || '').toUpperCase();
+        var out = legs.map(function(l) {
+            var st = l.type === 'STOCK';
+            return {ticker: st ? ativo : (l.ticker || ''), side: l.side, opt_type: l.type, quantity: l.qty || 0,
+                    strike: st ? 0 : (l.strike || 0), entry_price: l.premium || 0, expiration_date: st ? '' : (l.exp || '')};
+        });
+        try { localStorage.setItem('simflex_import', JSON.stringify({novo: true, name: estruturaNomeBase(), ativo: ativo, legs: out, origem: location.pathname})); }
+        catch (e) { alert('Não foi possível preparar os dados para o SimFlex: ' + e); return; }
+        window.open('/simflex?importar=1', '_blank');
+    };
+
+    // ⟳ Atualizar: cotação do ativo e prêmios das pernas pela cadeia (book no pregão aberto, último fora dele)
+    function pregaoAberto() {
+        try {
+            var parts = new Intl.DateTimeFormat('pt-BR', {timeZone: 'America/Sao_Paulo', hour12: false,
+                weekday: 'short', hour: '2-digit', minute: '2-digit'}).formatToParts(new Date());
+            var map = {}; parts.forEach(function(p) { map[p.type] = p.value; });
+            var wd = (map.weekday || '').toLowerCase();
+            if (/^(s[áa]b|dom)/.test(wd)) return false;
+            var hm = parseInt(map.hour, 10) * 60 + parseInt(map.minute, 10);
+            var d = new Date(), y = d.getFullYear();
+            function dom(mes, n) { var x = new Date(Date.UTC(y, mes - 1, 1)); x.setUTCDate(1 + (7 - x.getUTCDay()) % 7 + 7 * (n - 1)); return x; }
+            var u = new Date(Date.UTC(y, d.getMonth(), d.getDate()));
+            var fecha = (u >= dom(3, 2) && u < dom(11, 1)) ? 16 * 60 + 55 : 17 * 60 + 55;
+            return hm >= 600 && hm < fecha;
+        } catch (e) { return false; }
+    }
+    window.estruturaAtualizar = function() {
+        var ativo = (document.getElementById('e-ativo').value || '').trim().toUpperCase();
+        if (!ativo) { alert('Informe o ativo.'); return; }
+        var btn = document.getElementById('e-atualizar-btn'), orig = '⟳ Atualizar';
+        btn.disabled = true; btn.textContent = '⟳ Buscando cadeia…';
+        var lado = {};
+        (window.__estruturaLegs || []).forEach(function(l) { if (l.ticker) lado[l.ticker.toUpperCase()] = l.side; });
+        var aberto = pregaoAberto();
+        fetch('/api/rolagem-opcoes/cadeia/' + encodeURIComponent(ativo))
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d.error || !d.options) throw new Error(d.error || 'cadeia não encontrada');
+                var by = {}; d.options.forEach(function(o) { by[(o.symbol || '').toUpperCase()] = o; });
+                if (Number(d.spot) > 0) document.getElementById('e-spot').value = Number(d.spot).toFixed(2);
+                var ok = 0, miss = 0;
+                ['a', 'b', 'c', 'd'].forEach(function(k) {
+                    var tEl = document.getElementById('e-' + k + '-t'), pEl = document.getElementById('e-' + k + '-p');
+                    if (!tEl || !pEl) return;
+                    var tk = (tEl.value || '').trim().toUpperCase();
+                    if (!tk) return;
+                    var o = by[tk]; if (!o) { miss++; return; }
+                    var p;
+                    if (aberto) {
+                        var bk = lado[tk] === 'SELL' ? o.bid : o.ask;
+                        p = bk > 0 ? bk : (o.close > 0 ? o.close : (o.mid > 0 ? o.mid : (o.bid || o.ask || 0)));
+                    } else p = o.close > 0 ? o.close : (o.mid > 0 ? o.mid : (o.bid || o.ask || 0));
+                    if (p > 0) { pEl.value = Number(p).toFixed(2); ok++; }
+                });
+                estruturaCalc();
+                btn.disabled = false;
+                btn.textContent = '✓ ' + ok + ' atualizada(s)' + (aberto ? ' (bid/ask)' : ' (último)') + (miss ? ' · ' + miss + ' não encontrada(s)' : '');
+                setTimeout(function() { btn.textContent = orig; }, 4000);
+            })
+            .catch(function(e) { btn.disabled = false; btn.textContent = orig; alert('Erro ao atualizar: ' + (e.message || e)); });
+    };
+
+    // ✕ Fechar: volta para a tela anterior (ou fecha a aba aberta pela busca)
+    window.estruturaFechar = function() {
+        if (history.length > 1) { history.back(); return; }
+        window.close();
+        setTimeout(function() { location.href = '/opcoes'; }, 300);
     };
 
     // O texto da operação selecionada às vezes já vem com o ticker embutido
@@ -1897,13 +2074,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         var legs = window.__estruturaLegs;
         if (!legs || !legs.length) { alert('Preencha a estrutura primeiro.'); return; }
         var ativo = (document.getElementById('e-ativo').value || '').toUpperCase();
-        var opSel = document.getElementById('e-op');
-        var nome  = (opSel.options[opSel.selectedIndex].text || 'Estrutura').replace(/[\p{Extended_Pictographic}️]/gu, '').trim();
-        var parts = legs.map(function(l) {
-            return [l.ticker, l.type, l.side, l.qty,
-                    (l.premium || 0).toFixed(2), (l.strike || 0).toFixed(2), l.exp || ''].join(',');
-        });
-        var q = new URLSearchParams({sim: '1', ativo: ativo, nome: nomeComAtivo(nome, ativo), legs: parts.join('|')});
+        var q = new URLSearchParams({sim: '1', ativo: ativo, nome: estruturaNomeBase(), legs: estruturaLegsStr()});
         window.location.href = '/cadeia-opcoes?' + q.toString();
     };
 
@@ -1940,7 +2111,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         nome = nome.trim() || nomeSugerido;
 
         var btn      = document.getElementById(producao ? 'e-prod-btn' : 'e-save-btn');
-        var rotulo   = producao ? '🚀 Salvar em Produção' : '💾 Salvar simulação';
+        var rotulo   = producao ? '🚀 Salvar em Produção' : '💾 Salvar';
         btn.disabled = true;
         fetch('/api/simulacao/save', {
             method: 'POST',

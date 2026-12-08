@@ -8572,6 +8572,11 @@ def api_manejo_put(ticker):
     if cur_put_row:
         put_original['symbol'] = cur_put_row['symbol']
         put_original['delta'] = cur_put_delta
+        # preço de mercado da put vendida (para a VI/gregas do "antes" na tela)
+        if abs((cur_put_row['strike'] or 0) - strike) < 0.015:
+            _pm = cur_put_row['close'] or ((cur_put_row['bid'] + cur_put_row['ask']) / 2
+                                           if (cur_put_row['bid'] and cur_put_row['ask']) else 0)
+            put_original['mkt'] = round(_pm, 2) if _pm else None
 
     strategies = []
 
@@ -9001,6 +9006,7 @@ def api_manejo_put(ticker):
         'exp': exp,
         'dc': (exp_date - today).days,
         'payoff_original': payoff_original,
+        'selic': selic,
         'range': {'lo': round(lo, 2), 'hi': round(hi, 2)},
         'strategies': strategies,
     })

@@ -48,6 +48,13 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 .mp-toolbar button{white-space:nowrap;}
 .mp-legs-wrap{overflow-x:auto;margin-bottom:.7rem;-webkit-overflow-scrolling:touch;}
 .mp-legs-wrap .mp-legs{margin-bottom:0;}
+.mp-cmp-wrap{overflow-x:auto;margin-bottom:.7rem;}
+.mp-cmp{border-collapse:collapse;font-size:.8rem;min-width:520px;width:100%;max-width:760px;}
+.mp-cmp th{padding:.3rem .6rem;text-align:right;background:var(--hover-bg);color:var(--text-secondary);font-weight:600;border-bottom:1px solid var(--border-color);}
+.mp-cmp th:first-child,.mp-cmp td:first-child{text-align:left;}
+.mp-cmp td{padding:.3rem .6rem;text-align:right;border-bottom:1px solid rgba(255,255,255,.04);color:var(--text-primary);white-space:nowrap;}
+.mp-cmp td.pos{color:#34d399;} .mp-cmp td.neg{color:#f87171;}
+.mp-cmp .mp-cmp-tit{font-size:.72rem;color:var(--text-secondary);margin:.1rem 0 .3rem;}
 
 /* ── Celular / PWA (telas estreitas) ─────────────────────────────────────── */
 @media (max-width:768px){
@@ -202,16 +209,6 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     return boxes;
   }
 
-  function gregasBoxes(g) {
-    if (!g) return [];
-    return [
-      ['Δ Delta', fmt(g.delta, 1), g.delta >= 0 ? 'pos' : 'neg'],
-      ['Γ Gamma', fmt(g.gamma, 5), ''],
-      ['Θ Theta (dia)', fmt(g.theta, 4), g.theta >= 0 ? 'pos' : 'neg'],
-      ['ν Vega', fmt(g.vega, 4), '']
-    ];
-  }
-
   function drawPayoff(canvas, points, spot, strike) {
     var ctx = canvas.getContext('2d');
     var W = canvas.width = canvas.clientWidth || 600;
@@ -289,7 +286,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '</tr></thead><tbody>' + (st.legs || []).map(function(l, i) { return legRow(l, st.id, i, defaultExp); }).join('') +
       '</tbody></table></div>';
 
-    var boxes = resumoBoxes(st).concat(gregasBoxes(st.gregas));
+    var boxes = resumoBoxes(st);
     var boxesHtml = '<div class="mp-grid" id="mp-boxes-' + st.id + '">' + boxes.map(function(b) {
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span>' +
         '<span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
@@ -323,6 +320,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '<div class="mp-tags">' + tags + '</div>' +
       '</div><div class="mp-body">' +
       legsHtml + toolbarHtml + boxesHtml +
+      '<div class="mp-cmp-wrap" id="mp-cmp-' + st.id + '"></div>' +
       '<div class="mp-manejo"><strong>Manejo:</strong> ' + st.manejo + '</div>' +
       canvasHtml + saveHtml +
       '</div></div>';
@@ -360,7 +358,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     });
   }
 
-  function payoffPointsForStrategy(st, d) {
+  function payoffPointsForStrategy(st, d, nPts) {
     // Aproxima o payoff no vencimento principal somando o payoff de cada perna (preço de entrada como custo).
     var qty = d._qty;
     var srcLegs = mpLastData ? mpReadLegs(st.id) : (st.legs || []);
@@ -380,7 +378,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var span = kMax - kMin || d.spot * 0.2;
     var lo = Math.min(d.range.lo, kMin - span * 0.25);
     var hi = Math.max(d.range.hi, kMax + span * 0.25);
-    var n = 41, step = (hi - lo) / (n - 1);
+    var n = nPts || 41, step = (hi - lo) / (n - 1);
     var pts = [];
     for (var i = 0; i < n; i++) {
       var s = lo + step * i;
@@ -417,8 +415,114 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       if (!canvas) return;
       var pts = payoffPointsForStrategy(st, d);
       drawPayoff(canvas, pts, d.spot, d.put_original.strike);
+      mpComparativo(st.id);
     });
   }
+
+  // ── Antes × Depois: breakeven(s) e gregas da posição ─────────────────────
+  // "Antes" = só a PUT vendida original; "Depois" = a estrutura inteira do card.
+  // Gregas por Black-Scholes perna a perna, com a VI implícita do preço de cada
+  // perna (a put original usa o preço de MERCADO dela, não o prêmio de venda),
+  // e multiplicadas pela quantidade: Delta em ações, Theta em R$/dia, Vega em R$
+  // por 1 ponto de VI, Gamma em ações por R$ 1 de variação do ativo.
+  function nCdf(x) {
+    var t = 1 / (1 + 0.2316419 * Math.abs(x));
+    var y = 1 - Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI) *
+      t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return x >= 0 ? y : 1 - y;
+  }
+  function bsPreco(S, K, T, r, v, call) {
+    var sq = Math.sqrt(T), d1 = (Math.log(S / K) + (r + v * v / 2) * T) / (v * sq), d2 = d1 - v * sq;
+    return call ? S * nCdf(d1) - K * Math.exp(-r * T) * nCdf(d2)
+                : K * Math.exp(-r * T) * nCdf(-d2) - S * nCdf(-d1);
+  }
+  function bsVI(S, K, T, r, preco, call) {
+    var intr = Math.max(0, call ? S - K * Math.exp(-r * T) : K * Math.exp(-r * T) - S);
+    if (!(preco > intr * 1.002) || T <= 0) return null;
+    var lo = 0.01, hi = 4;
+    if (bsPreco(S, K, T, r, hi, call) < preco) return null;
+    for (var i = 0; i < 80; i++) {
+      var m = (lo + hi) / 2;
+      if (bsPreco(S, K, T, r, m, call) > preco) hi = m; else lo = m;
+    }
+    return (lo + hi) / 2;
+  }
+  function bsGregas(S, K, T, r, v, call) {
+    var sq = Math.sqrt(T), d1 = (Math.log(S / K) + (r + v * v / 2) * T) / (v * sq), d2 = d1 - v * sq;
+    var pdf = Math.exp(-d1 * d1 / 2) / Math.sqrt(2 * Math.PI);
+    var th = call ? (-(S * pdf * v) / (2 * sq) - r * K * Math.exp(-r * T) * nCdf(d2))
+                  : (-(S * pdf * v) / (2 * sq) + r * K * Math.exp(-r * T) * nCdf(-d2));
+    return {delta: call ? nCdf(d1) : nCdf(d1) - 1, gamma: pdf / (S * v * sq),
+            theta: th / 365, vega: S * pdf * sq / 100};
+  }
+  function mpSomaGregas(legs, d) {
+    var S = d.spot, r = Math.log(1 + (d.selic || 14.25) / 100), q = d._qty;
+    var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    var vis = [];
+    var prep = legs.map(function(l) {
+      var exp = l.exp || d.exp;
+      var T = Math.max((new Date(exp + 'T00:00:00') - hoje) / 86400000, 0.5) / 365;
+      var call = l.tipo === 'CALL';
+      var sign = l.acao === 'COMPRA' ? 1 : -1;
+      var preco = l.preco;
+      if (/^MANT/.test(l.acao)) preco = (d.put_original && d.put_original.mkt) || null;
+      var v = preco ? bsVI(S, l.strike, T, r, preco, call) : null;
+      if (v) vis.push(v);
+      return {K: l.strike, T: T, call: call, sign: sign, v: v};
+    });
+    var vMed = vis.length ? vis.reduce(function(a, b) { return a + b; }, 0) / vis.length : 0.35;
+    var tot = {delta: 0, gamma: 0, theta: 0, vega: 0};
+    prep.forEach(function(p) {
+      if (!(p.K > 0)) return;
+      var g = bsGregas(S, p.K, p.T, r, p.v || vMed, p.call);
+      ['delta', 'gamma', 'theta', 'vega'].forEach(function(k) { tot[k] += p.sign * g[k] * q; });
+    });
+    return tot;
+  }
+  function mpBreakevens(st, d) {
+    var pts = payoffPointsForStrategy(st, d, 801), bes = [];
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      if (a.pnl === 0 && i === 1) bes.push(a.s);
+      if ((a.pnl < 0 && b.pnl >= 0) || (a.pnl > 0 && b.pnl <= 0)) {
+        var be = b.pnl === a.pnl ? b.s : a.s + (0 - a.pnl) * (b.s - a.s) / (b.pnl - a.pnl);
+        if (!bes.length || Math.abs(be - bes[bes.length - 1]) > d.spot * 0.002) bes.push(be);
+      }
+    }
+    if (!bes.length) return pts.every(function(p) { return p.pnl >= 0; }) ? 'nenhum (lucro em toda a faixa)' : 'nenhum (prejuízo em toda a faixa)';
+    return bes.map(function(b) { return brl(b); }).join(' / ');
+  }
+  window.mpComparativo = function(stId) {
+    var d = mpLastData;
+    var host = document.getElementById('mp-cmp-' + stId);
+    if (!d || !host) return;
+    var legs = mpReadLegs(stId);
+    var orig = legs.filter(function(l) { return /^MANT/.test(l.acao); });
+    if (!orig.length) { host.innerHTML = ''; return; }
+    var po = d.put_original;
+    var antes = mpSomaGregas([{acao: 'MANTÉM', tipo: 'PUT', strike: po.strike, exp: po.exp}], d);
+    var depois = mpSomaGregas(legs, d);
+    var beAntes = brl(po.strike - po.premium);
+    var beDepois = mpBreakevens({id: stId, legs: legs}, d);
+    function cls(v) { return v > 0 ? 'pos' : (v < 0 ? 'neg' : ''); }
+    function sinal(v, dec) { return (v > 0 ? '+' : '') + fmt(v, dec); }
+    var linhas = [
+      ['Δ Delta (ações)', antes.delta, depois.delta, 0],
+      ['Γ Gamma (ações por R$ 1)', antes.gamma, depois.gamma, 2],
+      ['Θ Theta (R$/dia)', antes.theta, depois.theta, 2],
+      ['ν Vega (R$ por 1 pp de VI)', antes.vega, depois.vega, 2]
+    ];
+    host.innerHTML = '<div class="mp-cmp-tit">Antes (só a PUT vendida) × Depois (com o manejo) · gregas da posição inteira (' +
+      fmt(d._qty, 0) + ' opções), Black-Scholes com a VI implícita de cada perna</div>' +
+      '<table class="mp-cmp"><thead><tr><th></th><th>Antes</th><th>Depois</th><th>Variação</th></tr></thead><tbody>' +
+      '<tr><td>Breakeven(s) no vencimento</td><td>' + beAntes + '</td><td>' + beDepois + '</td><td>—</td></tr>' +
+      linhas.map(function(x) {
+        var dv = x[2] - x[1];
+        return '<tr><td>' + x[0] + '</td><td class="' + cls(x[1]) + '">' + sinal(x[1], x[3]) + '</td>' +
+          '<td class="' + cls(x[2]) + '">' + sinal(x[2], x[3]) + '</td>' +
+          '<td>' + sinal(dv, x[3]) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  };
 
   function buscar() {
     var ticker = document.getElementById('mp-ticker').value.trim().toUpperCase();
@@ -534,6 +638,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       var pts = payoffPointsForStrategy(st, mpLastData);
       drawPayoff(canvas, pts, mpLastData.spot, mpLastData.put_original.strike);
     }
+    mpComparativo(stId);
     var legs = mpReadLegs(stId);
     var net = 0;
     // A perna MANTÉM/MANTÉM-VENDE é a put já vendida — o prêmio dela já

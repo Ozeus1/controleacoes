@@ -32,7 +32,13 @@
 .col-tick   { width:112px; }
 .col-num    { width:104px; }
 .col-fonte  { width:78px; }
-.col-x      { width:34px; }
+.col-x      { width:70px; }
+.sim-mv {
+    background:none; border:none; color:var(--text-secondary); cursor:pointer;
+    font-size:.7rem; line-height:1; padding:.1rem .2rem;
+}
+.sim-mv:hover { color:var(--text-primary); }
+#sim-tab input.leg-premium.leg-edit { background:inherit; color:inherit; border-color:#fbbf24; }
 .sim-x {
     background:none; border:none; color:#f87171; cursor:pointer;
     font-size:1rem; line-height:1; padding:.1rem .3rem;
@@ -192,7 +198,7 @@
           <th class="col-venc">Vencimento</th>
           <th class="col-dte" title="Dias até o vencimento desta perna">DTE</th>
           <th class="col-strike">Strike</th>
-          <th class="col-fonte" title="Qual cotação usar no Prêmio: Auto segue o lado (venda→bid, compra→ask); Bid/Ask forçam a ponta; Último usa o preço do último negócio">Fonte</th>
+          <th class="col-fonte" title="Qual cotação usar no Prêmio: Auto segue o lado (venda→bid, compra→ask); Bid/Ask forçam a ponta; Último usa o preço do último negócio; Edit libera o Prêmio para você digitar">Fonte</th>
           <th class="col-num">Prêmio</th>
           <th class="col-num">Entrada</th>
           <th class="col-num">Saída</th>
@@ -460,21 +466,25 @@ function novaLinha(tipo) {
       // Fonte da cotação usada no Prêmio (Auto/Bid/Ask/Último).
       + '<td>' + (isStock ? '<span class="sim-hint">—</span>'
           : '<select class="leg-src" onchange="simFonteMudou(this)"'
-            + ' title="Auto: venda usa bid, compra usa ask · Bid/Ask forçam a ponta · Último usa o preço de fechamento/último negócio · Teór. usa o valor teórico (Black-Scholes com a EWMA do ativo, como na OpLab)">'
+            + ' title="Auto: venda usa bid, compra usa ask · Bid/Ask forçam a ponta · Último usa o preço de fechamento/último negócio · Teór. usa o valor teórico (Black-Scholes com a EWMA do ativo, como na OpLab) · Edit: você digita o prêmio">'
             + '<option value="auto">Auto</option>'
             + '<option value="bid">Bid</option>'
             + '<option value="ask">Ask</option>'
             + '<option value="last">Últ.</option>'
             + '<option value="teor">Teór.</option>'
+            + '<option value="edit">Edit</option>'
             + '</select>') + '</td>'
-      + '<td><input type="text" class="leg-premium" value="0,00" readonly'
+      + '<td><input type="text" class="leg-premium" value="0,00" readonly onchange="simPremioDigitado(this)"'
       +   (isStock ? ' title="Cotação buscada via OpLab (pregão aberto ou último fechamento)"'
                    : ' title="Preenchido ao buscar o ticker"') + '></td>'
       + '<td class="leg-ent">—</td>'
       + '<td class="leg-sai">—</td>'
       + '<td>' + (isStock ? '<span class="sim-hint">—</span>'
           : '<input type="text" class="leg-iv" placeholder="—" onchange="simRecalc()">') + '</td>'
-      + '<td><button type="button" class="sim-x" onclick="simRemove(this)">✕</button></td>';
+      + '<td style="white-space:nowrap;">'
+      +   '<button type="button" class="sim-mv" title="Subir a perna" onclick="simMove(this,-1)">▲</button>'
+      +   '<button type="button" class="sim-mv" title="Descer a perna" onclick="simMove(this,1)">▼</button>'
+      +   '<button type="button" class="sim-x" onclick="simRemove(this)">✕</button></td>';
     var trErr = document.createElement('tr');
     trErr.className = 'leg-row-err';
     trErr.style.display = 'none';
@@ -498,6 +508,33 @@ window.simRemove = function (btn) {
     simRecalc();
 };
 
+// Muda a ordem das pernas (a linha de erro de cada perna vai junto).
+window.simMove = function (btn, dir) {
+    var tr = btn.closest('tr');
+    var linhas = Array.prototype.slice.call(document.querySelectorAll('#sim-body tr.leg-row'));
+    var i = linhas.indexOf(tr), j = i + dir;
+    if (i < 0 || j < 0 || j >= linhas.length) return;
+    var body = tr.parentNode, alvo = linhas[j];
+    if (dir < 0) body.insertBefore(tr, alvo);
+    else body.insertBefore(tr, alvo._errRow ? alvo._errRow.nextSibling : alvo.nextSibling);
+    if (tr._errRow) body.insertBefore(tr._errRow, tr.nextSibling);
+    simRecalc();
+};
+
+// Fonte "Edit": o Prêmio fica digitável e nunca é sobrescrito pela cotação.
+function simAplicaModoEdit(tr) {
+    var src = tr.querySelector('.leg-src'), p = tr.querySelector('.leg-premium');
+    if (!src || !p) return;
+    var ed = src.value === 'edit';
+    p.readOnly = !ed;
+    p.classList.toggle('leg-edit', ed);
+}
+window.simPremioDigitado = function (input) {
+    var v = parseVal(input.value);
+    input.value = fmtNum(v > 0 ? v : 0);
+    simRecalc();
+};
+
 window.simLimpar = function () {
     document.getElementById('sim-body').innerHTML = '';
     simRecalc();
@@ -512,6 +549,11 @@ window.simTipoMudou = function (sel) {
     nova.querySelector('.leg-side').value = tr.querySelector('.leg-side').value;
     nova.querySelector('.leg-qty').value  = tr.querySelector('.leg-qty').value;
     nova.querySelector('.leg-on').checked = tr.querySelector('.leg-on').checked;
+    var srcAnt = tr.querySelector('.leg-src'), srcNova = nova.querySelector('.leg-src');
+    if (srcAnt && srcNova) {
+        srcNova.value = srcAnt.value; simAplicaModoEdit(nova);
+        if (srcAnt.value === 'edit') nova.querySelector('.leg-premium').value = tr.querySelector('.leg-premium').value;
+    }
     if (tr._errRow) tr._errRow.remove();
     tr.replaceWith(nova);
     nova.parentNode.insertBefore(nova._errRow, nova.nextSibling);
@@ -535,7 +577,7 @@ window.simQtyMudou = function (input) {
 // venda=bid) — refaz a leitura do prêmio se já há cotações guardadas.
 window.simSideMudou = function (sel) {
     var tr = sel.closest('tr');
-    if (tr.dataset.bid || tr.dataset.ask || tr.dataset.last) {
+    if ((tr.querySelector('.leg-src') || {}).value !== 'edit' && (tr.dataset.bid || tr.dataset.ask || tr.dataset.last)) {
         var lado = sel.value;
         var fake = { bid_eff: parseFloat(tr.dataset.bid || 0), ask_eff: parseFloat(tr.dataset.ask || 0), close: parseFloat(tr.dataset.last || 0), teorico: parseFloat(tr.dataset.teor || 0) };
         tr.querySelector('.leg-premium').value = fmtNum(simPrecoDaFonte(tr, fake, lado));
@@ -603,6 +645,8 @@ function simPregaoAberto() {
 
 window.simFonteMudou = function (sel) {
     var tr = sel.closest('tr');
+    simAplicaModoEdit(tr);
+    if (sel.value === 'edit') { var pe = tr.querySelector('.leg-premium'); pe.focus(); pe.select(); simRecalc(); return; }
     var lado = tr.querySelector('.leg-side').value;
     var bid = parseFloat(tr.dataset.bid || 0);
     var ask = parseFloat(tr.dataset.ask || 0);
@@ -626,6 +670,7 @@ function simBuscaTicker(tr, ticker, preservaPremio) {
     var premioEl = tr.querySelector('.leg-premium');
     var ivEl = tr.querySelector('.leg-iv');
     var premioSalvo = premioEl.value;
+    if ((tr.querySelector('.leg-src') || {}).value === 'edit') preservaPremio = true;   // prêmio digitado pelo usuário
     if (!preservaPremio) premioEl.value = '⏳';
     fetch('/api/busca-opcao/' + encodeURIComponent(ticker))
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
@@ -1554,7 +1599,7 @@ window.simAbrir = function (id) {
                 var ivEl = tr.querySelector('.leg-iv');
                 if (ivEl && l.iv) ivEl.value = fmtNum(l.iv);
                 var srcEl = tr.querySelector('.leg-src');
-                if (srcEl && l.src) srcEl.value = l.src;
+                if (srcEl && l.src) { srcEl.value = l.src; simAplicaModoEdit(tr); }
                 body.appendChild(tr);
                 body.appendChild(tr._errRow);
             });

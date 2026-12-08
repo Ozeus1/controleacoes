@@ -517,13 +517,19 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   // Margem estimada — mesma regra do SimFlex / Cálculos de Opções:
   // perda ilimitada → maior entre Σ CALLs e Σ PUTs vendidas de qtd×(15%·spot + prêmio);
   // crédito com perda limitada → perda máxima + crédito; débito → zero.
-  function mpMargem(legs, d) {
-    var q = d._qty, spot = d.spot, f = mpPayoffFn(legs, q);
-    var ks = legs.map(function(l) { return l.strike || 0; }).concat([spot]);
-    var hi = Math.max.apply(null, ks) * 4, N = 800, minG = Infinity;
-    for (var i = 0; i <= N; i++) { var y = f(hi * i / N); if (y < minG) minG = y; }
+  // Lucro e prejuízo máximos no vencimento (ativo de 0 a 4× o maior strike;
+  // inclinação além disso indica lucro/prejuízo ilimitado na alta).
+  function mpExtremos(legs, d) {
+    var f = mpPayoffFn(legs, d._qty);
+    var ks = legs.map(function(l) { return l.strike || 0; }).concat([d.spot]);
+    var hi = Math.max.apply(null, ks) * 4, N = 800, minG = Infinity, maxG = -Infinity;
+    for (var i = 0; i <= N; i++) { var y = f(hi * i / N); if (y < minG) minG = y; if (y > maxG) maxG = y; }
     var far = f(hi * 1.5) - f(hi);
-    var lossUnl = far < -(Math.abs(minG) * 0.02 + 1);
+    return {maxG: maxG, minG: minG,
+            gainUnl: far > Math.abs(maxG) * 0.02 + 1, lossUnl: far < -(Math.abs(minG) * 0.02 + 1)};
+  }
+  function mpMargem(legs, d) {
+    var q = d._qty, spot = d.spot, ex = mpExtremos(legs, d), minG = ex.minG, lossUnl = ex.lossUnl;
     var net = 0, mC = 0, mP = 0;
     legs.forEach(function(l) {
       var vend = l.acao !== 'COMPRA';
@@ -564,6 +570,14 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var popA = mpPOP(mpPayoffFn(legsAntes, d._qty), d, sigma);
     var popD = mpPOP(mpPayoffFn(legs, d._qty), d, sigma);
     var mgA = mpMargem(legsAntes, d), mgD = mpMargem(legs, d);
+    var exA = mpExtremos(legsAntes, d), exD = mpExtremos(legs, d);
+    function lucroTxt(e) { return e.gainUnl ? 'Ilimitado' : brl(e.maxG); }
+    function perdaTxt(e) { return e.lossUnl ? 'Ilimitado' : (e.minG < 0 ? brl(e.minG) : 'sem perda'); }
+    function difTxt(a, b, unlA, unlB) {
+      if (unlA || unlB) return unlA && unlB ? '—' : (unlB ? 'passa a ilimitado' : 'deixa de ser ilimitado');
+      var dv = b - a;
+      return '<span class="' + cls(dv) + '">' + (dv > 0 ? '+' : '') + brl(dv) + '</span>';
+    }
     function cls(v) { return v > 0 ? 'pos' : (v < 0 ? 'neg' : ''); }
     function sinal(v, dec) { return (v > 0 ? '+' : '') + fmt(v, dec); }
     var linhas = [
@@ -579,6 +593,10 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '<tr><td>Breakeven(s) no vencimento</td><td>' + beAntes + '</td><td>' + beDepois + '</td><td>—</td></tr>' +
       '<tr><td>POP (prob. de lucro no vencimento)</td><td>' + fmt(popA, 1) + '%</td><td>' + fmt(popD, 1) + '%</td>' +
         '<td class="' + cls(popD - popA) + '">' + sinal(popD - popA, 1) + ' pp</td></tr>' +
+      '<tr><td>Lucro máximo</td><td class="pos">' + lucroTxt(exA) + '</td><td class="pos">' + lucroTxt(exD) + '</td>' +
+        '<td>' + difTxt(exA.maxG, exD.maxG, exA.gainUnl, exD.gainUnl) + '</td></tr>' +
+      '<tr><td>Prejuízo máximo</td><td class="neg">' + perdaTxt(exA) + '</td><td class="neg">' + perdaTxt(exD) + '</td>' +
+        '<td>' + difTxt(exA.minG, exD.minG, exA.lossUnl, exD.lossUnl) + '</td></tr>' +
       '<tr><td>Margem estimada</td><td>' + brl(mgA) + '</td><td>' + brl(mgD) + '</td>' +
         '<td class="' + cls(mgA - mgD) + '">' + (mgD - mgA > 0 ? '+' : '') + brl(mgD - mgA) + '</td></tr>' +
       linhas.map(function(x) {

@@ -8962,15 +8962,143 @@ def api_manejo_put(ticker):
                       'preço estiver testando qualquer uma das pontas travadas.',
         }
 
+    # ── #26/#27 Short Gut (venda de CALL ITM, strike abaixo do spot) ──────────
+    # Para put vendida MUITO ITM (delta ≈ +1 para o vendedor, quase sem valor
+    # extrínseco): vende-se uma CALL também ITM, mesmo vencimento. Entre o strike
+    # da CALL e o da PUT o resultado no vencimento fica FIXO; o delta líquido
+    # cai muito. #26 deixa a CALL descoberta (risco ilimitado na alta); #27 trava
+    # a alta comprando uma CALL "no pozinho" acima do strike da put.
+    _GUT_NOME = {26: 'Short Gut (Venda de CALL ITM — Neutraliza o Delta)',
+                 27: 'Short Gut Travada (CALL ITM vendida + CALL "no pozinho")'}
+
+    def _gut(sid, travada):
+        nome = _GUT_NOME[sid]
+        if strike <= spot:
+            return {'id': sid, 'nome': nome, 'ok': False,
+                    'motivo': 'A put vendida não está ITM (strike ≤ cotação) — a Short Gut só faz sentido '
+                              'com a put dentro do dinheiro.'}
+        cands = [r for r in call_rows_main if r['strike'] < spot and r['strike'] < strike]
+        if not cands:
+            return {'id': sid, 'nome': nome, 'ok': False,
+                    'motivo': 'Nenhuma CALL ITM (strike abaixo da cotação) neste vencimento.'}
+        sc, sc_delta = _best_delta(cands, True, T_main, 60, 75)
+        if not sc:
+            return {'id': sid, 'nome': nome, 'ok': False,
+                    'motivo': 'Nenhuma CALL ITM com delta calculável neste vencimento.'}
+        sc_bid, sc_src, _, _ = _eff(sc)
+        if not sc_bid:
+            return {'id': sid, 'nome': nome, 'ok': False,
+                    'motivo': f'CALL {sc["symbol"]} sem preço executável (bid).'}
+        kc = sc['strike']
+        intr = max(0.0, spot - kc)
+        extr = sc_bid - intr
+        legs = [
+            {'acao': 'MANTÉM', 'tipo': 'PUT', 'symbol': put_original['symbol'] or f'{ticker}(put)',
+             'strike': strike, 'preco': premium, 'delta': cur_put_delta},
+            {'acao': 'VENDE', 'tipo': 'CALL', 'symbol': sc['symbol'], 'strike': kc,
+             'preco': sc_bid, 'preco_src': sc_src, 'delta': sc_delta},
+        ]
+        custo_prot = 0.0
+        kpz = None
+        if travada:
+            pz_cands = [r for r in call_rows_main if r['strike'] > strike]
+            pz, pz_delta = _best_delta(pz_cands, True, T_main, 2, 10)
+            if not pz:
+                return {'id': sid, 'nome': nome, 'ok': False,
+                        'motivo': 'Nenhuma CALL acima do strike da put para travar a alta.'}
+            _, _, pz_ask, pz_src = _eff(pz)
+            if not pz_ask:
+                return {'id': sid, 'nome': nome, 'ok': False,
+                        'motivo': f'CALL de proteção {pz["symbol"]} sem preço executável (ask).'}
+            custo_prot = pz_ask
+            kpz = pz['strike']
+            legs.append({'acao': 'COMPRA', 'tipo': 'CALL', 'symbol': pz['symbol'], 'strike': kpz,
+                         'preco': pz_ask, 'preco_src': pz_src, 'delta': pz_delta})
+        caixa = premium + sc_bid - custo_prot              # por opção, desde a montagem original
+        fixo = caixa - (strike - kc)                       # resultado entre Kc e Kput
+        perda_baixa = max(0.0, (strike - caixa)) * qty     # ativo a zero
+        perda_alta = max(0.0, (kpz - kc) - caixa) * qty if travada else None
+        novo = sc_bid - custo_prot
+        resumo = {
+            'tipo': 'credito' if novo >= 0 else 'debito', 'valor': round(abs(novo) * qty, 2),
+            'extrinseco': round(extr * qty, 2),
+            'faixa_txt': f'R$ {kc:.2f} a R$ {strike:.2f}'.replace('.', ','),
+            'resultado_faixa': round(fixo * qty, 2),
+            'perda_max_baixa': round(perda_baixa, 2),
+        }
+        if travada:
+            resumo['perda_max_alta'] = round(perda_alta, 2)
+        else:
+            resumo['risco_alta_txt'] = 'ILIMITADO acima de R$ ' + f'{strike:.2f}'.replace('.', ',') + ' ⚠️'
+        manejo = ('Neutraliza o delta da put funda: entre os strikes o resultado fica fixo. O prêmio da CALL é '
+                  'quase todo intrínseco — o ganho real é só a parte extrínseca. Rolar a estrutura inteira para '
+                  'capturar extrínseco novo; CALL ITM pode ser EXERCIDA ANTES (sobretudo perto de dividendos) e '
+                  'costuma ter pouca liquidez/spread largo. Não protege de nova queda abaixo do strike da CALL.')
+        manejo += (' A CALL "no pozinho" limita a perda se o ativo disparar acima do strike da put.' if travada else
+                   ' CALL descoberta: risco ilimitado na alta — prefira a versão travada (#27) ou defina stop.')
+        tags = ['DEFESA DE PUT ITM', 'CRÉDITO', '⚖️ NEUTRALIZA DELTA']
+        tags.append('🛡️ ALTA TRAVADA' if travada else '⚠️ RISCO ILIMITADO NA ALTA')
+        return {'id': sid, 'nome': nome, 'ok': True, 'tags': tags, 'legs': legs,
+                'resumo': resumo, 'manejo': manejo}
+
+    def _strat_26():
+        return _gut(26, False)
+
+    def _strat_27():
+        return _gut(27, True)
+
+    # ── #28 Proteção com 2 PUTs ATM (Strip sem a CALL) ───────────────────────
+    # Variante enxuta da Long Strip: compra 2 PUTs no strike mais próximo do
+    # spot. Com a put original muito ITM (delta ≈ +1), as 2 PUTs ATM (≈ −1)
+    # zeram o delta e passam a ganhar numa queda forte. A CALL da Strip foi
+    # descartada: a put vendida já ganha na alta até o strike dela.
+    def _strat_28():
+        nome = 'Proteção com 2 PUTs ATM (Strip sem a CALL)'
+        cands = [r for r in put_rows_main if r['strike'] < strike]
+        atm = _best_near(cands, spot) if cands else None
+        if not atm:
+            return {'id': 28, 'nome': nome, 'ok': False,
+                    'motivo': 'Nenhuma PUT abaixo do strike da put vendida neste vencimento.'}
+        _, _, ask, ask_src = _eff(atm)
+        if not ask:
+            return {'id': 28, 'nome': nome, 'ok': False,
+                    'motivo': f'PUT {atm["symbol"]} sem preço executável (ask).'}
+        ka = atm['strike']
+        dl = _delta_pct(atm, False, T_main)
+        leg_p = {'acao': 'COMPRA', 'tipo': 'PUT', 'symbol': atm['symbol'], 'strike': ka,
+                 'preco': ask, 'preco_src': ask_src, 'delta': dl}
+        legs = [
+            {'acao': 'MANTÉM', 'tipo': 'PUT', 'symbol': put_original['symbol'] or f'{ticker}(put)',
+             'strike': strike, 'preco': premium, 'delta': cur_put_delta},
+            dict(leg_p), dict(leg_p),
+        ]
+        debito = 2 * ask * qty
+        pior = premium - (strike - ka) - 2 * ask            # pior ponto: ativo no strike ATM
+        ganho_zero = premium - strike + 2 * ka - 2 * ask     # ativo a zero
+        return {
+            'id': 28, 'nome': nome, 'ok': True,
+            'tags': ['DEFESA DE PUT ITM', 'DÉBITO', '📉 GANHA NA QUEDA FORTE', 'θ NEGATIVO'],
+            'legs': legs,
+            'resumo': {'tipo': 'debito', 'valor': round(debito, 2),
+                       'perda_max': round(max(0.0, -pior) * qty, 2),
+                       'ganho_max': round(max(0.0, ganho_zero) * qty, 2) if ganho_zero > 0 else None},
+            'manejo': 'Compra 2 PUTs ATM (mesmo strike) para zerar o delta da put funda e lucrar numa queda forte. '
+                      'Custa caro e perde valor todo dia (theta negativo): usar quando a tendência é de queda. '
+                      'Com lucro nas PUTs compradas, vendê-las e usar o ganho para recomprar parte da put original. '
+                      'A pior situação é o ativo parar no strike das PUTs compradas no vencimento.',
+        }
+
     _STRAT_META = {17: 'Conversão em Trava (Put de Proteção Abaixo)',
                    20: 'Jade Lizard (Put Vendida + Trava de Baixa com Calls)',
                    21: 'Conversão Sintética / Combo (Compra de CALL no mesmo strike)',
                    22: 'Strangle de Defesa (Reforço com Venda de CALL solta)',
                    23: 'Diagonal de Call em Paralelo (Reforço de Theta/Vega)',
                    24: 'Trava de Proteção Total (Strangle Vendido + Calls "no pozinho")',
-                   25: 'Straddle no Strike da Put + Trava Total ("no Pozinho")'}
+                   25: 'Straddle no Strike da Put + Trava Total ("no Pozinho")',
+                   26: _GUT_NOME[26], 27: _GUT_NOME[27],
+                   28: 'Proteção com 2 PUTs ATM (Strip sem a CALL)'}
     for sid, fn in ((17, _strat_17), (20, _strat_20), (21, _strat_21), (22, _strat_22), (23, _strat_23),
-                    (24, _strat_24), (25, _strat_25)):
+                    (24, _strat_24), (25, _strat_25), (26, _strat_26), (27, _strat_27), (28, _strat_28)):
         try:
             strategies.append(fn())
         except Exception as e:

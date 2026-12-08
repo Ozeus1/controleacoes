@@ -100,10 +100,12 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   </div>
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .9rem;">
     Preencha os dados da <strong>PUT vendida</strong>. O sistema busca a cadeia de opções e monta
-    automaticamente pernas concretas para 7 estratégias de defesa/manejo: <strong>#17 Conversão em Trava</strong>,
+    automaticamente pernas concretas para 10 estratégias de defesa/manejo: <strong>#17 Conversão em Trava</strong>,
     <strong>#20 Jade Lizard</strong>, <strong>#21 Conversão Sintética</strong>,
     <strong>#22 Strangle de Defesa</strong>, <strong>#23 Diagonal de Call em Paralelo</strong>,
-    <strong>#24 Trava de Proteção Total</strong> e <strong>#25 Straddle no Strike + Trava Total</strong>.
+    <strong>#24 Trava de Proteção Total</strong>, <strong>#25 Straddle no Strike + Trava Total</strong>,
+    <strong>#26 Short Gut</strong>, <strong>#27 Short Gut Travada</strong> e <strong>#28 Proteção com 2 PUTs ATM</strong>
+    (as três últimas para put vendida muito ITM).
   </p>
 
   {% if saved %}
@@ -203,6 +205,12 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       boxes.push(['Risco de alta', r.risco_alta_zero ? 'ZERO ✅' : 'AINDA HÁ RISCO ⚠️', r.risco_alta_zero ? 'pos' : 'neg']);
     }
     if (r.regra) boxes.push(['Regra do crédito', r.regra, '']);
+    if (r.extrinseco != null) boxes.push(['Parte extrínseca da CALL (ganho real)', brl(r.extrinseco), r.extrinseco >= 0 ? 'pos' : 'neg']);
+    if (r.faixa_txt) boxes.push(['Faixa de resultado fixo', r.faixa_txt, '']);
+    if (r.resultado_faixa != null) boxes.push(['Resultado na faixa (desde a venda da put)', brl(r.resultado_faixa), r.resultado_faixa >= 0 ? 'pos' : 'neg']);
+    if (r.perda_max_baixa != null) boxes.push(['Perda máx. na queda (ativo a zero)', brl(r.perda_max_baixa), 'neg']);
+    if (r.perda_max_alta != null) boxes.push(['Perda máx. na alta (travada)', brl(r.perda_max_alta), 'neg']);
+    if (r.risco_alta_txt) boxes.push(['Risco na alta', r.risco_alta_txt, 'neg']);
     if (r.novo_breakeven_baixa != null) boxes.push(['Novo break-even (baixa)', brl(r.novo_breakeven_baixa), '']);
     if (r.exp_curta) boxes.push(['Vencimento curto', dateBR(r.exp_curta), '']);
     if (r.exp_longa) boxes.push(['Vencimento longo', dateBR(r.exp_longa), '']);
@@ -722,7 +730,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   // ── Abrir em Cálculos de Opções ──────────────────────────────────────────
   // Usa o modelo genérico "Manejo de Put" da aba Estruturas (op=manejo_put):
   // aceita 2-4 pernas com tipo/sinal livres, incluindo a perna MANTÉM (put já
-  // vendida) sem custo novo — cobre fielmente as 7 estratégias sem perder
+  // vendida) sem custo novo — cobre fielmente todas as estratégias sem perder
   // pernas e sem inverter compra/venda (bugs do antigo pattern-matching
   // contra os moldes fixos de 2 pernas da aba, que nunca acomodavam a put
   // original junto de uma trava de calls).

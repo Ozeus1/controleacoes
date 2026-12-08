@@ -479,13 +479,60 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       return {K: l.strike, T: T, call: call, sign: sign, v: v};
     });
     var vMed = vis.length ? vis.reduce(function(a, b) { return a + b; }, 0) / vis.length : 0.35;
-    var tot = {delta: 0, gamma: 0, theta: 0, vega: 0};
+    var tot = {delta: 0, gamma: 0, theta: 0, vega: 0, vMed: vMed, temVI: vis.length > 0};
     prep.forEach(function(p) {
       if (!(p.K > 0)) return;
       var g = bsGregas(S, p.K, p.T, r, p.v || vMed, p.call);
       ['delta', 'gamma', 'theta', 'vega'].forEach(function(k) { tot[k] += p.sign * g[k] * q; });
     });
     return tot;
+  }
+  // Resultado no vencimento (R$, posição inteira) — mesma convenção do gráfico do card.
+  function mpPayoffFn(legs, qty) {
+    var ls = legs.map(function(l) {
+      var sign = l.acao === 'COMPRA' ? 1 : (l.acao === 'VENDE' || /^MANT/.test(l.acao) ? -1 : 0);
+      return {call: l.tipo === 'CALL', K: l.strike || 0, p: l.preco || 0, sign: sign};
+    });
+    return function(S) {
+      var v = 0;
+      ls.forEach(function(l) {
+        var intr = l.call ? Math.max(0, S - l.K) : Math.max(0, l.K - S);
+        v += l.sign > 0 ? (intr - l.p) : (l.sign < 0 ? (l.p - intr) : 0);
+      });
+      return v * qty;
+    };
+  }
+  // POP: probabilidade de terminar com lucro no vencimento, distribuição
+  // lognormal (σ = VI da put vendida a mercado; drift = Selic).
+  function mpPOP(f, d, sigma) {
+    var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    var T = Math.max((new Date(d.exp + 'T00:00:00') - hoje) / 86400000, 0.5) / 365;
+    var r = Math.log(1 + (d.selic || 14.25) / 100);
+    var mu = (r - sigma * sigma / 2) * T, s = sigma * Math.sqrt(T), dz = 0.005, p = 0;
+    for (var z = -7; z <= 7; z += dz) {
+      if (f(d.spot * Math.exp(mu + s * z)) > 0) p += Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * dz;
+    }
+    return Math.min(100, p * 100);
+  }
+  // Margem estimada — mesma regra do SimFlex / Cálculos de Opções:
+  // perda ilimitada → maior entre Σ CALLs e Σ PUTs vendidas de qtd×(15%·spot + prêmio);
+  // crédito com perda limitada → perda máxima + crédito; débito → zero.
+  function mpMargem(legs, d) {
+    var q = d._qty, spot = d.spot, f = mpPayoffFn(legs, q);
+    var ks = legs.map(function(l) { return l.strike || 0; }).concat([spot]);
+    var hi = Math.max.apply(null, ks) * 4, N = 800, minG = Infinity;
+    for (var i = 0; i <= N; i++) { var y = f(hi * i / N); if (y < minG) minG = y; }
+    var far = f(hi * 1.5) - f(hi);
+    var lossUnl = far < -(Math.abs(minG) * 0.02 + 1);
+    var net = 0, mC = 0, mP = 0;
+    legs.forEach(function(l) {
+      var vend = l.acao !== 'COMPRA';
+      net += (vend ? 1 : -1) * (l.preco || 0) * q;
+      if (!vend) return;
+      var m = q * (0.15 * spot + (l.preco || 0));
+      if (l.tipo === 'CALL') mC += m; else mP += m;
+    });
+    return lossUnl ? Math.max(mC, mP) : (net > 0 ? Math.max(0, -minG) + net : 0);
   }
   function mpBreakevens(st, d) {
     var pts = payoffPointsForStrategy(st, d, 801), bes = [];
@@ -512,6 +559,11 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var depois = mpSomaGregas(legs, d);
     var beAntes = brl(po.strike - po.premium);
     var beDepois = mpBreakevens({id: stId, legs: legs}, d);
+    var legsAntes = [{acao: 'MANTÉM', tipo: 'PUT', strike: po.strike, preco: po.premium, exp: po.exp}];
+    var sigma = antes.temVI ? antes.vMed : depois.vMed;
+    var popA = mpPOP(mpPayoffFn(legsAntes, d._qty), d, sigma);
+    var popD = mpPOP(mpPayoffFn(legs, d._qty), d, sigma);
+    var mgA = mpMargem(legsAntes, d), mgD = mpMargem(legs, d);
     function cls(v) { return v > 0 ? 'pos' : (v < 0 ? 'neg' : ''); }
     function sinal(v, dec) { return (v > 0 ? '+' : '') + fmt(v, dec); }
     var linhas = [
@@ -521,9 +573,14 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       ['ν Vega (R$ por 1 pp de VI)', antes.vega, depois.vega, 2]
     ];
     host.innerHTML = '<div class="mp-cmp-tit">Antes (só a PUT vendida) × Depois (com o manejo) · gregas da posição inteira (' +
-      fmt(d._qty, 0) + ' opções), Black-Scholes com a VI implícita de cada perna</div>' +
+      fmt(d._qty, 0) + ' opções), Black-Scholes com a VI implícita de cada perna · POP lognormal com VI ' + fmt(sigma * 100, 1) +
+      '% · margem pela regra do SimFlex</div>' +
       '<table class="mp-cmp"><thead><tr><th></th><th>Antes</th><th>Depois</th><th>Variação</th></tr></thead><tbody>' +
       '<tr><td>Breakeven(s) no vencimento</td><td>' + beAntes + '</td><td>' + beDepois + '</td><td>—</td></tr>' +
+      '<tr><td>POP (prob. de lucro no vencimento)</td><td>' + fmt(popA, 1) + '%</td><td>' + fmt(popD, 1) + '%</td>' +
+        '<td class="' + cls(popD - popA) + '">' + sinal(popD - popA, 1) + ' pp</td></tr>' +
+      '<tr><td>Margem estimada</td><td>' + brl(mgA) + '</td><td>' + brl(mgD) + '</td>' +
+        '<td class="' + cls(mgA - mgD) + '">' + (mgD - mgA > 0 ? '+' : '') + brl(mgD - mgA) + '</td></tr>' +
       linhas.map(function(x) {
         var dv = x[2] - x[1];
         return '<tr><td>' + x[0] + '</td><td class="' + cls(x[1]) + '">' + sinal(x[1], x[3]) + '</td>' +

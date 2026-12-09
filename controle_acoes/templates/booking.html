@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}Booking{% endblock %}
+{% block extra_scripts %}
+<style>
+#bk-spot{font-size:1rem;font-weight:700;color:var(--text-primary);display:inline-flex;gap:.5rem;align-items:baseline;}
+#bk-spot .chg-pos{color:#34d399;font-size:.85rem;}
+#bk-spot .chg-neg{color:#f87171;font-size:.85rem;}
+#bk-loading{display:none;padding:2rem;text-align:center;color:var(--text-secondary);}
+#bk-error{display:none;color:#f87171;padding:1rem;}
+.bk-fechado{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.45);color:#fca5a5;
+  border-radius:6px;padding:.6rem .9rem;font-size:.85rem;margin-bottom:.8rem;}
+.bk-bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem;}
+.bk-sel,#bk-add-input{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:5px;padding:.3rem .5rem;font-size:.82rem;}
+#bk-add-input{width:110px;text-transform:uppercase;}
+.bk-flt{font-size:.82rem;color:var(--text-secondary);display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap;cursor:pointer;}
+.bk-sep{width:1px;height:20px;background:var(--border-color);margin:0 .3rem;}
+.bk-tipo{display:inline-flex;border:1px solid var(--border-color);border-radius:6px;overflow:hidden;}
+.bk-tipo button{background:var(--card-bg);color:var(--text-secondary);border:none;padding:.3rem .8rem;font-size:.8rem;font-weight:700;cursor:pointer;}
+.bk-tipo button.on.call{background:rgba(59,130,246,.25);color:#93c5fd;}
+.bk-tipo button.on.put{background:rgba(248,113,113,.22);color:#fca5a5;}
+#bk-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.6rem;margin:.4rem 0 .8rem;}
+.bk-card{background:var(--hover-bg);border:1px solid var(--border-color);border-radius:8px;padding:.6rem .8rem;}
+.bk-card .lbl{font-size:.72rem;color:var(--text-secondary);display:block;margin-bottom:.15rem;}
+.bk-card .val{font-size:1rem;font-weight:700;}
+.bk-card ul{list-style:none;margin:.2rem 0 0;padding:0;font-size:.78rem;}
+.bk-card li{display:flex;justify-content:space-between;gap:.5rem;padding:.08rem 0;}
+.bk-wrap{overflow-x:auto;}
+table.bk-tab{width:100%;border-collapse:collapse;font-size:.8rem;}
+table.bk-tab th{padding:.35rem .5rem;text-align:right;white-space:nowrap;background:var(--card-bg);color:var(--text-secondary);
+  font-weight:600;border-bottom:1px solid var(--border-color);cursor:pointer;user-select:none;}
+table.bk-tab td{padding:.32rem .5rem;text-align:right;white-space:nowrap;color:var(--text-primary);border-bottom:1px solid rgba(255,255,255,.04);}
+table.bk-tab th:nth-child(-n+2),table.bk-tab td:nth-child(-n+2){text-align:left;}
+table.bk-tab tbody tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
+table.bk-tab tr.bk-venc td{background:rgba(124,58,237,.10);color:var(--text-secondary);font-weight:700;text-align:left;cursor:default;}
+.pos{color:#34d399;} .neg{color:#f87171;} .mut{color:var(--text-secondary);}
+.bk-badge{display:inline-block;padding:.08rem .4rem;border-radius:4px;font-size:.72rem;font-weight:700;}
+.bk-badge.call{background:rgba(59,130,246,.15);color:#93c5fd;}
+.bk-badge.put{background:rgba(248,113,113,.15);color:#fca5a5;}
+.bk-w{font-size:.65rem;color:#fbbf24;margin-left:.25rem;}
+.bk-bid{color:#34d399;} .bk-ask{color:#f87171;}
+.bk-q{display:block;font-size:.66rem;color:var(--text-secondary);}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="padding:1.2rem 1.4rem;">
+  <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem;">
+    <h2 style="margin:0;">📒 Booking</h2>
+    <div id="bk-spot"></div>
+  </div>
+  <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .8rem;">
+    Todas as <strong>CALLs</strong> (ou <strong>PUTs</strong>) <strong>não vencidas</strong> do ativo que estão com
+    <strong>bid e ask ao mesmo tempo</strong> no livro, de todos os vencimentos. Só funciona com o
+    <strong>mercado aberto</strong>. VI e Δ calculados pelo meio da boca. Clique na linha para abrir a série em Busca de Opção.
+  </p>
+
+  {% if not pregao_aberto %}
+  <div class="bk-fechado" id="bk-fechado">🔒 Mercado fechado — o Booking só funciona durante o pregão (B3, a partir das 10h até o fechamento).</div>
+  {% endif %}
+
+  <div class="bk-bar">
+    <select id="bk-ativo-sel" class="bk-sel" onchange="bkSelMudou(this)">
+      <option value="">selecione…</option>
+      {% for t in (['BOVA11'] + (ranking_vol|map(attribute='ticker')|list))|unique %}
+      <option value="{{ t }}">{{ t }}</option>
+      {% endfor %}
+      <option value="__outro__">— outro ativo… —</option>
+    </select>
+    <input id="bk-add-input" type="text" placeholder="Digite o ticker" maxlength="10" style="display:none;"
+           onkeydown="if(event.key==='Enter')bkLoad(this.value)">
+    <span class="bk-tipo">
+      <button type="button" class="call on" id="bk-t-call" onclick="bkTipo('call')">CALL</button>
+      <button type="button" class="put" id="bk-t-put" onclick="bkTipo('put')">PUT</button>
+    </span>
+    <button class="btn btn-primary btn-sm" onclick="bkBuscar()">🔍 Buscar</button>
+    <span class="bk-sep"></span>
+    <label class="bk-flt"><input type="checkbox" id="bk-otm" checked onchange="bkRefiltra()"> OTM</label>
+    <label class="bk-flt"><input type="checkbox" id="bk-itm" checked onchange="bkRefiltra()"> ITM</label>
+    <label class="bk-flt"><input type="checkbox" id="bk-sem" checked onchange="bkRefiltra()"> Semanais</label>
+    <label class="bk-flt">Vencimento
+      <select id="bk-venc" class="bk-sel" onchange="bkRefiltra()"><option value="">todos</option></select>
+    </label>
+    <label class="bk-flt" title="Boca % = (ask − bid) ÷ bid">Boca % máx.
+      <select id="bk-boca" class="bk-sel" onchange="bkRefiltra()">
+        <option value="">sem limite</option>
+        <option value="5">≤ 5%</option>
+        <option value="10">≤ 10%</option>
+        <option value="20">≤ 20%</option>
+        <option value="50">≤ 50%</option>
+      </select>
+    </label>
+    <label class="bk-flt"><input type="checkbox" id="bk-agrupa" checked onchange="bkRefiltra()"> Agrupar por vencimento</label>
+  </div>
+
+  <div id="bk-loading">⏳ Lendo o livro da cadeia de opções…</div>
+  <div id="bk-error"></div>
+  <div id="bk-resumo"></div>
+  <div id="bk-results"></div>
+</div>
+
+<script>
+(function() {
+  var curTicker = '', curTipo = 'call', sortKey = null, sortDir = 1;
+
+  function fmt(v, dec) {
+    dec = dec == null ? 2 : dec;
+    return v == null || isNaN(v) ? '—' : v.toLocaleString('pt-BR', {minimumFractionDigits: dec, maximumFractionDigits: dec});
+  }
+  function brl(v) { return v == null ? '—' : 'R$ ' + fmt(v); }
+  function dateBR(iso) { var p = (iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
+  function volK(v) { return v ? (v >= 1e6 ? fmt(v / 1e6, 2) + 'M' : fmt(v / 1000, 1) + 'k') : '—'; }
+  function qtdK(v) { return v ? (v >= 1000 ? fmt(v / 1000, v >= 10000 ? 0 : 1) + 'k' : fmt(v, 0)) : ''; }
+  function bocaCls(p) { return p <= 5 ? 'pos' : (p > 20 ? 'neg' : ''); }
+
+  window.bkTipo = function(t) {
+    curTipo = t;
+    document.getElementById('bk-t-call').classList.toggle('on', t === 'call');
+    document.getElementById('bk-t-put').classList.toggle('on', t === 'put');
+    if (curTicker) bkLoad(curTicker);
+  };
+  window.bkSelMudou = function(sel) {
+    var livre = sel.value === '__outro__', txt = document.getElementById('bk-add-input');
+    txt.style.display = livre ? '' : 'none';
+    if (livre) { txt.value = ''; txt.focus(); return; }
+    if (sel.value) bkLoad(sel.value);
+  };
+  window.bkBuscar = function() {
+    var sel = document.getElementById('bk-ativo-sel');
+    bkLoad(sel.value === '__outro__' ? document.getElementById('bk-add-input').value : sel.value);
+  };
+  function syncSel(t) {
+    var sel = document.getElementById('bk-ativo-sel'), txt = document.getElementById('bk-add-input');
+    var has = Array.prototype.some.call(sel.options, function(o) { return o.value === t; });
+    if (has) { sel.value = t; txt.style.display = 'none'; } else { sel.value = '__outro__'; txt.style.display = ''; txt.value = t; }
+  }
+
+  function filtrar(rows) {
+    var otm = document.getElementById('bk-otm').checked, itm = document.getElementById('bk-itm').checked;
+    var sem = document.getElementById('bk-sem').checked;
+    var venc = document.getElementById('bk-venc').value;
+    var bmax = parseFloat(document.getElementById('bk-boca').value) || null;
+    return rows.filter(function(r) {
+      if (r.itm ? !itm : !otm) return false;
+      if (!sem && r.semanal) return false;
+      if (venc && r.exp !== venc) return false;
+      if (bmax != null && r.boca_pct > bmax) return false;
+      return true;
+    });
+  }
+  window.bkRefiltra = function() { if (window.__bkData) render(window.__bkData); };
+
+  function renderResumo(d, view) {
+    var el = document.getElementById('bk-resumo');
+    if (!d.rows.length) { el.innerHTML = ''; return; }
+    var bocas = d.rows.map(function(r) { return r.boca_pct; }).sort(function(a, b) { return a - b; });
+    var med = bocas[Math.floor(bocas.length / 2)];
+    var porV = {};
+    d.rows.forEach(function(r) { porV[r.exp] = (porV[r.exp] || 0) + 1; });
+    var vencs = Object.keys(porV).sort();
+    var liq = d.rows.slice().sort(function(a, b) { return a.boca_pct - b.boca_pct || b.vol_fin - a.vol_fin; }).slice(0, 5);
+    el.innerHTML =
+      '<div class="bk-card"><span class="lbl">Séries com bid e ask</span><span class="val">' + d.rows.length +
+        ' <span class="mut" style="font-size:.8rem;font-weight:400;">de ' + d.n_tipo + ' ' + d.tipo.toUpperCase() + 's não vencidas</span></span>' +
+        '<div class="mut" style="font-size:.76rem;margin-top:.2rem;">' + view.length + ' após os filtros · ' + vencs.length + ' vencimentos</div></div>' +
+      '<div class="bk-card"><span class="lbl">Boca % mediana</span><span class="val ' + bocaCls(med) + '">' + fmt(med, 1) + '%</span>' +
+        '<div class="mut" style="font-size:.76rem;margin-top:.2rem;">' +
+        d.rows.filter(function(r) { return r.boca_pct <= 5; }).length + ' séries com boca ≤ 5%</div></div>' +
+      '<div class="bk-card" style="grid-column:span 2;min-width:0;"><span class="lbl">Bocas mais apertadas</span><ul>' +
+        liq.map(function(r) {
+          return '<li><span><span class="bk-badge ' + d.tipo + '">' + r.symbol + '</span> ' + brl(r.strike) + ' · ' + dateBR(r.exp) +
+                 ' <span class="mut">(' + r.dc + 'd)</span></span><span><span class="bk-bid">' + fmt(r.bid) + '</span> × <span class="bk-ask">' +
+                 fmt(r.ask) + '</span> · <span class="' + bocaCls(r.boca_pct) + '">' + fmt(r.boca_pct, 1) + '%</span></span></li>';
+        }).join('') + '</ul></div>';
+  }
+
+  var COLS = [
+    ['symbol', 'Série', ''], ['exp', 'Vencimento', ''], ['dc', 'Dias', ''], ['strike', 'Strike', ''],
+    ['mny_pct', 'ITM/OTM', 'Distância do strike ao spot'],
+    ['bid', 'Bid', 'Melhor oferta de compra (qtd abaixo, quando a OpLab informa)'],
+    ['ask', 'Ask', 'Melhor oferta de venda (qtd abaixo, quando a OpLab informa)'],
+    ['mid', 'Meio', '(bid + ask) ÷ 2'],
+    ['boca', 'Boca (R$)', 'ask − bid'], ['boca_pct', 'Boca %', '(ask − bid) ÷ bid'],
+    ['last', 'Último', 'Último negócio'], ['teorico', 'Teór.', 'Valor teórico (mesmo critério da OpLab)'],
+    ['iv', 'VI', 'Volatilidade implícita pelo meio da boca'], ['delta', 'Δ', 'Delta pelo meio da boca'],
+    ['vol_fin', 'Vol. fin.', 'Volume financeiro na sessão'], ['trades', 'Negócios', ''],
+    ['var_dia', 'Var. dia', 'Variação % do prêmio na sessão']
+  ];
+
+  function linha(r, d) {
+    return '<tr data-sym="' + r.symbol + '" title="Abrir ' + r.symbol + ' em Busca de Opção">' +
+      '<td><span class="bk-badge ' + d.tipo + '">' + r.symbol + '</span>' + (r.semanal ? '<span class="bk-w">W</span>' : '') + '</td>' +
+      '<td>' + dateBR(r.exp) + '</td><td>' + r.dc + 'd</td><td>' + brl(r.strike) + '</td>' +
+      '<td class="' + (r.itm ? 'neg' : 'pos') + '">' + (r.itm ? '−' : '+') + fmt(r.mny_pct, 1) + '% ' + (r.itm ? 'ITM' : 'OTM') + '</td>' +
+      '<td class="bk-bid">' + fmt(r.bid) + (r.bid_qtd ? '<span class="bk-q">' + qtdK(r.bid_qtd) + '</span>' : '') + '</td>' +
+      '<td class="bk-ask">' + fmt(r.ask) + (r.ask_qtd ? '<span class="bk-q">' + qtdK(r.ask_qtd) + '</span>' : '') + '</td>' +
+      '<td>' + fmt(r.mid, 3) + '</td><td>' + fmt(r.boca) + '</td>' +
+      '<td class="' + bocaCls(r.boca_pct) + '">' + fmt(r.boca_pct, 1) + '%</td>' +
+      '<td>' + (r.last != null ? fmt(r.last) : '—') + '</td>' +
+      '<td class="mut">' + (r.teorico ? fmt(r.teorico) : '—') + '</td>' +
+      '<td>' + (r.iv != null ? fmt(r.iv, 1) + '%' : '—') + '</td>' +
+      '<td>' + (r.delta != null ? fmt(r.delta, 1) : '—') + '</td>' +
+      '<td>' + volK(r.vol_fin) + '</td><td>' + (r.trades ? fmt(r.trades, 0) : '—') + '</td>' +
+      '<td>' + (r.var_dia == null ? '—' : '<span class="' + (r.var_dia >= 0 ? 'pos' : 'neg') + '">' +
+        (r.var_dia >= 0 ? '+' : '') + fmt(r.var_dia, 1) + '%</span>') + '</td></tr>';
+  }
+
+  function render(d) {
+    window.__bkData = d;
+    document.getElementById('bk-spot').innerHTML = d.ticker + ' ' + brl(d.spot) +
+      (d.spot_change != null ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' +
+        (d.spot_change >= 0 ? '+' : '') + fmt(d.spot_change) + '%</span>' : '');
+    // vencimentos disponíveis no filtro
+    var vSel = document.getElementById('bk-venc'), atual = vSel.value;
+    var vencs = [];
+    d.rows.forEach(function(r) { if (vencs.indexOf(r.exp) < 0) vencs.push(r.exp); });
+    vencs.sort();
+    vSel.innerHTML = '<option value="">todos</option>' + vencs.map(function(v) {
+      return '<option value="' + v + '"' + (v === atual ? ' selected' : '') + '>' + dateBR(v) + '</option>';
+    }).join('');
+    var view = filtrar(d.rows.slice());
+    renderResumo(d, view);
+    var out = document.getElementById('bk-results');
+    if (!d.rows.length) {
+      out.innerHTML = '<div class="mut" style="padding:1rem;">Nenhuma ' + d.tipo.toUpperCase() + ' com bid e ask simultâneos agora.</div>';
+      return;
+    }
+    if (!view.length) { out.innerHTML = '<div class="mut" style="padding:1rem;">Nenhuma série atende aos filtros.</div>'; return; }
+    if (sortKey) {
+      view.sort(function(a, b) {
+        var va = a[sortKey], vb = b[sortKey];
+        if (va == null && vb == null) return 0;
+        if (va == null) return 1;
+        if (vb == null) return -1;
+        return va < vb ? -sortDir : (va > vb ? sortDir : 0);
+      });
+    }
+    var agrupa = document.getElementById('bk-agrupa').checked && !sortKey;
+    var h = '<div class="bk-wrap"><table class="bk-tab no-datatable"><thead><tr>';
+    COLS.forEach(function(c) {
+      var arrow = sortKey === c[0] ? (sortDir === -1 ? ' ▼' : ' ▲') : '';
+      h += '<th data-k="' + c[0] + '" title="' + (c[2] || 'Clique para ordenar') + '">' + c[1] + arrow + '</th>';
+    });
+    h += '</tr></thead><tbody>';
+    var ultVenc = null;
+    view.forEach(function(r) {
+      if (agrupa && r.exp !== ultVenc) {
+        ultVenc = r.exp;
+        var n = view.filter(function(x) { return x.exp === r.exp; }).length;
+        h += '<tr class="bk-venc"><td colspan="' + COLS.length + '">📅 ' + dateBR(r.exp) + ' · ' + r.dc + ' dias · ' + n + ' série(s)</td></tr>';
+      }
+      h += linha(r, d);
+    });
+    h += '</tbody></table></div>';
+    if (sortKey) h += '<p class="mut" style="font-size:.76rem;margin-top:.4rem;">Ordenado por coluna — o 3º clique no mesmo cabeçalho volta à ordem por vencimento/strike.</p>';
+    out.innerHTML = h;
+  }
+
+  document.getElementById('bk-results').addEventListener('click', function(ev) {
+    var th = ev.target.closest('th[data-k]');
+    if (th) {
+      var k = th.dataset.k;
+      if (sortKey !== k) { sortKey = k; sortDir = 1; }
+      else if (sortDir === 1) sortDir = -1;
+      else { sortKey = null; sortDir = 1; }
+      render(window.__bkData);
+      return;
+    }
+    var tr = ev.target.closest('tr[data-sym]');
+    if (tr) window.open('/busca-opcao?t=' + encodeURIComponent(tr.dataset.sym), '_blank');
+  });
+
+  window.bkLoad = function(ticker) {
+    ticker = (ticker || '').trim().toUpperCase();
+    if (!ticker) return;
+    curTicker = ticker;
+    syncSel(ticker);
+    var err = document.getElementById('bk-error');
+    document.getElementById('bk-loading').style.display = 'block';
+    err.style.display = 'none';
+    document.getElementById('bk-results').innerHTML = '';
+    document.getElementById('bk-resumo').innerHTML = '';
+    fetch('/api/booking/' + encodeURIComponent(ticker) + '?tipo=' + curTipo)
+      .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
+      .then(function(res) {
+        document.getElementById('bk-loading').style.display = 'none';
+        if (!res.ok || res.j.error) {
+          err.textContent = (res.j.fechado ? '🔒 ' : '⚠️ ') + (res.j.error || 'Erro ao buscar.');
+          err.style.display = 'block';
+          return;
+        }
+        render(res.j);
+      })
+      .catch(function(e) {
+        document.getElementById('bk-loading').style.display = 'none';
+        err.textContent = '⚠️ Falha na requisição: ' + e;
+        err.style.display = 'block';
+      });
+  };
+
+  // ?ticker=PETR4&tipo=put
+  var qp = new URLSearchParams(location.search);
+  if (qp.get('tipo') === 'put') bkTipo('put');
+  if (qp.get('ticker')) bkLoad(qp.get('ticker'));
+})();
+</script>
+{% endblock %}

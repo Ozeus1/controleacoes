@@ -9399,6 +9399,126 @@ def lancamento_coberto():
     return render_template('lancamento_coberto.html', ranking_vol=ranking_vol, selic=_selic())
 
 
+def _b3_pregao_aberto():
+    _n = now_brt()
+    return _n.weekday() < 5 and (10, 0) <= (_n.hour, _n.minute) < _b3_fechamento()
+
+
+@app.route('/booking')
+@login_required
+def booking():
+    """Busca › Booking: todas as CALLs (ou PUTs) não vencidas de um ativo com
+    bid E ask simultâneos no livro. Só funciona com o pregão aberto."""
+    ranking_vol = _ranking_dropdown_rows(current_user.id)
+    return render_template('booking.html', ranking_vol=ranking_vol, selic=_selic(),
+                           pregao_aberto=_b3_pregao_aberto())
+
+
+@app.route('/api/booking/<ticker>')
+@login_required
+def api_booking(ticker):
+    """Livro de ofertas resumido da cadeia: ?tipo=call|put. Retorna todas as
+    séries não vencidas com bid > 0 e ask > 0 ao mesmo tempo."""
+    if not _b3_pregao_aberto():
+        return jsonify({'error': 'O Booking só funciona com o mercado aberto (pregão B3, 10h até o fechamento).',
+                        'fechado': True}), 409
+    ticker = ticker.strip().upper()
+    tipo = (request.args.get('tipo') or 'call').lower()
+    want_call = tipo != 'put'
+    token = Settings.get_value('oplab_token', user_id=current_user.id)
+    if not token:
+        return jsonify({'error': 'Token OpLab não configurado'}), 400
+
+    spot, spot_change = _get_underlying_quote(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+    try:
+        data = _oplab_get_json(f'/market/options/{ticker}', token, timeout=20)
+    except OplabApiError as e:
+        return jsonify({'error': str(e), 'status': e.status_code}), 503
+    except Exception:
+        app.logger.exception('api_booking error for %s', ticker)
+        return jsonify({'error': 'Erro inesperado ao buscar a cadeia de opções.'}), 500
+
+    opt_list = data if isinstance(data, list) else (
+        data.get('options') or data.get('calls', []) + data.get('puts', []) or []
+    )
+
+    from datetime import date as _date
+    today = _date.today()
+    selic = _selic()
+    r_cont = math.log(1 + selic / 100.0)
+    _ewma = _oplab_ewma(ticker, token)
+
+    def _fnum(v):
+        try:
+            return float(v or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    rows, n_tipo = [], 0
+    for o in opt_list:
+        cat = str(o.get('category') or o.get('type') or '').upper()
+        is_put = 'PUT' in cat or cat == 'P'
+        if is_put == want_call:
+            continue
+        sym = str(o.get('symbol') or o.get('ticker') or '').upper()
+        strike = _fnum(o.get('strike'))
+        due = str(o.get('due_date') or o.get('expiration_date') or '')
+        if 'T' in due:
+            due = due.split('T')[0]
+        if not sym or strike <= 0 or not due:
+            continue
+        try:
+            exp_d = _date.fromisoformat(due)
+        except ValueError:
+            continue
+        dc = (exp_d - today).days
+        if dc < 0:
+            continue
+        n_tipo += 1
+        bid, ask = _fnum(o.get('bid')), _fnum(o.get('ask'))
+        if bid <= 0 or ask <= 0:
+            continue
+        mid = (bid + ask) / 2
+        close = _fnum(o.get('close'))
+        T = max(dc, 0.5) / 365.0
+        intr = max(0.0, (spot - strike) if want_call else (strike - spot))
+        iv = delta = None
+        if mid > intr * 1.005:
+            v = _implied_vol(spot, strike, T, r_cont, mid, want_call)
+            if 0.005 < v < 4.9:
+                iv = v
+                d1 = (math.log(spot / strike) + (r_cont + 0.5 * v * v) * T) / (v * math.sqrt(T))
+                delta = _norm_cdf(d1) * 100 if want_call else (_norm_cdf(d1) - 1) * 100
+        var_dia = o.get('variation')
+        try:
+            var_dia = round(float(var_dia), 2) if var_dia not in (None, '') else None
+        except (TypeError, ValueError):
+            var_dia = None
+        itm = (strike < spot) if want_call else (strike > spot)
+        trades = _fnum(o.get('trades') or o.get('business') or o.get('negocios'))
+        rows.append({
+            'symbol': sym, 'exp': due, 'dc': dc,
+            'semanal': bool(sym.rstrip('0123456789').endswith('W')),
+            'strike': round(strike, 2),
+            'mny_pct': round(abs(spot - strike) / spot * 100, 1), 'itm': itm,
+            'bid': round(bid, 2), 'ask': round(ask, 2), 'mid': round(mid, 3),
+            'boca': round(ask - bid, 2), 'boca_pct': round((ask - bid) / bid * 100, 1),
+            'bid_qtd': _fnum(o.get('bid_volume')) or None, 'ask_qtd': _fnum(o.get('ask_volume')) or None,
+            'last': round(close, 2) if close else None,
+            'teorico': _teorico_serie(o, spot, strike, due, want_call, _ewma, selic),
+            'iv': round(iv * 100, 1) if iv else None,
+            'delta': round(delta, 1) if delta is not None else None,
+            'vol_fin': round(_fnum(o.get('financial_volume') or o.get('volume_financial')), 2),
+            'var_dia': var_dia, 'trades': int(trades) if trades > 0 else 0,
+        })
+    rows.sort(key=lambda r: (r['exp'], r['strike']))
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
+                    'tipo': 'call' if want_call else 'put', 'rows': rows,
+                    'n_tipo': n_tipo, 'selic': selic})
+
+
 @app.route('/api/lancamento-coberto/<ticker>')
 @login_required
 def api_lancamento_coberto(ticker):

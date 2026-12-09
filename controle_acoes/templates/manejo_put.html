@@ -112,10 +112,11 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .9rem;">
     Informe a <strong>série da PUT</strong> que pretende vender (ex.: PETRM549) e o lote. O sistema busca ativo,
     strike, vencimento e prêmio (bid com pregão aberto; senão o último negócio) e compara a <strong>venda a seco</strong>
-    com 10 alternativas montadas na cadeia: <strong>#17 Trava de Alta com Put</strong>, <strong>#20 Jade Lizard</strong>,
+    com 12 alternativas montadas na cadeia: <strong>#17 Trava de Alta com Put</strong>, <strong>#20 Jade Lizard</strong>,
     <strong>#21 Conversão Sintética</strong>, <strong>#22 Strangle</strong>, <strong>#23 Diagonal de Call</strong>,
     <strong>#24 Proteção Total</strong>, <strong>#25 Straddle + Trava</strong>, <strong>#26 Short Gut</strong>,
-    <strong>#27 Short Gut Travada</strong> e <strong>#28 2 PUTs ATM</strong>. Clique numa linha do quadro para ir ao detalhe.
+    <strong>#27 Short Gut Travada</strong>, <strong>#28 2 PUTs ATM</strong>, <strong>#29 Vaca de Alta com PUT (ratio 1×2)</strong>
+    e <strong>#30 Borboleta de Asa Quebrada (BWB)</strong>. Clique numa linha do quadro para ir ao detalhe.
   </p>
   {% else %}
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .9rem;">
@@ -834,6 +835,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     // série exata da put (vinda do link da tela Opções) — só vale se o ativo/strike/vencimento não mudaram
     if (mpSymbol && mpSymbolOrig.ticker === ticker && mpSymbolOrig.strike === String(strike) && mpSymbolOrig.exp === exp)
       qs.set('symbol', mpSymbol);
+    if (MODO_VENDA) qs.set('modo', 'venda');
     fetch('/api/manejo-put/' + encodeURIComponent(ticker) + '?' + qs.toString())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {

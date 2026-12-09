@@ -8452,6 +8452,7 @@ def api_manejo_put(ticker):
         return jsonify({'error': 'Parâmetros inválidos (strike, premium, qty).'}), 400
     exp = (request.args.get('exp') or '').strip()
     put_symbol = (request.args.get('symbol') or '').strip().upper()   # série exata da put vendida (se conhecida)
+    modo_venda = (request.args.get('modo') or '') == 'venda'          # Busca › Venda de Put (inclui #29/#30)
     if strike <= 0 or not exp:
         return jsonify({'error': 'Informe strike e vencimento da PUT vendida.'}), 400
 
@@ -9163,6 +9164,118 @@ def api_manejo_put(ticker):
                       'A pior situação é o ativo parar no strike das PUTs compradas no vencimento.',
         }
 
+    # ── Só no modo venda (Busca › Venda de Put) ─────────────────────────────
+    # Preço da 2ª PUT vendida no mesmo strike: bid/último da série na cadeia;
+    # sem ela, o mesmo prêmio informado para a venda.
+    def _preco_venda_k():
+        if cur_put_row and abs((cur_put_row['strike'] or 0) - strike) < 0.015:
+            b, src, _, _ = _eff(cur_put_row)
+            if b:
+                return b, src
+        return premium, 'venda'
+
+    def _leg_put_k(acao, preco, src=None):
+        lg = {'acao': acao, 'tipo': 'PUT', 'symbol': put_original['symbol'] or f'{ticker}(put)',
+              'strike': strike, 'preco': round(preco, 2), 'delta': cur_put_delta}
+        if src:
+            lg['preco_src'] = src
+        return lg
+
+    _NOME_29 = 'Vaca de Alta com PUT (Put Ratio Spread 1×2)'
+    _NOME_30 = 'Borboleta de Asa Quebrada com PUTs (BWB)'
+
+    def _strat_29():
+        # +1 PUT acima (mais perto do ATM) e −2 PUTs no strike escolhido, no crédito.
+        p2, p2_src = _preco_venda_k()
+        teto = max(spot * 1.03, strike * 1.08) if strike >= spot else spot * 1.03
+        cands = [r for r in put_rows_main if strike < r['strike'] <= teto]
+        melhor = None
+        for r in sorted(cands, key=lambda x: -x['strike']):
+            _, _, a, a_src = _eff(r)
+            if not a:
+                continue
+            cred = premium + p2 - a
+            if cred >= 0.01:
+                melhor = (r, a, a_src, cred)
+                break
+        if not melhor:
+            return {'id': 29, 'nome': _NOME_29, 'ok': False,
+                    'motivo': 'Nenhuma PUT acima do strike fecha a montagem no crédito (−2 vendidas pagam menos que a comprada).'}
+        r, a, a_src, cred = melhor
+        larg = r['strike'] - strike
+        ganho_max = (larg + cred) * qty
+        be = strike - larg - cred
+        perda_max = (2 * strike - r['strike'] - cred) * qty
+        legs = [
+            {'acao': 'COMPRA', 'tipo': 'PUT', 'symbol': r['symbol'], 'strike': r['strike'],
+             'preco': a, 'preco_src': a_src, 'delta': _delta_pct(r, False, T_main)},
+            _leg_put_k('MANTÉM', premium),
+            _leg_put_k('VENDE', p2, p2_src),
+        ]
+        return {
+            'id': 29, 'nome': _NOME_29, 'ok': True,
+            'tags': ['ALTA', 'CRÉDITO', '🔥 VI ALTA'],
+            'legs': legs,
+            'resumo': {'tipo': 'credito', 'valor': round(cred * qty, 2), 'largura': round(larg, 2),
+                       'ganho_max': round(ganho_max, 2), 'perda_max': round(perda_max, 2),
+                       'novo_breakeven_baixa': round(be, 2)},
+            'manejo': 'Lucro máximo no strike vendido; acima da PUT comprada fica o crédito. Abaixo do breakeven '
+                      'a perda cresce como 1 PUT nua — rolar/desmontar se o ativo romper o strike vendido com força. '
+                      'A montagem TEM de ser no crédito.',
+        }
+
+    def _strat_30():
+        # +1 PUT acima (asa larga), −2 PUTs no strike, +1 PUT abaixo (asa curta).
+        p2, p2_src = _preco_venda_k()
+        acima = [r for r in put_rows_main if strike < r['strike'] <= strike * 1.12][:3]
+        abaixo = [r for r in put_rows_main if r['strike'] < strike]
+        melhor = None
+        for ru in acima:
+            _, _, au, au_src = _eff(ru)
+            if not au:
+                continue
+            wu = ru['strike'] - strike
+            for rl in abaixo:
+                wl = strike - rl['strike']
+                if not (0 < wl < wu - 0.005):
+                    continue
+                _, _, al, al_src = _eff(rl)
+                if not al:
+                    continue
+                net = premium + p2 - au - al
+                baixa = wu - wl + net            # resultado abaixo da asa curta
+                pior = min(net, baixa)
+                pico = wu + net
+                chave = (round(pior, 2), round(pico, 2))
+                if melhor is None or chave > melhor[0]:
+                    melhor = (chave, ru, au, au_src, rl, al, al_src, net, baixa, pico)
+        if not melhor:
+            return {'id': 30, 'nome': _NOME_30, 'ok': False,
+                    'motivo': 'Strikes insuficientes acima/abaixo para montar a borboleta de asa quebrada.'}
+        _, ru, au, au_src, rl, al, al_src, net, baixa, pico = melhor
+        pior = min(net, baixa)
+        legs = [
+            {'acao': 'COMPRA', 'tipo': 'PUT', 'symbol': ru['symbol'], 'strike': ru['strike'],
+             'preco': au, 'preco_src': au_src, 'delta': _delta_pct(ru, False, T_main)},
+            _leg_put_k('MANTÉM', premium),
+            _leg_put_k('VENDE', p2, p2_src),
+            {'acao': 'COMPRA', 'tipo': 'PUT', 'symbol': rl['symbol'], 'strike': rl['strike'],
+             'preco': al, 'preco_src': al_src, 'delta': _delta_pct(rl, False, T_main)},
+        ]
+        return {
+            'id': 30, 'nome': _NOME_30, 'ok': True,
+            'tags': ['CRÉDITO' if net >= 0 else 'DÉBITO PEQUENO', 'RISCO LIMITADO',
+                     ('✅ SEM PERDA' if pior >= 0 else '⚠️ PERDA LIMITADA')],
+            'legs': legs,
+            'resumo': {'tipo': 'credito' if net >= 0 else 'debito', 'valor': round(abs(net) * qty, 2),
+                       'ganho_max': round(pico * qty, 2),
+                       'perda_max': round(max(0.0, -pior) * qty, 2),
+                       'faixa_txt': f'abaixo de {rl["strike"]:.2f}: {baixa * qty:+.2f} · acima de {ru["strike"]:.2f}: {net * qty:+.2f}'},
+            'manejo': 'Pico no strike vendido no vencimento. Asa de cima mais larga que a de baixo: a queda forte '
+                      'termina com resultado fixo (positivo se a diferença das asas + crédito cobrir), sem risco ilimitado. '
+                      'Encerrar perto do pico ou com 50–70% do ganho máximo.',
+        }
+
     _STRAT_META = {17: 'Conversão em Trava (Put de Proteção Abaixo)',
                    20: 'Jade Lizard (Put Vendida + Trava de Baixa com Calls)',
                    21: 'Conversão Sintética / Combo (Compra de CALL no mesmo strike)',
@@ -9171,9 +9284,13 @@ def api_manejo_put(ticker):
                    24: 'Trava de Proteção Total (Strangle Vendido + Calls "no pozinho")',
                    25: 'Straddle no Strike da Put + Trava Total ("no Pozinho")',
                    26: _GUT_NOME[26], 27: _GUT_NOME[27],
-                   28: 'Proteção com 2 PUTs ATM (Strip sem a CALL)'}
-    for sid, fn in ((17, _strat_17), (20, _strat_20), (21, _strat_21), (22, _strat_22), (23, _strat_23),
-                    (24, _strat_24), (25, _strat_25), (26, _strat_26), (27, _strat_27), (28, _strat_28)):
+                   28: 'Proteção com 2 PUTs ATM (Strip sem a CALL)',
+                   29: _NOME_29, 30: _NOME_30}
+    _lista = [(17, _strat_17), (20, _strat_20), (21, _strat_21), (22, _strat_22), (23, _strat_23),
+              (24, _strat_24), (25, _strat_25), (26, _strat_26), (27, _strat_27), (28, _strat_28)]
+    if modo_venda:
+        _lista += [(29, _strat_29), (30, _strat_30)]
+    for sid, fn in _lista:
         try:
             strategies.append(fn())
         except Exception as e:

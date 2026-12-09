@@ -3895,6 +3895,7 @@ def manejo_grafico():
                         'novo_premio': ev.get(f'new_{lado}_price'),
                         'pnl': round(pnl, 2),
                     })
+            roll_extrato.sort(key=lambda m: _roll_data_key(m.get('data')))
             acc = 0.0
             for mov in roll_extrato:
                 acc += mov['pnl']
@@ -19899,6 +19900,17 @@ def _spread_roll_adjustment(sp):
     return round(adjustment, 2), history
 
 
+def _roll_data_key(d):
+    """Chave de ordenação cronológica para datas de manejo (date/datetime,
+    'AAAA-MM-DD[...]' ou 'DD/MM/AAAA'); sem data vai para o fim."""
+    if hasattr(d, 'isoformat'):
+        return d.isoformat()[:10]
+    s = str(d or '').strip()
+    if len(s) >= 10 and s[2] == '/' and s[5] == '/':
+        return f'{s[6:10]}-{s[3:5]}-{s[0:2]}'
+    return s[:10] if s else '9999-99-99'
+
+
 def _estruturada_roll_adjustment(op):
     """Resultado já realizado nos manejos, e o extrato de cada movimento.
 
@@ -19950,6 +19962,8 @@ def _estruturada_roll_adjustment(op):
                 'pnl':        round(pnl, 2),
                 'contabiliza': conta,
             })
+    # Ordem cronológica (estável: movimentos do mesmo dia mantêm a ordem do registro)
+    extrato.sort(key=lambda m: _roll_data_key(m.get('data')))
     # Saldo acumulado da operação em cada ponto do extrato
     acc = 0.0
     for mov in extrato:

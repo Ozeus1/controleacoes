@@ -4,7 +4,7 @@
 # NÃO comite config.py no git (ele já está no .gitignore).
 
 # URL do endpoint no VPS
-API_URL = "https://www.invest.casatemporadaceara.cloud/api/update_quotes"
+API_URL = "https://invest.orleibarbosa.com.br/api/update_quotes"
 
 # API Key — deve ser a mesma definida no .env do VPS como MT5_API_KEY
 # Exemplo: MT5_API_KEY=minha_chave_secreta_123

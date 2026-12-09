@@ -42,7 +42,7 @@ except ImportError:
 # ── Configuração padrão ───────────────────────────────────────────────────────
 
 DEFAULT_CFG = {
-    "API_URL": "https://www.invest.casatemporadaceara.cloud/api/update_quotes",
+    "API_URL": "https://invest.orleibarbosa.com.br/api/update_quotes",
     "API_KEY": "chave_mtq5_2026",
     "USER_ID": 1,
     "INTERVALO_SEGUNDOS": 30,

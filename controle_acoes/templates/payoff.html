@@ -904,7 +904,7 @@
             <tbody>
             {% for m in roll_extrato %}
                 <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:.35rem .6rem;">{{ m.data | date_fmt if m.data else '—' }}</td>
+                    <td style="padding:.35rem .6rem;" data-order="{{ loop.index0 }}">{{ m.data | date_fmt if m.data else '—' }}</td>
                     <td style="padding:.35rem .6rem;">
                         <span style="padding:.05rem .4rem; border-radius:4px; font-weight:600;
                               background:{{ 'rgba(239,68,68,.15)' if m.side=='SELL' else 'rgba(16,185,129,.15)' }};
@@ -931,7 +931,7 @@
                             {% endif %}
                         {% else %}<span style="color:var(--text-secondary);">—</span>{% endif %}
                     </td>
-                    <td style="padding:.35rem .6rem; text-align:right;"
+                    <td style="padding:.35rem .6rem; text-align:right;" data-order="{{ m.pnl }}"
                         class="{{ 'positive' if m.pnl >= 0 else 'negative' }}">
                         {{ '+' if m.pnl >= 0 else '-' }}R$ {{ '%.2f'|format(m.pnl|abs)|replace('.', ',') }}
                     </td>
@@ -942,6 +942,15 @@
                 </tr>
             {% endfor %}
             </tbody>
+            {% set tot_pnl = roll_extrato | sum(attribute='pnl') %}
+            <tfoot>
+                <tr style="border-top:2px solid var(--border-color); font-weight:700;">
+                    <td style="padding:.4rem .6rem;" colspan="7">Total ({{ roll_extrato|length }} manejo{{ 's' if roll_extrato|length != 1 }})</td>
+                    <td style="padding:.4rem .6rem; text-align:right;" class="{{ 'positive' if tot_pnl >= 0 else 'negative' }}">
+                        {{ '+' if tot_pnl >= 0 else '-' }}R$ {{ '%.2f'|format(tot_pnl|abs)|replace('.', ',') }}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
         </table>
         </div>
     </div>

@@ -57,6 +57,11 @@
   .sf-del { background:none; border:none; color:var(--sf-red); cursor:pointer; font-size:1rem; }
   .sf-hdl { cursor:grab; color:var(--sf-mut); padding:0 .2rem; user-select:none; }
   .sf-itm { color:var(--sf-red); font-weight:700; font-size:.75rem; margin-left:.25rem; }
+  .sf-tp { display:inline-block; min-width:46px; padding:.15rem .4rem; border-radius:4px; font-size:.72rem; font-weight:700; }
+  .sf-tp.call { background:rgba(59,130,246,.18); color:#93c5fd; }
+  .sf-tp.put { background:rgba(248,113,113,.18); color:#fca5a5; }
+  .sf-tp.acao { background:rgba(251,191,36,.18); color:#fcd34d; }
+  .sf-dte { color:var(--sf-mut); font-size:.8rem; }
   .sf-or { color:var(--sf-orange); }
   .pos { color:var(--sf-green); } .neg { color:var(--sf-red); }
   .sf-g.hide { display:none; }
@@ -414,9 +419,9 @@ function renderAba() {
     '</div>' +
     '<div id="sf-st" class="sf-hint" style="padding-top:.4rem;"></div>' +
     '<div class="sf-wrap"><table class="sf-t no-datatable"><thead>' +
-      '<tr><th colspan="7"></th><th colspan="2" class="grp">Teórica</th><th colspan="2" class="grp">Entrada</th><th colspan="2" class="grp">Saída</th><th class="grp"></th>' +
+      '<tr><th colspan="9"></th><th colspan="2" class="grp">Teórica</th><th colspan="2" class="grp">Entrada</th><th colspan="2" class="grp">Saída</th><th class="grp"></th>' +
         '<th colspan="' + (GL.gregas ? 5 : 1) + '" class="grp sf-gh" style="cursor:pointer;" id="sf-gtog">' + (GL.gregas ? '▾' : '▸') + ' Gregas - Saída</th></tr>' +
-      '<tr><th></th><th></th><th><input type="checkbox" id="sf-all" checked></th><th>C/V</th><th>Qtde.</th><th>Série</th><th>Strike / Papel</th>' +
+      '<tr><th></th><th></th><th><input type="checkbox" id="sf-all" checked></th><th>C/V</th><th>Tipo</th><th>Qtde.</th><th>Série</th><th title="Dias corridos até o vencimento (d.u. no tooltip)">DTE</th><th>Strike / Papel</th>' +
         '<th class="bl">Volatilidade</th><th>Preço</th><th class="bl">Vol.Impl</th><th>Preço</th><th class="bl">Vol.Impl</th>' +
         '<th><select id="sf-merc" style="background:transparent;color:var(--sf-txt);border:none;font-size:.8rem;" title="Preço usado na saída/entrada a mercado">' +
           [['merc', 'Preço Mercado'], ['ultimo', 'Último'], ['medio', 'Médio'], ['teorico', 'Teórico']].map(function (o) { return '<option value="' + o[0] + '"' + (GL.mercado === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
@@ -448,6 +453,14 @@ function renderAba() {
   renderLegs(); bindAba(); calcula(); renderHist();
 }
 
+// DTE: dias corridos até o vencimento da perna (d.u. no tooltip)
+function dteCel(l) {
+  if (!l.exp) return '<td class="sf-dte">—</td>';
+  var p = String(l.exp).slice(0, 10).split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
+  var dc = Math.round((d - hoje()) / 86400000);
+  return '<td class="sf-dte" title="' + du(hoje(), d) + ' dias úteis">' + dc + 'd</td>';
+}
+
 function renderLegs() {
   var t = TAB();
   var h = '';
@@ -459,9 +472,10 @@ function renderLegs() {
       '<td><button class="sf-del" data-act="del">✕</button></td>' +
       '<td><input type="checkbox" data-act="on"' + (l.on ? ' checked' : '') + '></td>' +
       '<td><button class="sf-cv ' + (l.side === 'BUY' ? 'b' : 's') + '" data-act="side">' + (l.side === 'BUY' ? 'COMPRA' : 'VENDA') + '</button></td>' +
+      '<td>' + (stock ? '<span class="sf-tp acao">AÇÃO</span>' : isCall(l) ? '<span class="sf-tp call">CALL</span>' : '<span class="sf-tp put">PUT</span>') + '</td>' +
       '<td><input class="n q" type="number" step="100" data-f="qty" value="' + l.qty + '"></td>' +
-      (stock ? '<td>—</td><td style="text-align:left;">' + esc(t.ativo) + ' <span style="color:var(--sf-mut);font-size:.72rem;">(papel)</span></td>'
-             : '<td><select class="exp" data-f="exp">' + opcoesVenc(t, l) + '</select></td>' +
+      (stock ? '<td>—</td><td class="sf-dte">—</td><td style="text-align:left;">' + esc(t.ativo) + ' <span style="color:var(--sf-mut);font-size:.72rem;">(papel)</span></td>'
+             : '<td><select class="exp" data-f="exp">' + opcoesVenc(t, l) + '</select></td>' + dteCel(l) +
                '<td style="text-align:left;"><select class="stk" data-f="strike">' + opcoesStrike(t, l) + '</select>' + (itm ? '<span class="sf-itm">ITM</span>' : '') + '</td>') +
       (stock ? '<td class="bl">—</td><td>—</td>'
              : '<td class="bl"><input class="n" data-f="teoVol" value="' + fmt(teoVolDe(t, l)) + '"></td><td class="sf-or c-teo"></td>') +
@@ -473,7 +487,7 @@ function renderLegs() {
       '<td class="bl sf-g c-gd"></td><td class="sf-g c-gg"></td><td class="sf-g c-gt"></td><td class="sf-g c-gv"></td><td class="sf-g c-gr"></td>' +
       '</tr>';
   });
-  if (!t.legs.length) h = '<tr><td colspan="19" class="sf-empty">Escolha o ativo e use +Call, +Put ou +Ativo para montar a estratégia.</td></tr>';
+  if (!t.legs.length) h = '<tr><td colspan="21" class="sf-empty">Escolha o ativo e use +Call, +Put ou +Ativo para montar a estratégia.</td></tr>';
   $('sf-legs').innerHTML = h;
   document.querySelectorAll('.sf-g, .sf-gh').forEach(function (e) { if (!e.classList.contains('sf-gh')) e.classList.toggle('hide', !GL.gregas); });
 }
@@ -732,7 +746,7 @@ function calcula() {
   });
   var qb = qBase || 1;
   var dbcr = function (v, inv) { if (!v) return '—'; var db = inv ? v < 0 : v > 0; return '<span class="' + (db ? 'neg' : 'pos') + '">' + (db ? 'Db ' : 'Cr ') + fmt(Math.abs(v), 4) + '</span>'; };
-  $('sf-foot').innerHTML = t.legs.length ? '<tr><td colspan="7"></td><td class="bl"></td><td>' + dbcr(tot.teo / qb) + '</td><td class="bl"></td><td>' + dbcr(tot.ent / qb) +
+  $('sf-foot').innerHTML = t.legs.length ? '<tr><td colspan="9"></td><td class="bl"></td><td>' + dbcr(tot.teo / qb) + '</td><td class="bl"></td><td>' + dbcr(tot.ent / qb) +
     '</td><td class="bl"></td><td>' + dbcr(-tot.sai / qb) + '</td><td class="bl ' + (tot.res > 0 ? 'pos' : tot.res < 0 ? 'neg' : '') + '">' + fmt(tot.res) + '</td>' +
     '<td class="bl sf-g">' + fmt(tot.d) + '</td><td class="sf-g">' + fmt(tot.g) + '</td><td class="sf-g">' + fmt(tot.th) + '</td><td class="sf-g">' + fmt(tot.v) + '</td><td class="sf-g">' + fmt(tot.rh) + '</td></tr>' : '';
   document.querySelectorAll('#sf-foot .sf-g').forEach(function (e) { e.classList.toggle('hide', !GL.gregas); });
@@ -860,11 +874,21 @@ function desenha() {
   // linhas σ e spot
   g.setLineDash([6, 5]); g.strokeStyle = '#6b7a1f'; g.lineWidth = 1.4;
   [sLo, sHi].forEach(function (s) { if (s > x0 && s < x1) { g.beginPath(); g.moveTo(X(s), Tp); g.lineTo(X(s), Tp + ph); g.stroke(); } });
-  g.setLineDash([]); g.strokeStyle = '#5b6b1a'; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(X(c.S), Tp); g.lineTo(X(c.S), Tp + ph); g.stroke();
+  g.setLineDash([]);
   g.font = '12px sans-serif'; g.fillStyle = '#7c8f22'; g.textAlign = 'center';
-  [sLo, sHi].forEach(function (s) { if (s > x0 && s < x1) g.fillText(fmt(s), X(s), Tp + ph + 14); });
-  g.fillText('Atual: ' + fmt(c.S), X(c.S), Tp + ph + 14);
+  [sLo, sHi].forEach(function (s) { if (s > x0 && s < x1 && Math.abs(X(s) - X(c.S)) > 60) g.fillText(fmt(s), X(s), Tp + ph + 14); });
+  // cotação do ativo: linha destacada + etiqueta no topo e no eixo
+  if (c.S > x0 && c.S < x1) {
+    var sx = X(c.S), COR = '#22d3ee';
+    g.strokeStyle = COR; g.lineWidth = 1.6; g.beginPath(); g.moveTo(sx, Tp); g.lineTo(sx, Tp + ph); g.stroke();
+    var chg = t.chg != null ? '  ' + (t.chg > 0 ? '+' : '') + fmt(t.chg) + '%' : '';
+    var lbl = (t.ativo || 'Ativo') + ' ' + fmt(c.S) + chg;
+    g.font = 'bold 12px sans-serif'; var tw = g.measureText(lbl).width + 14;
+    var bx0 = Math.min(Math.max(sx - tw / 2, L), L + pw - tw);
+    g.fillStyle = COR; g.fillRect(bx0, Tp - 22, tw, 19);
+    g.fillStyle = '#062a30'; g.textAlign = 'left'; g.fillText(lbl, bx0 + 7, Tp - 8);
+    g.fillStyle = COR; g.textAlign = 'center'; g.font = 'bold 12px sans-serif'; g.fillText(fmt(c.S), sx, Tp + ph + 14);
+  }
   // probabilidades por região (abaixo, dentro e acima da faixa σ)
   var pr = function (s) { return ncdf((Math.log(s) - c.mu) / c.sd); };
   var pLo = pr(sLo), pHi = 1 - pr(sHi);
@@ -881,6 +905,14 @@ function desenha() {
     g.strokeStyle = curvas[j].cor; g.lineWidth = curvas[j].exp ? 2.2 : 2; g.beginPath();
     s.forEach(function (p, i) { var px = X(p[0]), py = Y(p[1]); if (i) g.lineTo(px, py); else g.moveTo(px, py); }); g.stroke();
   });
+  // ponto de cada curva na cotação atual do ativo
+  if (c.S > x0 && c.S < x1) {
+    curvas.forEach(function (cu) {
+      var vy = conv(cu.f(c.S)); if (vy < yMin || vy > yMax) return;
+      g.fillStyle = cu.cor; g.strokeStyle = '#1f1f1f'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(X(c.S), Y(vy), 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    });
+  }
   g.restore();
   // moldura
   g.strokeStyle = '#3a3a3a'; g.strokeRect(L, Tp, pw, ph);

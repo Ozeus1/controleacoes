@@ -624,6 +624,9 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 
     loading.style.display = 'block';
     var qs = new URLSearchParams({strike: strike, premium: premium, exp: exp, qty: qty});
+    // série exata da put (vinda do link da tela Opções) — só vale se o ativo/strike/vencimento não mudaram
+    if (mpSymbol && mpSymbolOrig.ticker === ticker && mpSymbolOrig.strike === String(strike) && mpSymbolOrig.exp === exp)
+      qs.set('symbol', mpSymbol);
     fetch('/api/manejo-put/' + encodeURIComponent(ticker) + '?' + qs.toString())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
@@ -653,7 +656,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 
   // Pré-preenchimento via querystring (link "🛟" na tela de Opções) — ex.:
   // ?ticker=BBAS3&strike=20.12&premium=4.03&exp=2026-08-21&qty=1200&option_id=42&auto=1
-  var mpOptionId = null;
+  var mpOptionId = null, mpSymbol = '', mpSymbolOrig = {};
   (function() {
     var qp = new URLSearchParams(location.search);
     var t = qp.get('ticker'), s = qp.get('strike'), p = qp.get('premium'),
@@ -664,6 +667,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     if (p) document.getElementById('mp-premium').value = p;
     if (e) document.getElementById('mp-exp').value = e;
     if (q) document.getElementById('mp-qty').value = q;
+    mpSymbol = (qp.get('symbol') || '').trim().toUpperCase();
+    mpSymbolOrig = {ticker: (t || '').toUpperCase(), strike: String(s || ''), exp: e || ''};
     if (qp.get('auto') === '1' && t && s && p && e) buscar();
   })();
 

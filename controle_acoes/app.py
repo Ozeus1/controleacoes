@@ -8383,6 +8383,7 @@ def api_manejo_put(ticker):
     except (TypeError, ValueError):
         return jsonify({'error': 'Parâmetros inválidos (strike, premium, qty).'}), 400
     exp = (request.args.get('exp') or '').strip()
+    put_symbol = (request.args.get('symbol') or '').strip().upper()   # série exata da put vendida (se conhecida)
     if strike <= 0 or not exp:
         return jsonify({'error': 'Informe strike e vencimento da PUT vendida.'}), 400
 
@@ -8568,7 +8569,12 @@ def api_manejo_put(ticker):
         'qty': qty, 'delta': None,
     }
     # tenta achar o delta atual da put vendida na cadeia (mesmo strike)
-    cur_put_row = _best_near(put_rows_main, strike) if put_rows_main else None
+    # Prefere a SÉRIE informada (pode haver duas puts com o mesmo strike no
+    # vencimento, ex.: PETRM541 e PETRM549 após ajuste de proventos); sem ela,
+    # cai na put de strike mais próximo.
+    cur_put_row = next((r for r in put_rows_main if (r.get('symbol') or '').upper() == put_symbol), None)         if put_symbol else None
+    if cur_put_row is None:
+        cur_put_row = _best_near(put_rows_main, strike) if put_rows_main else None
     cur_put_delta = _delta_pct(cur_put_row, False, T_main) if cur_put_row else None
     if cur_put_row:
         put_original['symbol'] = cur_put_row['symbol']

@@ -13760,8 +13760,32 @@ def api_fyt_booster(ticker):
                 })
     rows.sort(key=lambda r: (abs(r['preco']), -r['range'], abs(r['k1'] - spot)))
     rows = _fyt_diversify(rows, lambda r: (r['s1'], r['prop']), per_key=2, limit=80)
+
+    # POP (prob. de lucro no vencimento das vendidas), lognormal com a VI da opção
+    # mais próxima do dinheiro nesse vencimento (fallback 35%) e a Selic.
+    T_v = max((_date.fromisoformat(exp_v) - today).days, 1) / 365.0
+    try:
+        r_pop = math.log(1 + _selic() / 100.0)
+    except Exception:
+        r_pop = math.log(1.14)
+    sigma_pop = 0.35
+    if shorts:
+        atm = shorts[min(shorts, key=lambda k: abs(k - spot))]
+        p_atm = atm['close'] if atm['close'] >= 0.05 else (
+            (atm['bid'] + atm['ask']) / 2 if (atm['bid'] and atm['ask']) else 0)
+        intr = max(0.0, (spot - atm['strike']) if call else (atm['strike'] - spot))
+        if p_atm > intr * 1.005:
+            iv = _implied_vol(spot, atm['strike'], T_v, r_pop, p_atm, call)
+            if 0.03 < iv < 3.0:
+                sigma_pop = iv
+    for r in rows:
+        cov = (r['n3'], r['k3']) if r['s3'] else None
+        pf = (lambda S, r=r, cov=cov: _payoff(S, r['k1'], r['qc'], r['k2'], r['qv'], cov) - r['preco'])
+        r['pop'] = _calc_pop(spot, [], T_v, sigma_pop, r_pop, payoff_fn=pf)
+
     return jsonify({
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'tipo': tipo,
+        'pop_vol': round(sigma_pop * 100, 1),
         'market_open': market_open, 'expirations': exps_out, 'mesmo_venc': mesmo,
         'exp_v': exp_v, 'exp_c': exp_c,
         'dc_v': max((_date.fromisoformat(exp_v) - today).days, 1),

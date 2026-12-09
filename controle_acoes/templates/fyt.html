@@ -5348,6 +5348,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="Distância entre a comprada e a assunção">Range</th>' +
       '<th title="Preço líquido pelos últimos negócios (positivo = débito)">Último</th>' +
       '<th title="Preço líquido pela boca: compra no ask, venda no bid (positivo = débito)">Boca</th>' +
+      '<th title="Lucro máximo por unidade da proporção (no strike vendido, no vencimento): asa × compradas − preço">Lucro máx.</th>' +
+      '<th title="Probabilidade de terminar com lucro no vencimento das vendidas (lognormal, VI ' + fmt(d.pop_vol || 0, 1) + '% do ATM)">POP</th>' +
       '</tr></thead><tbody>';
     d.rows.forEach(function(r, i) {
       h += '<tr data-i="' + i + '" title="Clique para ver o detalhamento">' +
@@ -5362,6 +5364,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         '<td>' + (r.ultimo == null ? '—' : '<span class="' + (r.ultimo <= 0 ? 'pos' : '') + '">' + fmt(r.ultimo) + '</span>') + '</td>' +
         '<td><strong class="' + (r.preco <= 0 ? 'pos' : '') + '">' + fmt(r.preco) + '</strong>' +
             (r.src === 'ultimo' ? '<br><span style="font-size:.7rem;color:var(--text-secondary);">últ.</span>' : '') + '</td>' +
+        '<td><span class="pos">' + fmt(r.lucro_max) + '</span></td>' +
+        '<td>' + (r.pop == null ? '—' : '<strong class="' + (r.pop >= 50 ? 'pos' : '') + '">' + fmt(r.pop, 1) + '%</strong>') + '</td>' +
         '</tr>';
     });
     results.innerHTML = h + '</tbody></table></div>';

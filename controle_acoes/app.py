@@ -8364,6 +8364,74 @@ def manejo_put():
     return render_template('manejo_put.html', ranking_vol=ranking_vol, selic=_selic(), saved=saved)
 
 
+_VP_PREFIX = '[Venda Put] '
+
+
+@app.route('/venda-put-alternativas')
+@login_required
+def venda_put_alternativas():
+    """Busca › Venda de Put: informa a série da PUT a vender e compara a venda
+    a seco com cada alternativa (mesmas 10 estruturas do Manejo de Put), usando
+    o template do Manejo em "modo venda"."""
+    saved = (SimulacaoOpcoes.query
+             .filter(SimulacaoOpcoes.user_id == current_user.id,
+                     SimulacaoOpcoes.name.like(_VP_PREFIX + '%'))
+             .order_by(SimulacaoOpcoes.created_at.desc()).all())
+    return render_template('manejo_put.html', ranking_vol=[], selic=_selic(), saved=saved,
+                           modo_venda=True)
+
+
+@app.route('/api/venda-put/resolve/<symbol>')
+@login_required
+def api_venda_put_resolve(symbol):
+    """Resolve a série de uma PUT (ex.: PETRM549) em ativo, strike, vencimento
+    e prêmio de venda (bid com pregão aberto; senão o último negócio)."""
+    token = Settings.get_value('oplab_token', user_id=current_user.id)
+    if not token:
+        return jsonify({'error': 'Token OpLab não configurado.'}), 400
+    symbol = symbol.strip().upper()
+    try:
+        d = _oplab_get_json(f'/market/instruments/{symbol}', token, timeout=15)
+    except OplabApiError as e:
+        return jsonify({'error': f'OpLab: {e}'}), e.status_code or 502
+    except Exception as e:
+        return jsonify({'error': str(e)}), 502
+    if isinstance(d, list):
+        d = d[0] if d else {}
+    if not isinstance(d, dict) or not d:
+        return jsonify({'error': f'Série {symbol} não encontrada.'}), 404
+
+    def _f(v):
+        try:
+            return round(float(v), 2) if v is not None else 0.0
+        except (TypeError, ValueError):
+            return 0.0
+
+    cat = str(d.get('category') or d.get('option_type') or d.get('type') or '').upper()
+    if cat and 'PUT' not in cat and cat != 'P':
+        return jsonify({'error': f'{symbol} não é uma PUT ({cat}).'}), 400
+    underlying = (d.get('parent_symbol') or d.get('underlying_symbol') or d.get('underlying') or '').upper()
+    strike = _f(d.get('strike'))
+    due = str(d.get('due_date') or d.get('expiration_date') or '')
+    if 'T' in due:
+        due = due.split('T')[0]
+    if not underlying or strike <= 0 or not due:
+        return jsonify({'error': f'Dados incompletos da série {symbol} na OpLab.'}), 502
+
+    bid, ask, close = _f(d.get('bid')), _f(d.get('ask')), _f(d.get('close'))
+    _now_b = now_brt()
+    market_open = (_now_b.weekday() < 5
+                   and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
+    if market_open and bid >= 0.05:
+        premio, src = bid, 'bid'
+    elif close >= 0.05:
+        premio, src = close, 'último'
+    else:
+        premio, src = (bid or ask), ('bid' if bid else 'ask')
+    return jsonify({'symbol': symbol, 'underlying': underlying, 'strike': strike, 'exp': due,
+                    'bid': bid, 'ask': ask, 'close': close, 'premio': premio, 'premio_src': src})
+
+
 @app.route('/api/manejo-put/<ticker>')
 @login_required
 def api_manejo_put(ticker):
@@ -9165,7 +9233,7 @@ def api_manejo_put_save():
     if not ticker or not legs_in:
         return jsonify({'error': 'Dados insuficientes para salvar (ticker/pernas).'}), 400
 
-    full_name = _MP_PREFIX + (nome or f'Manejo {ticker}')
+    full_name = (_VP_PREFIX if payload.get('modo') == 'venda' else _MP_PREFIX) + (nome or f'Manejo {ticker}')
     sim = SimulacaoOpcoes(user_id=current_user.id, name=full_name[:120],
                           underlying=ticker, created_at=datetime.now())
     db.session.add(sim)

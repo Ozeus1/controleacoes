@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Manejo de Put{% endblock %}
+{% block title %}{{ 'Venda de Put' if modo_venda else 'Manejo de Put' }}{% endblock %}
 {% block extra_scripts %}
 <style>
 #mp-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.7rem;margin-bottom:.8rem;}
@@ -55,6 +55,16 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 .mp-cmp td{padding:.3rem .6rem;text-align:right;border-bottom:1px solid rgba(255,255,255,.04);color:var(--text-primary);white-space:nowrap;}
 .mp-cmp td.pos{color:#34d399;} .mp-cmp td.neg{color:#f87171;}
 .mp-cmp .mp-cmp-tit{font-size:.72rem;color:var(--text-secondary);margin:.1rem 0 .3rem;}
+#mp-resumo{overflow-x:auto;margin-top:.6rem;}
+.vp-sum{border-collapse:collapse;font-size:.8rem;width:100%;min-width:900px;}
+.vp-sum th{padding:.35rem .55rem;text-align:right;background:var(--hover-bg);color:var(--text-secondary);font-weight:600;border-bottom:1px solid var(--border-color);white-space:nowrap;}
+.vp-sum td{padding:.35rem .55rem;text-align:right;border-bottom:1px solid rgba(255,255,255,.05);white-space:nowrap;color:var(--text-primary);}
+.vp-sum th:first-child,.vp-sum td:first-child{text-align:left;white-space:normal;}
+.vp-sum td.pos{color:#34d399;} .vp-sum td.neg{color:#f87171;}
+.vp-sum tr.vp-base td{background:rgba(124,58,237,.10);font-weight:600;}
+.vp-sum tr.vp-alt{cursor:pointer;} .vp-sum tr.vp-alt:hover td{background:var(--hover-bg);}
+.vp-sum .vp-dif{display:block;font-size:.7rem;color:var(--text-secondary);font-weight:400;}
+#mp-form input[readonly]{opacity:.75;}
 
 /* ── Celular / PWA (telas estreitas) ─────────────────────────────────────── */
 @media (max-width:768px){
@@ -95,9 +105,19 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 {% block content %}
 <div class="card" style="padding:1.2rem 1.4rem;">
   <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem;">
-    <h2 style="margin:0;">🛟 Manejo de Put</h2>
+    <h2 style="margin:0;">{{ '💰 Venda de Put' if modo_venda else '🛟 Manejo de Put' }}</h2>
     <div id="mp-spot"></div>
   </div>
+  {% if modo_venda %}
+  <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .9rem;">
+    Informe a <strong>série da PUT</strong> que pretende vender (ex.: PETRM549) e o lote. O sistema busca ativo,
+    strike, vencimento e prêmio (bid com pregão aberto; senão o último negócio) e compara a <strong>venda a seco</strong>
+    com 10 alternativas montadas na cadeia: <strong>#17 Trava de Alta com Put</strong>, <strong>#20 Jade Lizard</strong>,
+    <strong>#21 Conversão Sintética</strong>, <strong>#22 Strangle</strong>, <strong>#23 Diagonal de Call</strong>,
+    <strong>#24 Proteção Total</strong>, <strong>#25 Straddle + Trava</strong>, <strong>#26 Short Gut</strong>,
+    <strong>#27 Short Gut Travada</strong> e <strong>#28 2 PUTs ATM</strong>. Clique numa linha do quadro para ir ao detalhe.
+  </p>
+  {% else %}
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .9rem;">
     Preencha os dados da <strong>PUT vendida</strong>. O sistema busca a cadeia de opções e monta
     automaticamente pernas concretas para 10 estratégias de defesa/manejo: <strong>#17 Conversão em Trava</strong>,
@@ -107,17 +127,18 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     <strong>#26 Short Gut</strong>, <strong>#27 Short Gut Travada</strong> e <strong>#28 Proteção com 2 PUTs ATM</strong>
     (as três últimas para put vendida muito ITM).
   </p>
+  {% endif %}
 
   {% if saved %}
   <div style="margin-bottom:1rem;">
-    <div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.35rem;">Manejos salvos</div>
+    <div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.35rem;">{{ 'Alternativas salvas' if modo_venda else 'Manejos salvos' }}</div>
     <div style="display:flex;flex-wrap:wrap;gap:.5rem;">
       {% for s in saved %}
       <div class="mp-tbtn" id="mp-saved-{{ s.id }}" style="display:inline-flex;align-items:center;gap:.5rem;padding:.3rem .6rem;
            border:1px solid #475569;border-radius:6px;font-size:.8rem;color:#e2e8f0;background:var(--hover-bg,#334155);">
         <a href="{{ url_for('simulacao_edit', id=s.id) }}" target="_blank" style="color:inherit;text-decoration:none;"
            onclick="this.href='{{ url_for('simulacao_edit', id=s.id) }}?back='+encodeURIComponent(encodeURIComponent(location.href));">
-          <strong>{{ s.name|replace('[Manejo Put] ', '') }}</strong>
+          <strong>{{ s.name|replace('[Manejo Put] ', '')|replace('[Venda Put] ', '') }}</strong>
           <span style="color:var(--text-secondary);"> — {{ s.underlying }} · {{ s.created_at.strftime('%d/%m/%Y') }}</span>
         </a>
         <button type="button" onclick="mpDeleteSaved({{ s.id }})"
@@ -129,6 +150,29 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   {% endif %}
 
   <form id="mp-form" onsubmit="return false;">
+    {% if modo_venda %}
+    <label>Série da PUT a vender
+      <input type="text" id="vp-symbol" placeholder="PETRM549" maxlength="14">
+    </label>
+    <label>Ativo (automático)
+      <input type="text" id="mp-ticker" readonly tabindex="-1">
+    </label>
+    <label>Strike (automático)
+      <input type="number" id="mp-strike" step="0.01" min="0" readonly tabindex="-1">
+    </label>
+    <label>Prêmio de venda <span id="vp-premio-src" style="font-size:.7rem;"></span>
+      <input type="number" id="mp-premium" step="0.01" min="0" title="Preenchido com o bid (ou último); pode ser editado">
+    </label>
+    <label>Vencimento (automático)
+      <input type="date" id="mp-exp" readonly tabindex="-1">
+    </label>
+    <label>Lote
+      <input type="number" id="mp-qty" step="100" min="100" value="100">
+    </label>
+    <label>&nbsp;
+      <button type="button" class="btn btn-primary btn-sm" id="mp-buscar">🔎 Buscar alternativas</button>
+    </label>
+    {% else %}
     <label>Ativo subjacente
       <input type="text" id="mp-ticker" placeholder="PETR4" maxlength="10">
     </label>
@@ -147,15 +191,18 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     <label>&nbsp;
       <button type="button" class="btn btn-primary btn-sm" id="mp-buscar">🔎 Buscar defesas</button>
     </label>
+    {% endif %}
   </form>
 
   <div id="mp-loading">⏳ Varrendo a cadeia de opções…</div>
   <div id="mp-error"></div>
+  <div id="mp-resumo"></div>
   <div id="mp-results"></div>
 </div>
 
 <script>
 (function() {
+  var MODO_VENDA = {{ 'true' if modo_venda else 'false' }};
   var loading = document.getElementById('mp-loading');
   var errBox  = document.getElementById('mp-error');
   var results = document.getElementById('mp-results');
@@ -178,8 +225,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   function legRow(l, stId, idx, defaultExp) {
     var expVal = l.exp || defaultExp || '';
     return '<tr class="mp-leg-row" data-idx="' + idx + '">' +
-      '<td><span class="mp-badge ' + (l.acao === 'COMPRA' ? 'debit' : (l.acao === 'VENDE' ? 'credit' : '')) +
-        '">' + l.acao + '</span></td>' +
+      '<td><span class="mp-badge ' + (l.acao === 'COMPRA' ? 'debit' : (l.acao === 'VENDE' || (MODO_VENDA && /^MANT/.test(l.acao)) ? 'credit' : '')) +
+        '">' + (MODO_VENDA && /^MANT/.test(l.acao) ? 'VENDE' : l.acao) + '</span></td>' +
       '<td><span class="mp-badge ' + (l.tipo === 'CALL' ? 'call' : 'put') + '">' + l.tipo + '</span></td>' +
       '<td><input class="mp-in-symbol" data-f="symbol" value="' + (l.symbol || '') + '"></td>' +
       '<td><input class="mp-in-strike" data-f="strike" value="' + fmt(l.strike) + '" onchange="mpRecalcCard(' + stId + ')"></td>' +
@@ -217,7 +264,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     return boxes;
   }
 
-  function drawPayoff(canvas, points, spot, strike) {
+  function drawPayoff(canvas, points, spot, strike, ref) {
     var ctx = canvas.getContext('2d');
     var W = canvas.width = canvas.clientWidth || 600;
     var H = canvas.height = 220;
@@ -226,6 +273,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var pad = {l: 55, r: 15, t: 12, b: 24};
     var xs = points.map(function(p) { return p.s; });
     var ys = points.map(function(p) { return p.pnl; });
+    if (ref && ref.length) ys = ys.concat(ref.map(function(p) { return p.pnl; }));
     var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
     var minY = Math.min.apply(null, ys.concat([0])), maxY = Math.max.apply(null, ys.concat([0]));
     if (maxY === minY) { maxY += 1; minY -= 1; }
@@ -244,6 +292,26 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.moveTo(px(spot), pad.t); ctx.lineTo(px(spot), H - pad.b); ctx.stroke();
     ctx.setLineDash([]);
+
+    // curva de referência: venda a seco (tracejada)
+    if (ref && ref.length) {
+      ctx.strokeStyle = 'rgba(251,191,36,.85)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ref.forEach(function(p, i) {
+        var x = px(p.s), y = py(p.pnl);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(251,191,36,.95)';
+      ctx.fillText('- - venda a seco', pad.l + 6, pad.t + 10);
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillText('— alternativa', pad.l + 100, pad.t + 10);
+    }
 
     // curva de payoff
     ctx.strokeStyle = '#60a5fa';
@@ -323,7 +391,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '<span id="mp-save-msg-' + st.id + '" style="font-size:.8rem;color:var(--text-secondary);align-self:center;"></span>' +
       '</div>';
 
-    return '<div class="mp-card"><div class="mp-head">' +
+    return '<div class="mp-card" id="mp-card-' + st.id + '"><div class="mp-head">' +
       '<h3>#' + st.id + ' ' + st.nome + '</h3>' +
       '<div class="mp-tags">' + tags + '</div>' +
       '</div><div class="mp-body">' +
@@ -422,9 +490,18 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       var canvas = document.getElementById('mp-canvas-' + st.id);
       if (!canvas) return;
       var pts = payoffPointsForStrategy(st, d);
-      drawPayoff(canvas, pts, d.spot, d.put_original.strike);
+      drawPayoff(canvas, pts, d.spot, d.put_original.strike, mpRefPts(pts));
       mpComparativo(st.id);
     });
+    mpResumoVenda();
+  }
+
+  // Curva da venda a seco nos mesmos pontos do card (só no modo venda).
+  function mpRefPts(pts) {
+    if (!MODO_VENDA || !mpLastData) return null;
+    var po = mpLastData.put_original;
+    var f = mpPayoffFn([{acao: 'MANTÉM', tipo: 'PUT', strike: po.strike, preco: po.premium}], mpLastData._qty);
+    return pts.map(function(p) { return {s: p.s, pnl: f(p.s)}; });
   }
 
   // ── Antes × Depois: breakeven(s) e gregas da posição ─────────────────────
@@ -565,31 +642,30 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var depois = mpSomaGregas(legs, d);
     var beAntes = brl(po.strike - po.premium);
     var beDepois = mpBreakevens({id: stId, legs: legs}, d);
-    var legsAntes = [{acao: 'MANTÉM', tipo: 'PUT', strike: po.strike, preco: po.premium, exp: po.exp}];
-    var sigma = antes.temVI ? antes.vMed : depois.vMed;
+    var legsAntes = mpLegsSeco(d);
+    var sigma = mpSigma(d, depois);
     var popA = mpPOP(mpPayoffFn(legsAntes, d._qty), d, sigma);
     var popD = mpPOP(mpPayoffFn(legs, d._qty), d, sigma);
     var mgA = mpMargem(legsAntes, d), mgD = mpMargem(legs, d);
     var exA = mpExtremos(legsAntes, d), exD = mpExtremos(legs, d);
-    function lucroTxt(e) { return e.gainUnl ? 'Ilimitado' : brl(e.maxG); }
-    function perdaTxt(e) { return e.lossUnl ? 'Ilimitado' : (e.minG < 0 ? brl(e.minG) : 'sem perda'); }
-    function difTxt(a, b, unlA, unlB) {
-      if (unlA || unlB) return unlA && unlB ? '—' : (unlB ? 'passa a ilimitado' : 'deixa de ser ilimitado');
-      var dv = b - a;
-      return '<span class="' + cls(dv) + '">' + (dv > 0 ? '+' : '') + brl(dv) + '</span>';
-    }
-    function cls(v) { return v > 0 ? 'pos' : (v < 0 ? 'neg' : ''); }
-    function sinal(v, dec) { return (v > 0 ? '+' : '') + fmt(v, dec); }
+    var cxA = mpCaixa(legsAntes, d), cxD = mpCaixa(legs, d);
+    var linhaCaixa = MODO_VENDA
+      ? '<tr><td>Crédito (+) / débito (−) líquido na montagem</td><td class="' + cls(cxA) + '">' + brl(cxA) + '</td><td class="' + cls(cxD) + '">' + brl(cxD) + '</td>' +
+        '<td>' + difTxt(cxA, cxD, false, false) + '</td></tr>'
+      : '';
     var linhas = [
       ['Δ Delta (ações)', antes.delta, depois.delta, 0],
       ['Γ Gamma (ações por R$ 1)', antes.gamma, depois.gamma, 2],
       ['Θ Theta (R$/dia)', antes.theta, depois.theta, 2],
       ['ν Vega (R$ por 1 pp de VI)', antes.vega, depois.vega, 2]
     ];
-    host.innerHTML = '<div class="mp-cmp-tit">Antes (só a PUT vendida) × Depois (com o manejo) · gregas da posição inteira (' +
+    host.innerHTML = '<div class="mp-cmp-tit">' + (MODO_VENDA ? 'Venda a seco × Alternativa' : 'Antes (só a PUT vendida) × Depois (com o manejo)') +
+      ' · gregas da posição inteira (' +
       fmt(d._qty, 0) + ' opções), Black-Scholes com a VI implícita de cada perna · POP lognormal com VI ' + fmt(sigma * 100, 1) +
       '% · margem pela regra do SimFlex</div>' +
-      '<table class="mp-cmp"><thead><tr><th></th><th>Antes</th><th>Depois</th><th>Variação</th></tr></thead><tbody>' +
+      '<table class="mp-cmp"><thead><tr><th></th><th>' + (MODO_VENDA ? 'A seco' : 'Antes') + '</th><th>' +
+      (MODO_VENDA ? 'Alternativa' : 'Depois') + '</th><th>' + (MODO_VENDA ? 'Diferença' : 'Variação') + '</th></tr></thead><tbody>' +
+      linhaCaixa +
       '<tr><td>Breakeven(s) no vencimento</td><td>' + beAntes + '</td><td>' + beDepois + '</td><td>—</td></tr>' +
       '<tr><td>POP (prob. de lucro no vencimento)</td><td>' + fmt(popA, 1) + '%</td><td>' + fmt(popD, 1) + '%</td>' +
         '<td class="' + cls(popD - popA) + '">' + sinal(popD - popA, 1) + ' pp</td></tr>' +
@@ -607,7 +683,137 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       }).join('') + '</tbody></table>';
   };
 
+  // ── Helpers compartilhados pelo comparativo e pelo quadro-resumo ─────────
+  function cls(v) { return v > 0 ? 'pos' : (v < 0 ? 'neg' : ''); }
+  function sinal(v, dec) { return (v > 0 ? '+' : '') + fmt(v, dec); }
+  function lucroTxt(e) { return e.gainUnl ? 'Ilimitado' : brl(e.maxG); }
+  function perdaTxt(e) { return e.lossUnl ? 'Ilimitado' : (e.minG < 0 ? brl(e.minG) : 'sem perda'); }
+  function difTxt(a, b, unlA, unlB) {
+    if (unlA || unlB) return unlA && unlB ? '—' : (unlB ? 'passa a ilimitado' : 'deixa de ser ilimitado');
+    var dv = Math.round((b - a) * 100) / 100 || 0;
+    return '<span class="' + cls(dv) + '">' + (dv > 0 ? '+' : '') + brl(dv) + '</span>';
+  }
+  function mpLegsSeco(d) {
+    var po = d.put_original;
+    return [{acao: 'MANTÉM', tipo: 'PUT', strike: po.strike, preco: po.premium, exp: po.exp}];
+  }
+  // σ do POP: VI da put a mercado (a mesma para "a seco" e para a alternativa).
+  function mpSigma(d, fallback) {
+    var a = mpSomaGregas([{acao: 'MANTÉM', tipo: 'PUT', strike: d.put_original.strike, exp: d.put_original.exp}], d);
+    return a.temVI ? a.vMed : ((fallback && fallback.vMed) || 0.35);
+  }
+  // Caixa líquido da montagem (vendas − compras), posição inteira.
+  function mpCaixa(legs, d) {
+    var n = 0;
+    legs.forEach(function(l) { n += (l.acao === 'COMPRA' ? -1 : 1) * (l.preco || 0); });
+    return n * d._qty;
+  }
+
+  // ── Quadro-resumo (modo venda): a seco × cada alternativa ────────────────
+  function mpResumoVenda() {
+    var host = document.getElementById('mp-resumo');
+    if (!host) return;
+    var d = mpLastData;
+    if (!MODO_VENDA || !d) { host.innerHTML = ''; return; }
+    var seco = mpLegsSeco(d), sigma = mpSigma(d);
+    function met(legs, st) {
+      var ex = mpExtremos(legs, d), mg = mpMargem(legs, d);
+      return {cx: mpCaixa(legs, d), be: st ? mpBreakevens(st, d) : brl(d.put_original.strike - d.put_original.premium),
+              pop: mpPOP(mpPayoffFn(legs, d._qty), d, sigma), ex: ex, mg: mg,
+              ret: (!ex.gainUnl && mg > 0) ? ex.maxG / mg * 100 : null};
+    }
+    var b = met(seco, null);
+    function linha(nome, m, base, cl, id) {
+      function dif(v) { return base ? '<span class="vp-dif">' + v + '</span>' : ''; }
+      return '<tr class="' + cl + '"' + (id ? ' onclick="mpIrCard(' + id + ')" title="Ir ao detalhe"' : '') + '>' +
+        '<td>' + nome + '</td>' +
+        '<td class="' + cls(m.cx) + '">' + brl(m.cx) + dif(base ? difTxt(base.cx, m.cx) : '') + '</td>' +
+        '<td>' + m.be + '</td>' +
+        '<td class="' + (m.pop >= 50 ? 'pos' : '') + '">' + fmt(m.pop, 1) + '%' +
+          dif(base ? '<span class="' + cls(m.pop - base.pop) + '">' + sinal(m.pop - base.pop, 1) + ' pp</span>' : '') + '</td>' +
+        '<td class="pos">' + lucroTxt(m.ex) + dif(base ? difTxt(base.ex.maxG, m.ex.maxG, base.ex.gainUnl, m.ex.gainUnl) : '') + '</td>' +
+        '<td class="neg">' + perdaTxt(m.ex) + dif(base ? difTxt(base.ex.minG, m.ex.minG, base.ex.lossUnl, m.ex.lossUnl) : '') + '</td>' +
+        '<td>' + brl(m.mg) + dif(base ? (function(dm) { dm = Math.round(dm * 100) / 100 || 0;
+          return '<span class="' + cls(-dm) + '">' + (dm > 0 ? '+' : '') + brl(dm) + '</span>'; })(m.mg - base.mg) : '') + '</td>' +
+        '<td>' + (m.ret != null ? fmt(m.ret, 1) + '%' : '—') +
+          dif(base && m.ret != null && base.ret != null ? '<span class="' + cls(m.ret - base.ret) + '">' + sinal(m.ret - base.ret, 1) + ' pp</span>' : '') + '</td>' +
+        '</tr>';
+    }
+    var rows = [linha('<strong>Venda a seco</strong> ' + (d.put_original.symbol || ''), b, null, 'vp-base', null)];
+    d.strategies.forEach(function(st) {
+      if (!st.ok) return;
+      var legs = mpReadLegs(st.id);
+      rows.push(linha('#' + st.id + ' ' + st.nome, met(legs, {id: st.id, legs: legs}), b, 'vp-alt', st.id));
+    });
+    var nFail = d.strategies.filter(function(s) { return !s.ok; }).length;
+    host.innerHTML = '<div class="mp-cmp-tit" style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.3rem;">' +
+      'Quadro comparativo · lote de ' + fmt(d._qty, 0) + ' · POP lognormal com VI ' + fmt(sigma * 100, 1) +
+      '% · margem pela regra do SimFlex · abaixo de cada valor, a diferença em relação à venda a seco' +
+      (nFail ? ' · ' + nFail + ' alternativa(s) sem pernas disponíveis neste vencimento' : '') + '</div>' +
+      '<table class="vp-sum no-datatable"><thead><tr><th>Estrutura</th><th>Crédito / débito</th><th>Breakeven(s)</th>' +
+      '<th>POP</th><th>Lucro máx.</th><th>Prejuízo máx.</th><th>Margem est.</th><th>Lucro máx. / margem</th></tr></thead><tbody>' +
+      rows.join('') + '</tbody></table>';
+  }
+  window.mpIrCard = function(id) {
+    var el = document.getElementById('mp-card-' + id);
+    if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+  };
+
+  // Modo venda: resolve a série (ativo/strike/vencimento/bid) e depois busca.
+  var vpResolvido = '';
+  function vpResolver(cb) {
+    var symEl = document.getElementById('vp-symbol');
+    var sym = (symEl.value || '').trim().toUpperCase();
+    symEl.value = sym;
+    if (!sym) {
+      errBox.textContent = '⚠️ Informe a série da PUT a vender (ex.: PETRM549).';
+      errBox.style.display = 'block';
+      return;
+    }
+    if (sym === vpResolvido) { cb(); return; }
+    errBox.style.display = 'none';
+    loading.style.display = 'block';
+    fetch('/api/venda-put/resolve/' + encodeURIComponent(sym))
+      .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
+      .then(function(res) {
+        loading.style.display = 'none';
+        if (!res.ok || res.j.error) {
+          errBox.textContent = '⚠️ ' + (res.j.error || 'Série não encontrada.');
+          errBox.style.display = 'block';
+          return;
+        }
+        var j = res.j;
+        document.getElementById('mp-ticker').value = j.underlying;
+        document.getElementById('mp-strike').value = j.strike;
+        document.getElementById('mp-exp').value = j.exp;
+        document.getElementById('mp-premium').value = j.premio ? j.premio.toFixed(2) : '';
+        document.getElementById('vp-premio-src').textContent = j.premio_src ? '(' + j.premio_src + ')' : '';
+        vpResolvido = sym;
+        mpSymbol = sym;
+        mpSymbolOrig = {ticker: j.underlying, strike: String(j.strike), exp: j.exp};
+        if (!j.premio) {
+          errBox.textContent = '⚠️ Sem prêmio de mercado para ' + sym + '; preencha o prêmio de venda.';
+          errBox.style.display = 'block';
+          return;
+        }
+        cb();
+      })
+      .catch(function(e) {
+        loading.style.display = 'none';
+        errBox.textContent = '⚠️ Falha na requisição: ' + e;
+        errBox.style.display = 'block';
+      });
+  }
+
   function buscar() {
+    if (MODO_VENDA) {
+      var symEl = document.getElementById('vp-symbol');
+      if ((symEl.value || '').trim().toUpperCase() !== vpResolvido) { vpResolver(buscarCadeia); return; }
+    }
+    buscarCadeia();
+  }
+
+  function buscarCadeia() {
     var ticker = document.getElementById('mp-ticker').value.trim().toUpperCase();
     var strike = document.getElementById('mp-strike').value;
     var premium = document.getElementById('mp-premium').value;
@@ -616,6 +822,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 
     errBox.style.display = 'none';
     results.innerHTML = '';
+    var rz = document.getElementById('mp-resumo'); if (rz) rz.innerHTML = '';
     if (!ticker || !strike || !premium || !exp) {
       errBox.textContent = '⚠️ Preencha ativo, strike, prêmio e vencimento.';
       errBox.style.display = 'block';
@@ -669,6 +876,12 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     if (q) document.getElementById('mp-qty').value = q;
     mpSymbol = (qp.get('symbol') || '').trim().toUpperCase();
     mpSymbolOrig = {ticker: (t || '').toUpperCase(), strike: String(s || ''), exp: e || ''};
+    if (MODO_VENDA) {
+      // ?symbol=PETRM549&qty=200&auto=1
+      if (mpSymbol) document.getElementById('vp-symbol').value = mpSymbol;
+      if (qp.get('auto') === '1' && mpSymbol) buscar();
+      return;
+    }
     if (qp.get('auto') === '1' && t && s && p && e) buscar();
   })();
 
@@ -685,7 +898,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       qty: mpLastData._qty,
       legs: mpReadLegs(stId),
       option_id: producao ? mpOptionId : null,
-      producao: !!producao
+      producao: !!producao,
+      modo: MODO_VENDA ? 'venda' : 'manejo'
     };
     if (producao && !confirm('Salvar esta operação nas tabelas de acompanhamento (página Opções)?\n\n' +
         (mpOptionId ? 'A PUT vendida original sairá de "Venda a Seco de Puts" e toda a estrutura passará a ser acompanhada como Operação Estruturada.' :
@@ -724,9 +938,10 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var canvas = document.getElementById('mp-canvas-' + stId);
     if (canvas) {
       var pts = payoffPointsForStrategy(st, mpLastData);
-      drawPayoff(canvas, pts, mpLastData.spot, mpLastData.put_original.strike);
+      drawPayoff(canvas, pts, mpLastData.spot, mpLastData.put_original.strike, mpRefPts(pts));
     }
     mpComparativo(stId);
+    mpResumoVenda();
     var legs = mpReadLegs(stId);
     var net = 0;
     // A perna MANTÉM/MANTÉM-VENDE é a put já vendida — o prêmio dela já
@@ -736,6 +951,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       if (l.acao === 'MANTÉM' || l.acao === 'MANTÉM/VENDE') return;
       net += (l.acao === 'COMPRA') ? -(l.preco || 0) : (l.preco || 0);
     });
+    var lblNovo = MODO_VENDA ? ' das pernas extras (além da put)' : ' da nova movimentação';
     var box = document.getElementById('mp-boxes-' + stId);
     var firstVal = box ? box.querySelector('.metric-value') : null;
     if (firstVal) {
@@ -743,7 +959,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       firstVal.textContent = brl(Math.abs(net) * qty);
       firstVal.className = 'metric-value ' + (net >= 0 ? 'pos' : 'neg');
       var lbl = box.querySelector('.metric-label');
-      if (lbl) lbl.textContent = net >= 0 ? 'Crédito da nova movimentação' : 'Débito da nova movimentação';
+      if (lbl) lbl.textContent = (net >= 0 ? 'Crédito' : 'Débito') + lblNovo;
     }
   };
 
@@ -833,7 +1049,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       var sign = (l.acao === 'COMPRA') ? 1 : -1;
       mpLegs.push((l.tipo === 'CALL' ? 'C' : 'P') + ':' + sign);
       mpLabels.push((l.tipo === 'CALL' ? 'CALL' : 'PUT') + ' — ' + (sign > 0 ? 'COMPRA' : 'VENDA') +
-                    (i === 0 ? ' (mantida, já vendida)' : ' (nova)') + ' K=' + l.strike);
+                    (i === 0 ? (MODO_VENDA ? ' (put a vender)' : ' (mantida, já vendida)') : ' (nova)') + ' K=' + l.strike);
     });
     p.mp_legs = mpLegs.join('|');
     p.mp_labels = mpLabels.join('|');

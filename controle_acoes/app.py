@@ -18781,6 +18781,181 @@ def api_fyt_hexabox(ticker):
     return jsonify(out)
 
 
+@app.route('/api/fyt-ratio-call/<ticker>')
+@login_required
+def api_fyt_ratio_call(ticker):
+    """Ratio CALL (call backspread): vende n CALLs perto do dinheiro (bid) e compra m CALLs OTM (ask),
+    mesmo vencimento. Lucro ilimitado na alta; perda máxima no strike comprado.
+    Parâmetros: exp = vencimento (AAAA-MM-DD; padrão = próximo mensal) · prop = todos|1:2|2:3|1:3
+    (vendidas:compradas) · kv_min/kv_max = strike da vendida (R$) · kc_max = strike máximo da comprada (R$) ·
+    be_min/be_max = faixa do BE superior (onde o payoff cruza o zero para cima) · p_min/p_max = preço líquido
+    por ação (positivo = débito, negativo = crédito) · perda_max = perda máxima por ação (vazio = sem limite)."""
+    ticker = ticker.strip().upper()
+    usar_brapi = request.args.get('source') == 'brapi'
+    token = None
+    if not usar_brapi:
+        token = Settings.get_value('oplab_token', user_id=current_user.id)
+        if not token:
+            return jsonify({'error': 'Token OpLab não configurado'}), 400
+
+    spot, spot_change = _spot_fyt(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+
+    def _num(name, default):
+        v = request.args.get(name)
+        if v in (None, ''):
+            return default
+        try:
+            return float(str(v).replace(',', '.'))
+        except (TypeError, ValueError):
+            return default
+
+    kv_min, kv_max = _num('kv_min', spot * 0.95), _num('kv_max', spot * 1.05)
+    if kv_max < kv_min:
+        kv_min, kv_max = kv_max, kv_min
+    kc_max = _num('kc_max', spot * 1.20)
+    be_min, be_max = _num('be_min', 0.0), _num('be_max', spot * 10)
+    if be_max < be_min:
+        be_min, be_max = be_max, be_min
+    p_min, p_max = _num('p_min', -spot), _num('p_max', spot)
+    if p_max < p_min:
+        p_min, p_max = p_max, p_min
+    perda_lim = _num('perda_max', None)
+    prop = (request.args.get('prop') or 'todos').strip()
+    props = [(1, 2), (2, 3), (1, 3)]
+    if prop in ('1:2', '2:3', '1:3'):
+        props = [tuple(int(x) for x in prop.split(':'))]
+
+    if usar_brapi:
+        try:
+            opt_list = _brapi_opt_list_raw(ticker, current_user.id)
+        except OplabApiError as e:
+            return jsonify({'error': str(e)}), 502
+        except Exception:
+            app.logger.exception('api_fyt_ratio_call (brapi) error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia via BRAPI.'}), 500
+    else:
+        try:
+            data = _oplab_get_json(f'/market/options/{ticker}', token, timeout=20)
+        except OplabApiError as e:
+            return jsonify({'error': str(e), 'status': e.status_code}), 503
+        except Exception:
+            app.logger.exception('api_fyt_ratio_call error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia de opções.'}), 500
+        opt_list = data if isinstance(data, list) else (
+            data.get('options') or data.get('calls', []) + data.get('puts', []) or [])
+
+    from datetime import date as _date
+    today = _date.today()
+    by_exp = {}
+    for o in opt_list:
+        cat = str(o.get('category') or o.get('type') or '').upper()
+        if 'PUT' in cat or cat == 'P':
+            continue
+        strike = float(o.get('strike') or 0)
+        due = str(o.get('due_date') or o.get('expiration_date') or '')
+        if 'T' in due:
+            due = due.split('T')[0]
+        sym = str(o.get('symbol') or o.get('ticker') or '').upper()
+        if not due or strike <= 0 or not sym:
+            continue
+        try:
+            if _date.fromisoformat(due) <= today:
+                continue
+        except ValueError:
+            continue
+        by_exp.setdefault(due, []).append({
+            'symbol': sym, 'strike': round(strike, 2),
+            'bid': round(float(o.get('bid') or 0), 2), 'ask': round(float(o.get('ask') or 0), 2),
+            'close': round(float(o.get('close') or 0), 2),
+            'vol_fin': round(float(o.get('financial_volume') or o.get('volume_financial') or 0), 2)})
+    if not by_exp:
+        return jsonify({'error': f'Nenhuma CALL não vencida para {ticker}.'}), 404
+    exps = sorted(by_exp)
+    exps_out = [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days} for e in exps[:16]]
+
+    req_exp = (request.args.get('exp') or '').strip()
+    exp = None
+    if req_exp:
+        try:
+            alvo = _date.fromisoformat(req_exp)
+            exp = min(exps, key=lambda e: abs((_date.fromisoformat(e) - alvo).days))
+            if abs((_date.fromisoformat(exp) - alvo).days) > 4:
+                return jsonify({'error': f'Sem CALLs de {ticker} perto de {req_exp}. Escolha outro vencimento.',
+                                'expirations': exps_out}), 404
+        except ValueError:
+            exp = None
+    if exp is None:
+        exp = exps[0]
+    dc = max((_date.fromisoformat(exp) - today).days, 1)
+
+    _now_b = now_brt()
+    market_open = (_now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
+
+    def _eff(rw):
+        bid, ask, last = rw['bid'], rw['ask'], rw['close']
+        last_ok = last if last >= 0.05 else None
+        if not market_open:
+            return last_ok, last_ok, 'ultimo'
+        has_book = bid >= 0.03 and ask >= 0.03
+        b = bid if bid >= 0.03 else last_ok
+        a = ask if ask >= 0.03 else last_ok
+        return b, a, ('book' if has_book else 'ultimo')
+
+    chain = sorted(by_exp[exp], key=lambda r: r['strike'])
+    sells, buys = [], []
+    for rw in chain:
+        b, a, src = _eff(rw)
+        if b and kv_min - 0.004 <= rw['strike'] <= kv_max + 0.004:
+            sells.append((rw, b, src))
+        if a and spot < rw['strike'] <= kc_max + 0.004:
+            buys.append((rw, a, src))
+
+    rows = []
+    s10 = spot * 1.10
+    for n, m in props:
+        for sv, bid, s_src in sells:
+            for bu, ask, b_src in buys:
+                if bu['strike'] <= sv['strike']:
+                    continue
+                width = bu['strike'] - sv['strike']
+                net = n * bid - m * ask                      # >0 crédito, <0 débito (por ação, total da estrutura)
+                preco = -net                                  # convenção do FYT: positivo = débito
+                if not (p_min - 0.004 <= preco <= p_max + 0.004):
+                    continue
+                max_loss = n * width - net                    # em S = K comprado
+                if max_loss <= 0:
+                    continue                                  # dado ruim / arbitragem improvável
+                if perda_lim is not None and max_loss > perda_lim + 0.004:
+                    continue
+                be_up = bu['strike'] + max_loss / (m - n)     # cruzamento do zero para cima
+                if not (be_min - 0.004 <= be_up <= be_max + 0.004):
+                    continue
+                be_low = (sv['strike'] + net / n) if net > 0 else None
+                gain10 = net - n * max(0.0, s10 - sv['strike']) + m * max(0.0, s10 - bu['strike'])
+                rows.append({
+                    'prop': f'{n}×{m}', 'n': n, 'm': m,
+                    'sell_symbol': sv['symbol'], 'sell_strike': sv['strike'], 'sell_bid': bid,
+                    'buy_symbol': bu['symbol'], 'buy_strike': bu['strike'], 'buy_ask': ask,
+                    'src': 'ultimo' if 'ultimo' in (s_src, b_src) else 'book',
+                    'asa': round(width, 2),
+                    'net': round(net, 2), 'preco': round(preco, 2), 'is_credit': net >= 0,
+                    'max_loss': round(max_loss, 2),
+                    'be_up': round(be_up, 2), 'be_up_dist': round((be_up - spot) / spot * 100, 2),
+                    'be_low': round(be_low, 2) if be_low is not None else None,
+                    'gain10': round(gain10, 2),
+                    'vol_fin': round(sv['vol_fin'] + bu['vol_fin'], 2),
+                })
+    rows.sort(key=lambda x: (not x['is_credit'], x['max_loss'], x['be_up_dist']))
+    total = len(rows)
+    rows = rows[:150]
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
+                    'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc,
+                    'expirations': exps_out, 'market_open': market_open,
+                    'rows': rows, 'total': total})
+
+
 @app.route('/api/fyt-venda-coberta/<ticker>')
 @login_required
 def api_fyt_venda_coberta(ticker):

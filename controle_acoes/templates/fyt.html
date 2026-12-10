@@ -141,6 +141,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <label for="fyt-op">Estrutura</label>
       <select id="fyt-op">
         <option value="booster">🚀 Booster / Ratio</option>
+        <option value="ratio_call">📐 Ratio CALL (1×2 / 2×3)</option>
         <option value="thl">📐 THL / Calendário</option>
         <option value="mannerheim">🛡️ Linha de Mannerheim</option>
         <option value="trava_alta">📈 Trava de Alta</option>
@@ -484,6 +485,44 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <div class="fyt-kvals"><span id="fyt-vc-p-lo">—</span><span id="fyt-vc-p-hi">—</span></div>
         <div class="fyt-dual"><div class="trilho"></div><div class="faixa" id="fyt-vc-p-faixa"></div>
           <input type="range" id="fyt-vc-p-a" min="0" max="20" step="0.01" value="0.1"><input type="range" id="fyt-vc-p-b" min="0" max="20" step="0.01" value="20"></div>
+      </div>
+    </div>
+
+    <!-- Filtros da Ratio CALL (call backspread) -->
+    <div id="fyt-filtros-rc" style="display:none;">
+      <div class="fyt-campo">
+        <label for="fyt-rc-exp" title="Vencimento único: a vendida e as compradas vencem juntas">Vencimento</label>
+        <select id="fyt-rc-exp"></select>
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-rc-prop" title="Vendidas × compradas">Proporção</label>
+        <select id="fyt-rc-prop"><option value="todos" selected>Todos</option><option value="1:2">1×2</option><option value="2:3">2×3</option><option value="1:3">1×3</option></select>
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-rc-kc" title="Strike máximo da CALL comprada (OTM, acima do preço do ativo)">Comprada até (R$)</label>
+        <input type="number" id="fyt-rc-kc" min="0" step="0.5">
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-rc-perda" title="Perda máxima por ação (no strike comprado). Vazio = sem limite">Perda máx. até (R$/ação)</label>
+        <input type="number" id="fyt-rc-perda" min="0" step="0.05" placeholder="sem limite">
+      </div>
+      <div class="fyt-campo" style="grid-column:span 2;min-width:260px;">
+        <label title="Strike da CALL vendida (perto do dinheiro). Arraste os dois controles">Strike da vendida (R$)</label>
+        <div class="fyt-kvals"><span id="fyt-rc-k-lo">—</span><span id="fyt-rc-k-hi">—</span></div>
+        <div class="fyt-dual"><div class="trilho"></div><div class="faixa" id="fyt-rc-k-faixa"></div>
+          <input type="range" id="fyt-rc-k-a" min="0" max="100" step="0.01" value="0"><input type="range" id="fyt-rc-k-b" min="0" max="100" step="0.01" value="100"></div>
+      </div>
+      <div class="fyt-campo" style="grid-column:span 2;min-width:260px;">
+        <label title="Faixa em que o BE superior deve cair: o ponto onde o payoff cruza o zero para cima (a partir dele, lucro ilimitado na alta)">BE superior (cruza o zero p/ cima)</label>
+        <div class="fyt-kvals"><span id="fyt-rc-b-lo">—</span><span id="fyt-rc-b-hi">—</span></div>
+        <div class="fyt-dual"><div class="trilho"></div><div class="faixa" id="fyt-rc-b-faixa"></div>
+          <input type="range" id="fyt-rc-b-a" min="0" max="100" step="0.01" value="0"><input type="range" id="fyt-rc-b-b" min="0" max="100" step="0.01" value="100"></div>
+      </div>
+      <div class="fyt-campo" style="grid-column:span 2;min-width:260px;">
+        <label title="Preço líquido da montagem por ação: positivo = débito, negativo = crédito">Preço (R$)</label>
+        <div class="fyt-kvals"><span id="fyt-rc-p-lo">—</span><span id="fyt-rc-p-hi">—</span></div>
+        <div class="fyt-dual"><div class="trilho"></div><div class="faixa" id="fyt-rc-p-faixa"></div>
+          <input type="range" id="fyt-rc-p-a" min="-5" max="5" step="0.01" value="-5"><input type="range" id="fyt-rc-p-b" min="-5" max="5" step="0.01" value="0.1"></div>
       </div>
     </div>
 
@@ -1050,6 +1089,47 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     <div class="fyt-apane" data-p="risco">
       <h5>⚠️ Risco</h5>
       <div class="risco">Slide e Booster Leão têm mais opções vendidas que compradas: risco ilimitado na alta forte (CALLs) e grande na queda forte (PUTs). No Booster Leão o resultado é estimado por Black-Scholes no vencimento semanal; o risco mostrado é o pior ponto dentro de ±30% do spot.</div>
+    </div>
+  </div>
+
+  <div class="fyt-ajuda" id="fyt-ajuda-rc" style="display:none;">
+    <div class="fyt-ajuda-top">
+      <h4>Ratio CALL (Call Backspread) · ALTA · ~ZERO/CRÉD. · ❄️ VI BAIXA</h4>
+      <div class="fyt-atabs">
+        <span class="fyt-atab on" data-p="conceito">Conceito</span>
+        <span class="fyt-atab" data-p="filtros">Filtros e Colunas</span>
+        <span class="fyt-atab" data-p="risco">Risco</span>
+      </div>
+    </div>
+    <div class="fyt-apane on" data-p="conceito">
+      <h5>🧩 Montagem</h5>
+      <p><strong>Vende n CALLs perto do dinheiro</strong> (pelo bid) e <strong>compra m CALLs OTM</strong> (pelo ask), no <strong>mesmo vencimento</strong>, nas proporções 1×2, 2×3 ou 1×3. A venda financia a compra: de preferência no crédito.</p>
+      <h5>💡 Cenário ideal</h5>
+      <p>Alta explosiva: lucro <strong>ilimitado</strong> acima do BE superior; perda limitada, máxima no strike comprado. Se for montada no crédito, a queda deixa o crédito como lucro.</p>
+    </div>
+    <div class="fyt-apane" data-p="filtros">
+      <h5>🎛️ Filtros</h5>
+      <ul>
+        <li><strong>Vencimento:</strong> único, vale para a vendida e as compradas.</li>
+        <li><strong>Proporção:</strong> vendidas × compradas.</li>
+        <li><strong>Strike da vendida:</strong> faixa (padrão: 5% abaixo a 5% acima do preço do ativo).</li>
+        <li><strong>Comprada até:</strong> strike máximo da CALL comprada (sempre acima do preço do ativo).</li>
+        <li><strong>BE superior:</strong> faixa do ponto onde a curva de payoff cruza o zero para cima, a partir do qual o lucro é ilimitado (substitui a "assunção" do Booster).</li>
+        <li><strong>Preço:</strong> líquido por ação; positivo = débito, negativo = crédito.</li>
+        <li><strong>Perda máx. até:</strong> limite da perda por ação no strike comprado.</li>
+      </ul>
+      <h5>📊 Colunas</h5>
+      <ul>
+        <li><strong>Crédito/Custo:</strong> n × bid da vendida − m × ask da comprada.</li>
+        <li><strong>Perda máx. (em K compr.):</strong> n × (K comprado − K vendido) − crédito.</li>
+        <li><strong>BE superior:</strong> K comprado + perda máx. ÷ (m − n); <strong>Dist.</strong> = distância ao preço do ativo.</li>
+        <li><strong>BE inferior:</strong> só existe quando montada no crédito: K vendido + crédito ÷ n.</li>
+        <li><strong>Ganho se +10%:</strong> resultado por ação com o ativo 10% acima no vencimento.</li>
+      </ul>
+    </div>
+    <div class="fyt-apane" data-p="risco">
+      <h5>⚠️ Risco</h5>
+      <div class="risco">A pior situação é o ativo parar exatamente no strike comprado no vencimento. Com o pregão fechado, os preços são do último negócio (podem não ser executáveis). Custos e margem não estão incluídos.</div>
     </div>
   </div>
 
@@ -2088,6 +2168,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fyt-filtros-hx').style.display = (v === 'hexabox') ? 'contents' : 'none';
     document.getElementById('fyt-ajuda-hx').style.display = (v === 'hexabox') ? '' : 'none';
     if (v === 'hexabox' && window.__HX) window.__HX.prepara();
+    document.getElementById('fyt-filtros-rc').style.display = (v === 'ratio_call') ? 'contents' : 'none';
+    document.getElementById('fyt-ajuda-rc').style.display = (v === 'ratio_call') ? '' : 'none';
+    if (v === 'ratio_call' && window.__RC) window.__RC.prepara();
     document.getElementById('fyt-filtros-vc').style.display = (v === 'vc') ? 'contents' : 'none';
     document.getElementById('fyt-ajuda-vc').style.display = (v === 'vc') ? '' : 'none';
     if (v === 'vc' && window.__VC) window.__VC.prepara();
@@ -2212,6 +2295,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       q = TX.query();
       if (usarBrapi) q.set('source', 'brapi');
       url = (estrutura === 'trava_alta' ? '/api/fyt-trava-alta/' : '/api/fyt-trava-baixa/') + encodeURIComponent(currentTicker) + '?' + q.toString();
+    } else if (estrutura === 'ratio_call') {
+      q = window.__RC.query();
+      if (usarBrapi) q.set('source', 'brapi');
+      url = '/api/fyt-ratio-call/' + encodeURIComponent(currentTicker) + '?' + q.toString();
     } else if (estrutura === 'vc') {
       q = window.__VC.query();
       if (usarBrapi) q.set('source', 'brapi');
@@ -2343,6 +2430,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         if (!res.ok || res.j.error) {
           if (estrutura === 'bwb' && res.j.expirations) window.__BB.vencs(res.j.expirations);
           if (estrutura === 'hexabox' && res.j.expirations) window.__HX.vencs(res.j.expirations);
+          if (estrutura === 'ratio_call' && res.j.expirations) window.__RC.vencs(res.j.expirations);
           errBox.textContent = '⚠️ ' + (res.j.error || 'Erro ao buscar estruturas.');
           errBox.style.display = 'block';
           return;
@@ -2356,6 +2444,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         else if (estrutura === 'bwb') { window.__BB.ajusta(res.j.spot, res.j.expirations); renderBb(res.j); }
         else if (estrutura === 'hexabox') { window.__HX.ajusta(res.j.spot, res.j.expirations); if (res.j.kind) renderHx(res.j); else renderHexa(res.j); }
         else if (estrutura === 'vc') { window.__VC.ajusta(res.j.spot); renderVc(res.j); }
+        else if (estrutura === 'ratio_call') { window.__RC.ajusta(res.j.spot); window.__RC.vencs(res.j.expirations, res.j.exp); renderRc(res.j); }
         else if (estrutura === 'broken_wing') { window.__BW.ajusta(res.j.spot); renderBws(res.j); }
         else if (estrutura === 'straddle_ha') { shaAjustaFaixa(res.j.spot); renderStraddleHa(res.j); }
         else if (estrutura === 'slide') { slAjustaFaixa(res.j.spot); renderSlide(res.j); }
@@ -3939,6 +4028,155 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     };
   }
   window.__VC = vcUI();
+
+  // ── Ratio CALL (call backspread): vencimento único, faixa do BE superior ──────────────────
+  function rcUI() {
+    var $ = function(id) { return document.getElementById('fyt-rc-' + id); }, ready = false, tkPrep = '';
+    function dual(w) { var lo = parseFloat($(w + '-a').value), hi = parseFloat($(w + '-b').value); return lo <= hi ? [lo, hi] : [hi, lo]; }
+    function desenha(w) {
+      var mn = parseFloat($(w + '-a').min), mx = parseFloat($(w + '-a').max), r = dual(w), span = (mx - mn) || 1, f = $(w + '-faixa');
+      f.style.left = ((r[0] - mn) / span * 100) + '%'; f.style.width = ((r[1] - r[0]) / span * 100) + '%';
+      $(w + '-lo').textContent = brl(r[0]); $(w + '-hi').textContent = brl(r[1]);
+    }
+    ['k', 'b', 'p'].forEach(function(w) {
+      ['-a', '-b'].forEach(function(s) { $(w + s).addEventListener('input', function() { desenha(w); }); });
+      desenha(w);
+    });
+    function mensais() {
+      var sel = $('exp'); if (sel.options.length) return;
+      sel.innerHTML = fytMensaisLista(8).map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
+    }
+    // Depois da 1ª busca: todos os vencimentos com CALLs (mensais e semanais), mantendo o escolhido.
+    function vencs(lista, escolhido) {
+      if (!lista || !lista.length) return;
+      var sel = $('exp'), atual = escolhido || sel.value;
+      var M = fytMensaisLista(16).map(function(e) { return e.iso; });
+      sel.innerHTML = lista.map(function(e) {
+        return '<option value="' + e.exp + '">' + dateBR(e.exp) + (M.indexOf(e.exp) >= 0 ? ' (M)' : ' (W)') + ' · ' + e.dc + 'd</option>';
+      }).join('');
+      if (lista.some(function(e) { return e.exp === atual; })) sel.value = atual;
+    }
+    function poe(spot) {
+      var r2 = function(v) { return Math.round(v * 100) / 100; };
+      ['k-a', 'k-b'].forEach(function(x) { $(x).min = Math.floor(spot * 0.8); $(x).max = Math.ceil(spot * 1.2); });
+      $('k-a').value = r2(spot * 0.95); $('k-b').value = r2(spot * 1.05);
+      ['b-a', 'b-b'].forEach(function(x) { $(x).min = Math.floor(spot); $(x).max = Math.ceil(spot * 1.6); });
+      $('b-a').value = Math.floor(spot); $('b-b').value = r2(spot * 1.3);
+      var pm = Math.max(1, Math.ceil(spot * 0.1));
+      ['p-a', 'p-b'].forEach(function(x) { $(x).min = -pm; $(x).max = Math.max(1, Math.ceil(spot * 0.03)); });
+      $('p-a').value = -pm; $('p-b').value = 0.10;
+      if (!$('kc').value) $('kc').value = Math.round(spot * 1.2);
+      ready = true; desenha('k'); desenha('b'); desenha('p');
+    }
+    function prepara() {
+      mensais();
+      var tk = tickerAtual(); if (!tk || tk === tkPrep) return; tkPrep = tk; ready = false; $('kc').value = '';
+      fetch('/api/quote_hint/' + encodeURIComponent(tk)).then(function(r) { return r.json(); }).then(function(d) {
+        if (tickerAtual() === tk && d && d.price) poe(d.price);
+      }).catch(function() { tkPrep = ''; });
+    }
+    function reprep() { if (opSel.value === 'ratio_call') { tkPrep = ''; prepara(); } }
+    elTicker.addEventListener('change', reprep); elTickerL.addEventListener('change', reprep);
+    mensais();
+    return {
+      prepara: prepara, vencs: vencs,
+      ajusta: function(spot) { if (!ready && spot) poe(spot); },
+      query: function() {
+        var k = dual('k'), b = dual('b'), p = dual('p');
+        var q = new URLSearchParams({exp: $('exp').value, prop: $('prop').value,
+          p_min: ready ? p[0] : '', p_max: ready ? p[1] : '',
+          kv_min: ready ? k[0] : '', kv_max: ready ? k[1] : '',
+          be_min: ready ? b[0] : '', be_max: ready ? b[1] : '',
+          kc_max: $('kc').value || '', perda_max: $('perda').value || ''});
+        return q;
+      }
+    };
+  }
+  window.__RC = rcUI();
+
+  function renderRc(d) {
+    lastData = d;
+    spotEl.innerHTML = d.ticker + ' ' + brl(d.spot) +
+      (d.spot_change != null
+        ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (d.spot_change >= 0 ? '+' : '') + fmt(d.spot_change) + '%</span>' : '') +
+      (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
+    if (!d.rows || !d.rows.length) {
+      results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma Ratio CALL atende aos filtros em ' +
+        dateBR(d.exp) + '. Amplie a faixa do BE superior, do preço ou do strike da vendida, ou aumente "Comprada até".</div>';
+      return;
+    }
+    var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📐 <strong>Ratio CALL</strong> — venda de CALL perto do dinheiro financia a compra de CALLs OTM · 📆 <strong>' +
+      dateBR(d.exp) + '</strong> (' + d.dc + 'd)' + (d.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
+      ' · <strong>' + d.rows.length + '</strong>' + (d.total > d.rows.length ? ' de ' + d.total : '') + ' montagem(ns)</div>';
+    h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
+      '<th>Prop.</th><th>Montagem</th><th>CALL venda (bid)</th><th>K</th><th>Bid</th><th>CALL compra OTM (ask)</th><th>K</th><th>Ask</th>' +
+      '<th title="Distância entre o strike comprado e o vendido">Asa</th>' +
+      '<th title="n × bid − m × ask, por ação">Crédito/Custo</th>' +
+      '<th title="Perda máxima por ação, com o ativo no strike comprado">Perda máx. (em K compr.)</th>' +
+      '<th title="Ponto onde o payoff cruza o zero para cima">BE superior</th><th title="Distância do BE superior ao preço do ativo">Dist. BE sup.</th>' +
+      '<th title="Só quando montada no crédito">BE inferior</th><th title="Resultado por ação com o ativo 10% acima no vencimento">Ganho se +10%</th></tr></thead><tbody>';
+    d.rows.forEach(function(r, i) {
+      h += '<tr data-i="' + i + '" title="Clique para ver a estrutura na Simulação de Opções">' +
+        '<td><span class="fyt-badge">' + r.prop + '</span></td>' +
+        '<td><span class="fyt-badge ' + (r.is_credit ? 'buy' : 'sell') + '">' + (r.is_credit ? 'CRÉDITO' : 'DÉBITO') + '</span></td>' +
+        '<td><span class="fyt-badge sell">' + r.n + '× ' + r.sell_symbol + '</span></td><td>' + brl(r.sell_strike) + '</td><td>' + brl(r.sell_bid) + '</td>' +
+        '<td><span class="fyt-badge buy">' + r.m + '× ' + r.buy_symbol + '</span></td><td>' + brl(r.buy_strike) + '</td><td>' + brl(r.buy_ask) + '</td>' +
+        '<td>' + brl(r.asa) + '</td>' +
+        '<td class="' + (r.is_credit ? 'pos' : 'neg') + '">' + brl(Math.abs(r.net)) + ' (' + (r.is_credit ? 'créd.' : 'déb.') + ')' +
+          (r.src === 'ultimo' ? ' <span style="font-size:.7rem;color:var(--text-secondary);">últ.</span>' : '') + '</td>' +
+        '<td class="neg">' + brl(r.max_loss) + '</td>' +
+        '<td><strong>' + brl(r.be_up) + '</strong></td><td>+' + fmt(r.be_up_dist) + '%</td>' +
+        '<td>' + (r.be_low != null ? brl(r.be_low) : '—') + '</td>' +
+        '<td class="' + (r.gain10 >= 0 ? 'pos' : 'neg') + '">' + brl(r.gain10) + '</td></tr>';
+    });
+    results.innerHTML = h + '</tbody></table></div>';
+    results.querySelectorAll('tr[data-i]').forEach(function(tr) { tr.addEventListener('click', function() { openModal(parseInt(tr.dataset.i)); }); });
+  }
+
+  function refreshModalRc() {
+    var r = lastData.rows[modalIdx], q = parseInt(document.getElementById('fytm-qty').value) || 100;
+    document.getElementById('fytm-title').textContent = 'Ratio CALL ' + r.prop + ' ' + lastData.ticker + ' — ' + dateBR(lastData.exp);
+    var boxes = [
+      ['Vende ' + (r.n * q) + '× ' + r.sell_symbol + ' (K ' + fmt(r.sell_strike) + ')', brl(r.sell_bid * r.n * q), 'pos'],
+      ['Compra ' + (r.m * q) + '× ' + r.buy_symbol + ' (K ' + fmt(r.buy_strike) + ')', brl(r.buy_ask * r.m * q), 'neg'],
+      [r.is_credit ? 'Crédito líquido' : 'Débito líquido', brl(Math.abs(r.net) * q), r.is_credit ? 'pos' : 'neg'],
+      ['Perda máxima (ativo em ' + brl(r.buy_strike) + ')', brl(r.max_loss * q), 'neg'],
+      ['BE superior (cruza o zero p/ cima)', brl(r.be_up) + ' (+' + fmt(r.be_up_dist) + '%)', ''],
+      ['BE inferior', r.be_low != null ? brl(r.be_low) : '— (débito)', ''],
+      ['Resultado se o ativo cair', brl(r.net * q), r.net >= 0 ? 'pos' : 'neg'],
+      ['Resultado se +10% no vencimento', brl(r.gain10 * q), r.gain10 >= 0 ? 'pos' : 'neg'],
+      ['Lucro na alta', 'Ilimitado acima de ' + brl(r.be_up), 'pos'],
+      ['Prazo', lastData.dc + ' d.c.', '']
+    ];
+    document.getElementById('fytm-grid').innerHTML = boxes.map(function(b) {
+      return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span>' +
+             '<span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
+    }).join('');
+    var L = [
+      {ticker: r.sell_symbol, side: 'SELL', opt_type: 'CALL', quantity: r.n * q, strike: r.sell_strike, entry_price: r.sell_bid, expiration_date: lastData.exp},
+      {ticker: r.buy_symbol, side: 'BUY', opt_type: 'CALL', quantity: r.m * q, strike: r.buy_strike, entry_price: r.buy_ask, expiration_date: lastData.exp}
+    ];
+    var nome = 'Ratio CALL ' + r.prop + ' ' + lastData.ticker + ' ' + r.sell_symbol + '/' + r.buy_symbol;
+    var qs = new URLSearchParams({sim: '1', ativo: lastData.ticker, nome: nome,
+      legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')});
+    document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + qs.toString();
+    document.getElementById('fytm-calc').style.display = 'none';
+    var sf = document.getElementById('fytm-sf'); sf.style.display = '';
+    sf.onclick = function() {
+      try { localStorage.setItem('simflex_import', JSON.stringify({origem: '', name: nome, ativo: lastData.ticker, novo: true, legs: L})); }
+      catch (e) { alert('Não foi possível preparar o SimFlex: ' + e); return; }
+      window.open('/simflex?importar=1', '_blank');
+    };
+    var pnt = document.getElementById('fytm-pnt'); pnt.style.display = '';
+    pnt.onclick = function() {
+      var T = String.fromCharCode(9);
+      var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
+        .concat(L.map(function(l) { return l.quantity; })).concat([(-r.net).toFixed(2).replace('.', ',')]).join(T);
+      var ok = function() { pnt.textContent = '✓ Copiado!'; setTimeout(function() { pnt.textContent = '📋 Exportar Pnt'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
+      else prompt('Copie (Pnt):', linha);
+    };
+  }
 
   function renderVc(d) {
     lastData = d;
@@ -5606,6 +5844,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     if (currentEstrutura === 'borboleta') { refreshModalBorbN(); return; }
     if (currentEstrutura === 'bwb') { refreshModalBb(); return; }
     if (currentEstrutura === 'vc') { refreshModalVc(); return; }
+    if (currentEstrutura === 'ratio_call') { refreshModalRc(); return; }
     if (currentEstrutura === 'hexabox') { if (lastData.kind) refreshModalHx(); else refreshModalHexa(); return; }
     if (currentEstrutura === 'broken_wing') { refreshModalBws(); return; }
     if (currentEstrutura === 'straddle_ha') { refreshModalSha(); return; }

@@ -8463,6 +8463,12 @@ def api_venda_put_resolve(symbol):
         return jsonify({'error': f'Dados incompletos da série {symbol} na OpLab.'}), 502
 
     bid, ask, close = _f(d.get('bid')), _f(d.get('ask')), _f(d.get('close'))
+    if _mid_ativo():
+        if bid <= 0 or ask <= 0:
+            return jsonify({'error': f'Modo mid: {symbol} está sem bid e ask simultâneos no book agora.'}), 409
+        mid = round((bid + ask) / 2, 2)
+        return jsonify({'symbol': symbol, 'underlying': underlying, 'strike': strike, 'exp': due,
+                        'bid': bid, 'ask': ask, 'close': close, 'premio': mid, 'premio_src': 'mid'})
     _now_b = now_brt()
     market_open = (_now_b.weekday() < 5
                    and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
@@ -9454,7 +9460,8 @@ def _mid_gate():
     if request.args.get('mid') != '1':
         return None
     p = request.path
-    if not (p.startswith('/api/fyt') or p.startswith('/api/busca-operacoes')):
+    if not (p.startswith('/api/fyt') or p.startswith('/api/busca-operacoes')
+            or p.startswith('/api/manejo-put/') or p.startswith('/api/venda-put/')):
         return None
     if request.args.get('source') == 'brapi':
         return jsonify({'error': 'O modo mid usa o book (bid e ask) da OpLab — desmarque "usar BRAPI".'}), 400

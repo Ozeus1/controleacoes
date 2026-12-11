@@ -173,6 +173,9 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     <label>&nbsp;
       <button type="button" class="btn btn-primary btn-sm" id="mp-buscar">🔎 Buscar alternativas</button>
     </label>
+    <label title="Só com o pregão aberto: considera apenas séries com bid e ask no book, precificadas pelo meio da boca (inclusive o prêmio da PUT vendida)" style="flex-direction:row;align-items:center;gap:.35rem;cursor:pointer;">
+      <input type="checkbox" id="mp-mid" style="width:auto;"> mid
+    </label>
     {% else %}
     <label>Ativo subjacente
       <input type="text" id="mp-ticker" placeholder="PETR4" maxlength="10">
@@ -191,6 +194,9 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     </label>
     <label>&nbsp;
       <button type="button" class="btn btn-primary btn-sm" id="mp-buscar">🔎 Buscar defesas</button>
+    </label>
+    <label title="Só com o pregão aberto: considera apenas séries com bid e ask no book, precificadas pelo meio da boca (o prêmio recebido continua o informado)" style="flex-direction:row;align-items:center;gap:.35rem;cursor:pointer;">
+      <input type="checkbox" id="mp-mid" style="width:auto;"> mid
     </label>
     {% endif %}
   </form>
@@ -761,7 +767,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   };
 
   // Modo venda: resolve a série (ativo/strike/vencimento/bid) e depois busca.
-  var vpResolvido = '';
+  var vpResolvido = '', vpResolvidoMid = false;
+  function mpMid() { var c = document.getElementById('mp-mid'); return !!(c && c.checked); }
   function vpResolver(cb) {
     var symEl = document.getElementById('vp-symbol');
     var sym = (symEl.value || '').trim().toUpperCase();
@@ -771,10 +778,11 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       errBox.style.display = 'block';
       return;
     }
-    if (sym === vpResolvido) { cb(); return; }
+    if (sym === vpResolvido && vpResolvidoMid === mpMid()) { cb(); return; }
     errBox.style.display = 'none';
     loading.style.display = 'block';
-    fetch('/api/venda-put/resolve/' + encodeURIComponent(sym))
+    vpResolvidoMid = mpMid();
+    fetch('/api/venda-put/resolve/' + encodeURIComponent(sym) + (vpResolvidoMid ? '?mid=1' : ''))
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         loading.style.display = 'none';
@@ -809,7 +817,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   function buscar() {
     if (MODO_VENDA) {
       var symEl = document.getElementById('vp-symbol');
-      if ((symEl.value || '').trim().toUpperCase() !== vpResolvido) { vpResolver(buscarCadeia); return; }
+      if ((symEl.value || '').trim().toUpperCase() !== vpResolvido || vpResolvidoMid !== mpMid()) { vpResolver(buscarCadeia); return; }
     }
     buscarCadeia();
   }
@@ -836,6 +844,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     if (mpSymbol && mpSymbolOrig.ticker === ticker && mpSymbolOrig.strike === String(strike) && mpSymbolOrig.exp === exp)
       qs.set('symbol', mpSymbol);
     if (MODO_VENDA) qs.set('modo', 'venda');
+    if (mpMid()) qs.set('mid', '1');
     fetch('/api/manejo-put/' + encodeURIComponent(ticker) + '?' + qs.toString())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
@@ -862,6 +871,17 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   }
 
   document.getElementById('mp-buscar').addEventListener('click', buscar);
+  // marcar/desmarcar mid refaz a busca (se já houver dados preenchidos)
+  document.getElementById('mp-mid').addEventListener('change', function() {
+    if (MODO_VENDA) {
+      if ((document.getElementById('vp-symbol').value || '').trim()) buscar();
+      return;
+    }
+    var f = ['mp-ticker', 'mp-strike', 'mp-premium', 'mp-exp'].every(function(id) {
+      return (document.getElementById(id).value || '').trim();
+    });
+    if (f) buscar();
+  });
 
   // Pré-preenchimento via querystring (link "🛟" na tela de Opções) — ex.:
   // ?ticker=BBAS3&strike=20.12&premium=4.03&exp=2026-08-21&qty=1200&option_id=42&auto=1

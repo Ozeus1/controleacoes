@@ -225,6 +225,12 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       <input type="checkbox" id="ba-usar-brapi" style="cursor:pointer;margin:0;">
       usar BRAPI
     </label>
+    <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;
+           font-size:.83rem;color:var(--text-secondary);padding-bottom:.4rem;"
+           title="Só com o mercado aberto: considera apenas as opções com bid e ask no book, todas pelo preço médio (bid + ask) ÷ 2">
+      <input type="checkbox" id="ba-mid" style="cursor:pointer;margin:0;">
+      mid
+    </label>
   </div>
 
   <div id="ba-loading">⏳ Varrendo a cadeia de opções…</div>
@@ -890,6 +896,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       if (asaV) extra = '&asa=' + encodeURIComponent(asaV);
     }
     if (document.getElementById('ba-usar-brapi').checked) extra += '&source=brapi';
+    if (document.getElementById('ba-mid').checked) extra += '&mid=1';
     fetch('/api/busca-operacoes/' + encodeURIComponent(ticker) +
           '?op=' + encodeURIComponent(currentOp) + '&weekly=' + weekly + '&days=' + days + extra)
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
@@ -939,6 +946,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     });
   });
   document.getElementById('ba-usar-brapi').addEventListener('change', function() {
+    if (currentTicker) load(currentTicker);
+  });
+  document.getElementById('ba-mid').addEventListener('change', function() {
     if (currentTicker) load(currentTicker);
   });
   document.getElementById('ba-weekly').addEventListener('change', function() {

@@ -3,7 +3,7 @@ import os
 import sys
 import sqlite3
 import math
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, g
 from dotenv import load_dotenv
 from models import db, Asset, Settings, User, TradeHistory, Option, OptionSpread, FixedIncome, InvestmentFund, Crypto, Pension, International, Dividend, MarketIndex, StudyOption, StudyStock, StudyIntlStock, StudyStrategy, StructuredOp, StructuredLeg, SimulacaoOpcoes, SimulacaoLeg, OptionRollSimulation, PutSale, CollarSimulation, SelicMensal, RankingVol, RankingVolExcluded, SearchedOption, RtdOptionData, RtdPlanilha, PortfolioSnapshot, PMEvent, AssetTxn, Mt5Quote
 from services import get_quotes, get_raw_quote_data
@@ -156,7 +156,51 @@ _oplab_session.mount('https://', requests.adapters.HTTPAdapter(
 _OPLAB_RETRY_STATUS = (429, 500, 502, 503, 504)
 
 
+# ── Modo "mid" (FYT e Busca de Operações): só séries com bid E ask no book, todas
+# precificadas pelo meio da boca. Ativado por ?mid=1 (ver _mid_gate); só com pregão aberto.
+_MID_CHAIN_RE = re.compile(r'^/market/options/[A-Za-z0-9]+$')
+
+
+def _mid_ativo():
+    try:
+        return bool(getattr(g, 'fyt_mid', False))
+    except RuntimeError:          # fora de um request
+        return False
+
+
+def _mid_transform(data):
+    """Cópia da cadeia só com as séries que têm bid e ask > 0, com bid = ask = último = (bid + ask) / 2."""
+    lista = data if isinstance(data, list) else (
+        (data or {}).get('options') or ((data or {}).get('calls', []) + (data or {}).get('puts', [])) or [])
+    out = []
+    for o in lista:
+        if not isinstance(o, dict):
+            continue
+        try:
+            bid, ask = float(o.get('bid') or 0), float(o.get('ask') or 0)
+        except (TypeError, ValueError):
+            continue
+        if bid <= 0 or ask <= 0:
+            continue
+        mid = round((bid + ask) / 2, 3)
+        c = dict(o)
+        c['bid'] = c['ask'] = c['close'] = mid
+        for k in ('last', 'premium', 'price'):
+            if k in c:
+                c[k] = mid
+        c['mid_bid'], c['mid_ask'] = bid, ask
+        out.append(c)
+    return out
+
+
 def _oplab_get_json(path_or_url, token, params=None, timeout=15, retries=2):
+    data = _oplab_get_json_base(path_or_url, token, params=params, timeout=timeout, retries=retries)
+    if _mid_ativo() and _MID_CHAIN_RE.match(str(path_or_url)):
+        return _mid_transform(data)
+    return data
+
+
+def _oplab_get_json_base(path_or_url, token, params=None, timeout=15, retries=2):
     """GET OpLab com validacao de HTTP/conteudo antes de decodificar JSON.
 
     Repete até `retries` vezes em erros transitórios (429/5xx), com backoff
@@ -5013,19 +5057,19 @@ def _oplab_chain_cached(underlying, token):
     agora = time.time()
     hit = _CHAIN_CACHE.get(underlying)
     if hit and agora - hit[0] < 60:
-        return hit[1]
+        return _mid_transform(hit[1]) if _mid_ativo() else hit[1]
     falha = _CHAIN_FALHA.get(underlying)
     if falha and agora - falha[0] < 45:        # falhou há pouco: não repete a espera (20 s) a cada chamada
         raise falha[1]
     try:
-        data = _oplab_get_json(f'/market/options/{underlying}', token, timeout=20)
+        data = _oplab_get_json_base(f'/market/options/{underlying}', token, timeout=20)   # cru: o cache serve a todas as telas
     except Exception as exc:
         _CHAIN_FALHA[underlying] = (agora, exc)
         raise
     _CHAIN_FALHA.pop(underlying, None)
     lista = data if isinstance(data, list) else (data.get('options') or [])
     _CHAIN_CACHE[underlying] = (agora, lista)
-    return lista
+    return _mid_transform(lista) if _mid_ativo() else lista
 
 
 def _prefetch_teorico(underlying):
@@ -9402,6 +9446,23 @@ def lancamento_coberto():
 def _b3_pregao_aberto():
     _n = now_brt()
     return _n.weekday() < 5 and (10, 0) <= (_n.hour, _n.minute) < _b3_fechamento()
+
+
+@app.before_request
+def _mid_gate():
+    """?mid=1 no FYT e na Busca de Operações: só com pregão aberto, só OpLab (a BRAPI não tem book)."""
+    if request.args.get('mid') != '1':
+        return None
+    p = request.path
+    if not (p.startswith('/api/fyt') or p.startswith('/api/busca-operacoes')):
+        return None
+    if request.args.get('source') == 'brapi':
+        return jsonify({'error': 'O modo mid usa o book (bid e ask) da OpLab — desmarque "usar BRAPI".'}), 400
+    if not _b3_pregao_aberto():
+        return jsonify({'error': 'Modo mid: só funciona com o mercado aberto (precisa de bid e ask no book).',
+                        'fechado': True}), 409
+    g.fyt_mid = True
+    return None
 
 
 @app.route('/booking')

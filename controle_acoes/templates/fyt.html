@@ -935,6 +935,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <label for="fyt-usar-brapi" style="text-transform:none;font-size:.8rem;cursor:pointer;opacity:.75;"
              title="Busca a cadeia pela BRAPI em vez da OpLab — útil quando a OpLab está fora do ar (comum à noite). A BRAPI não tem bid/ask, só o preço de fechamento/último negócio.">
         usar BRAPI</label>
+      <input type="checkbox" id="fyt-mid" autocomplete="off" style="width:auto;cursor:pointer;margin-left:.8rem;">
+      <label for="fyt-mid" style="text-transform:none;font-size:.8rem;cursor:pointer;"
+             title="Só com o mercado aberto: considera apenas as opções com bid e ask no book, todas pelo preço médio (bid + ask) ÷ 2">
+        mid</label>
     </div>
 
     <div class="fyt-campo" style="justify-content:flex-end;">
@@ -2260,6 +2264,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     if (elTicker.value === '__outro__') return (elTickerL.value || '').trim().toUpperCase();
     return (elTicker.value || '').trim().toUpperCase();
   }
+  // Checkbox "mid": só pregão aberto; séries com bid e ask, precificadas pelo meio da boca (validação no servidor).
+  function fytMidQS() { return document.getElementById('fyt-mid').checked ? '&mid=1' : ''; }
   function buscar() {
     if (opSel.value === 'box4') { buscarBox4(); return; }
     if (opSel.value === 'scc') { buscarScc(); return; }
@@ -2417,6 +2423,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       url = '/api/fyt-booster/' + encodeURIComponent(currentTicker) + '?' + q.toString();
     }
 
+    url += fytMidQS();
     loading.style.display = 'block';
     errBox.style.display  = 'none';
     hintBox.style.display = 'none';
@@ -5127,7 +5134,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var modo = document.getElementById('fyt-b4-modo').value, ym = document.getElementById('fyt-b4-ym').value;
     loading.style.display = 'block'; loading.textContent = '⏳ Varrendo os ativos das suas listas…';
     errBox.style.display = 'none'; hintBox.style.display = 'none'; results.innerHTML = ''; spotEl.innerHTML = '';
-    fetch('/api/fyt-box4?' + new URLSearchParams({modo: modo, ym: ym}).toString() + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : ''))
+    fetch('/api/fyt-box4?' + new URLSearchParams({modo: modo, ym: ym}).toString() + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : '') + fytMidQS())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         loading.style.display = 'none'; loading.textContent = '⏳ Varrendo a cadeia de opções…';
@@ -5283,7 +5290,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   function buscarScc() {
     loading.style.display = 'block'; loading.textContent = '⏳ Varrendo os ativos da lista Com liquidez…';
     errBox.style.display = 'none'; hintBox.style.display = 'none'; results.innerHTML = ''; spotEl.innerHTML = '';
-    fetch('/api/fyt-scc?' + window.__CC.query().toString() + (document.getElementById('fyt-cc-alta').checked ? '&so_alta=1' : '') + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : ''))
+    fetch('/api/fyt-scc?' + window.__CC.query().toString() + (document.getElementById('fyt-cc-alta').checked ? '&so_alta=1' : '') + (document.getElementById('fyt-usar-brapi').checked ? '&source=brapi' : '') + fytMidQS())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         loading.style.display = 'none'; loading.textContent = '⏳ Varrendo a cadeia de opções…';

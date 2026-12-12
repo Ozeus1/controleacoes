@@ -15,6 +15,10 @@ table.pl-grid thead th{background-color:var(--card-bg,#111827);}
 .pl-wrap table.pl-legs input{width:64px!important;}
 .pl-wrap table.pl-legs input[data-f=ticker]{width:88px!important;}
 .pl-wrap table.pl-legs input[type=checkbox]{width:auto!important;}
+.pl-wrap table.pl-legs input[data-f=qty]{width:56px!important;}
+.pl-qbtn{background:var(--hover-bg,#1e293b);border:1px solid var(--border-color);color:var(--text-primary);border-radius:4px;font-size:.62rem;font-weight:700;line-height:1;padding:.18rem .22rem;cursor:pointer;vertical-align:middle;}
+.pl-qbtn:hover{border-color:#60a5fa;color:#60a5fa;}
+.pl-qcell{white-space:nowrap;}
 .pl-wrap table.pl-mini{width:100%;border-collapse:collapse;font-size:.72rem;}
 .pl-wrap table.pl-mini td{padding:.15rem .3rem!important;border:none!important;background:transparent!important;}
 .pl-card{background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;padding:.55rem .7rem;margin-bottom:.6rem;}
@@ -334,6 +338,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     if (S.chartTk === S.ticker) return;
     S.chartTk = S.ticker;
     MyChart.embed($('pl-mychart'), S.ticker, false, {price: S.spot, change: S.spotChg});
+    niveisChave = null; niveisAtivo();             // o embed limpa os níveis: reaplica
   }
 
   // ── Carga da cadeia ──
@@ -527,7 +532,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       return '<tr data-i="' + i + '" style="' + (l.on ? '' : 'opacity:.45;') + '">' +
         '<td><input type="checkbox" data-f="on"' + (l.on ? ' checked' : '') + '></td>' +
         '<td><button class="pl-side ' + l.side + '" data-f="side" title="Inverter compra/venda">' + (l.side === 'BUY' ? 'COMPRAR' : 'VENDER') + '</button></td>' +
-        '<td><input data-f="qty" value="' + l.qty + '" title="Quantidade (0 remove a perna)"></td>' +
+        '<td class="pl-qcell"><button class="pl-qbtn" data-f="qmenos" title="Diminuir 100">−100</button> <input data-f="qty" value="' + l.qty + '" title="Quantidade: digite qualquer número inteiro (0 remove a perna)"> <button class="pl-qbtn" data-f="qmais" title="Aumentar 100">+100</button></td>' +
         '<td>' + (man ? '<input data-f="price" value="' + fmt(l.price) + '">' : fmt(l.price)) + '</td>' +
         '<td>' + (sd != null ? fmt(sd) : '—') + '</td>' +
         '<td class="pnl ' + (pnl > 0.004 ? 'pos' : (pnl < -0.004 ? 'neg' : '')) + '">' + fmtPnl(pnl) + '</td>' +
@@ -548,6 +553,12 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var b = ev.target.closest('button[data-f]'); if (!b) return; var i = +b.closest('tr').dataset.i, l = S.legs[i];
     if (b.dataset.f === 'side') { l.side = l.side === 'BUY' ? 'SELL' : 'BUY'; reprecifica(); marcaAlterado(); renderLegs(); }
     else if (b.dataset.f === 'del') { S.legs.splice(i, 1); marcaAlterado(); renderChips(); renderGrade(); renderLegs(); }
+    else if (b.dataset.f === 'qmais' || b.dataset.f === 'qmenos') {
+      // botões ±100; a edição manual aceita qualquer inteiro. Chegar a zero remove a perna.
+      var nq = (l.qty || 0) + (b.dataset.f === 'qmais' ? QTD_PADRAO : -QTD_PADRAO);
+      if (nq <= 0) { S.legs.splice(i, 1); renderChips(); renderGrade(); } else l.qty = nq;
+      marcaAlterado(); renderLegs();
+    }
   });
   // preço (Manual) e quantidade: recalcula o resultado enquanto digita
   $('pl-legs-body').addEventListener('input', function(ev) {
@@ -660,6 +671,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     }
     // métricas
     metricas(ls, xs, venc, dte);
+    niveisAtivo();
     // dataset
     var lab = xs.map(function(x) { return x; });
     var ds = [];
@@ -712,6 +724,23 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       chart.options.scales.x.min = arr.min - dx; chart.options.scales.x.max = arr.max - dx; chart.update('none'); });
     cv.addEventListener('dblclick', function() { desenhar(); });
   }
+  // Break-even e barreiras (marcadores + scanner) também no gráfico do ativo, como linhas horizontais,
+  // seguindo os botões "Break-even" e "Barreiras" dos pontos notáveis
+  var niveisChave = null;
+  function niveisAtivo() {
+    if (!(window.MyChart && MyChart.setLevels) || S.chartTk !== S.ticker) return;
+    var lv = [];
+    if (S.g.be) (S.be || []).forEach(function(b) { lv.push({price: +b.toFixed(2), label: 'BE', color: '#cbd5e1'}); });
+    if (S.g.barreiras) {
+      S.markers.forEach(function(m) { lv.push({price: +m.preco, label: m.rot || 'Marcador', color: m.cor}); });
+      S.barreiras.forEach(function(b) { lv.push({price: +b.strike, label: 'Barreira', color: '#e879f9'}); });
+    }
+    var chave = JSON.stringify(lv);
+    if (chave === niveisChave) return;
+    niveisChave = chave;
+    MyChart.setLevels(lv);
+  }
+
   // linhas verticais: spot, break-even, ±1σ, marcadores e barreiras
   var linhasPlugin = {id: 'plLinhas', afterDatasetsDraw: function(ch) {
     var sx = ch.scales.x, ya = ch.chartArea, g = ch.ctx; if (!S.spot) return;
@@ -759,7 +788,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
 
   function metricas(ls, xs, venc, dte) {
     var el = $('pl-metrics');
-    if (!ls.length) { el.innerHTML = '<div style="grid-column:1/-1;color:var(--text-secondary);">Monte uma estrutura para ver as métricas.</div>'; if (chart) { chart.__be = null; chart.__sig = null; chart.__sig2 = null; } return; }
+    if (!ls.length) { S.be = []; el.innerHTML = '<div style="grid-column:1/-1;color:var(--text-secondary);">Monte uma estrutura para ver as métricas.</div>'; if (chart) { chart.__be = null; chart.__sig = null; chart.__sig2 = null; } return; }
     var cred = 0; ls.forEach(function(l) { cred += (l.side === 'SELL' ? 1 : -1) * l.price * l.qty; });
     // o preço não cai abaixo de zero: o extremo inferior é avaliado em S ≈ 0 (perda/lucro limitados);
     // só a inclinação no extremo superior indica resultado ilimitado
@@ -773,6 +802,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var pop = 0, tot = 0;
     for (var j = 0; j < xs.length; j++) { var x = xs[j], z = (Math.log(x / S.spot) - (R - sig * sig / 2) * T) / (sig * Math.sqrt(T)), dens = n(z) / (x * sig * Math.sqrt(T)); tot += dens; if (venc[j] > 0) pop += dens; }
     pop = tot ? pop / tot * 100 : null;
+    S.be = bes;
     if (chart) { chart.__be = bes; chart.__sig = s1; chart.__sig2 = s2; }
     var rr = (!ilimG && !ilimP && mn < 0) ? (mx / Math.abs(mn)) : null;
     S.metr = {mx: mx, mn: mn, ilimG: ilimG, ilimP: ilimP};

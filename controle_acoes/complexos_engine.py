@@ -295,9 +295,9 @@ def _slides(lst, tipo, wmax):
                     break
                 if tipo == 'CALL':
                     if a['ask'] and b['bid'] and c['bid']:
-                        out.append(_mod([('C', a, 1), ('V', b, 1), ('V', c, 1)]))
+                        out.append(dict(_mod([('C', a, 1), ('V', b, 1), ('V', c, 1)]), nome='Slide de CALL'))
                 elif c['ask'] and b['bid'] and a['bid']:
-                    out.append(_mod([('C', c, 1), ('V', b, 1), ('V', a, 1)]))
+                    out.append(dict(_mod([('C', c, 1), ('V', b, 1), ('V', a, 1)]), nome='Slide de PUT'))
     return out
 
 
@@ -363,6 +363,10 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         legs = _merge(*mods)
         if not legs:
             return
+        pmap = {}                                       # série → índice da parte (módulo) a que a perna pertence
+        for i, md in enumerate(mods):
+            for _s, _o, _q in md['legs']:
+                pmap.setdefault(_o['symbol'], i)
         if ref:
             if assinatura(legs) != ref['sig']:
                 return
@@ -404,7 +408,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     return
         contagem[cid] = contagem.get(cid, 0) + 1
         rows.append({'cid': cid, 'nome': COMBOS[cid][0] + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
-                     'preco': preco, 'sub': sub})
+                     'preco': preco, 'sub': sub, 'pmap': pmap, 'pnomes': [md.get('nome') for md in mods]})
 
     def quer(cid):
         return cid in combos
@@ -459,7 +463,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     continue
                 for c in calls:
                     if c['strike'] > p2['strike'] + 1e-9 and c['bid'] and c['strike'] - p2['strike'] <= 2 * wmax + 1e-9:
-                        sgb.append(_mod([('C', p2, 1), ('V', p1, 1), ('V', c, 1)]))
+                        sgb.append(dict(_mod([('C', p2, 1), ('V', p1, 1), ('V', c, 1)]), nome='Seagull de baixa'))
         for S_ in _perto(sgb, spot, 80):
             for b in BC:
                 tenta(5, 'baixa', [S_, b], ' (trava crédito)')
@@ -569,7 +573,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     continue
                 for p in puts:
                     if p['strike'] < c2['strike'] - 1e-9 and p['bid'] and c2['strike'] - p['strike'] <= 2 * wmax + 1e-9:
-                        sga.append(_mod([('C', c2, 1), ('V', c3, 1), ('V', p, 1)]))
+                        sga.append(dict(_mod([('C', c2, 1), ('V', c3, 1), ('V', p, 1)]), nome='Seagull de alta'))
         for S_ in _perto(sga, spot, 80):
             k1 = min(o['strike'] for _, o, _ in S_['legs'] if o['tipo'] == 'PUT')
             for a in AC:
@@ -596,7 +600,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         for o in calls:
             ob = back.get(round(o['strike'], 2))
             if ob and o['bid'] and (livre or abs(o['strike'] / spot - 1) <= 0.06):
-                cals.append(_mod([('V', o, 1), ('C', ob, 1)]))
+                cals.append(dict(_mod([('V', o, 1), ('C', ob, 1)]), nome='Calendário de CALL'))
         for C_ in _perto(cals, spot, 40 if livre else 8):
             k = C_['lo']
             for a in AC:
@@ -719,7 +723,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         itm_p = sorted([o for t, o in itm if t == 'PUT'], key=lambda o: abs(o['strike'] - spot))[:8]
         for tipo, lst, v in (('CALL', itm_c, 'alta'), ('PUT', itm_p, 'baixa')):
             for o in lst:
-                mo = _mod([('C', o, 1)])
+                mo = dict(_mod([('C', o, 1)]), nome=tipo + ' ITM comprada')
                 for S_ in sv():
                     tenta(22, v, [mo, S_], ' (' + tipo + ' ITM)', sub=tipo + ' ITM comprada + ' + S_['nome'])
 
@@ -736,13 +740,14 @@ def linha_json(row, spot):
         'cid': row['cid'], 'nome': row['nome'], 'vies': row['vies'],
         'legs': [{'acao': s, 'tipo': o['tipo'], 'symbol': o['symbol'], 'strike': o['strike'],
                   'preco': round(o['ask'] if s == 'C' else o['bid'], 2), 'qty': q, 'exp': o['exp'],
-                  'src': o.get('src', '')} for s, o, q in legs],
+                  'src': o.get('src', ''), 'parte': (row.get('pmap') or {}).get(o['symbol'], 0)} for s, o, q in legs],
         'preco': round(row['preco'], 2), 'is_credit': row['preco'] < 0,
         'lucro': r2(m['lucro']), 'perda': r2(m['perda']), 'ilim_g': m['ilim_g'], 'ilim_p': m['ilim_p'],
         'bes': m['bes'], 'pop': round(m['pop'] * 100, 1), 'ev': round(m['ev'], 3),
         'rr': (None if m['rr'] is None else (999.0 if m['rr'] == float('inf') else round(m['rr'], 2))),
         'margem': round(m['margem'], 2),
         'vega': round(m.get('vega', 0.0) / 100, 4), 'vtipo': m.get('vtipo', 'neutro'), 'sub': row.get('sub'),
+        'partes': row.get('pnomes') or [],
         'ultimo': any(o.get('src') == 'ultimo' for _, o, _ in legs),
         'sig': assinatura(row['legs']),
         'ks': sorted({o['strike'] for _, o, _ in row['legs']}),

@@ -77,6 +77,12 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 .cx-vg.vende{background:rgba(248,113,113,.14);color:#fca5a5;} .cx-vg.compra{background:rgba(96,165,250,.14);color:#93c5fd;}
 .cx-vg.neutro{background:rgba(148,163,184,.14);color:#cbd5e1;}
 @media (max-width:600px){.cx-f.larga{grid-column:1/-1;}}
+.cx-pl{border-left:3px solid #64748b;padding-left:.4rem;margin:.1rem 0;}
+.cx-pt{font-size:.64rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin:.25rem 0 .05rem;}
+#cx-det-partes{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 .5rem;}
+.cx-chip{border:1px solid;border-radius:999px;padding:.1rem .6rem;font-size:.76rem;font-weight:700;background:var(--card-bg);}
+.cx-chip small{font-weight:400;color:var(--text-secondary);margin-left:.3rem;}
+#cx-msg{font-size:.78rem;color:var(--text-secondary);align-self:center;}
 .cx-arb{display:inline-block;background:rgba(251,191,36,.15);color:#fbbf24;border-radius:4px;padding:0 .3rem;font-size:.66rem;font-weight:700;margin-left:.3rem;}
 </style>
 {% endblock %}
@@ -173,14 +179,23 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;">
       <h3 id="cx-det-tit"></h3><button class="btn btn-sm btn-secondary" id="cx-det-fechar">✕ Fechar</button>
     </div>
+    <div id="cx-det-partes"></div>
     <div class="cx-wrap"><table class="cx-tab" id="cx-det-legs"></table></div>
     <div class="cx-mets" id="cx-det-mets"></div>
     <canvas id="cx-canvas"></canvas>
     <div style="font-size:.7rem;color:var(--text-secondary);margin-top:.25rem;" id="cx-det-nota"></div>
     <div class="cx-btns">
-      <button class="btn btn-sm btn-primary" id="cx-sf">🧩 Abrir no SimFlex</button>
-      <a class="btn btn-sm btn-secondary" id="cx-cadeia" target="_blank">🔗 Editar na Cadeia de Opções</a>
-      <button class="btn btn-sm btn-secondary" id="cx-pnt">📋 Exportar Pnt</button>
+      <button class="btn btn-sm btn-verde" id="cx-atual" title="Busca de novo os preços das pernas na OpLab (pregão aberto: venda pelo bid, compra pelo ask; fechado: último negócio) e recalcula as métricas">⟳ Atualizar</button>
+      <button class="btn btn-sm btn-violeta" id="cx-calc" title="Abre esta estrutura pré-preenchida na página Cálculos de Opções (até 4 pernas; com mais, abre o editor da Cadeia)">🧮 Abrir em Cálculos</button>
+      <a class="btn btn-sm btn-azul" id="cx-cadeia" target="_blank" title="Abre o editor da Cadeia de Opções com estas pernas — serve para qualquer estrutura">🔗 Editar em Cadeia de Opções</a>
+      <button class="btn btn-sm btn-azul" id="cx-sim" title="Salva e abre esta estrutura no Simulador (cadeia, vencimentos e strikes em lista)">🎯 Abrir no Simulador</button>
+      <button class="btn btn-sm btn-azul" id="cx-pay" title="Salva e abre esta estrutura no Payoff (grade de opções com gregas, payoff com gregas e controles)">📉 Abrir no Payoff</button>
+      <button class="btn btn-sm btn-azul" id="cx-sf" title="Abre esta estrutura no SimFlex: curvas, gregas e probabilidades">🧩 Abrir no SimFlex</button>
+      <button class="btn btn-sm btn-azul" id="cx-est" title="Salva e abre esta estrutura no Simulador de Estudo (busca por ticker, gregas e papel de hedge)">🔬 Abrir no Estudo</button>
+      <button class="btn btn-sm btn-secondary" id="cx-pnt" title="Copia tickers, C/V, quantidades e o spread da montagem para armar a estratégia (Pnt)">📋 Exportar Pnt</button>
+      <button class="btn btn-sm btn-primary" id="cx-salvar" title="Grava esta estrutura em Simulações de Opções (lista Diárias)">💾 Salvar</button>
+      <button class="btn btn-sm btn-laranja" id="cx-prod" title="Grava a operação nas tabelas de acompanhamento da página Opções (posição efetivamente lançada na bolsa): 1 opção → tabela da opção; trava de 2 pernas → Travas; demais → Operações Estruturadas">🚀 Salvar em Produção</button>
+      <span id="cx-msg"></span>
     </div>
     <div id="cx-ref">
       <h4>🎯 Ajuste fino — variações desta estrutura</h4>
@@ -205,6 +220,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   <div id="cx-results"></div>
 </div>
 
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=2"></script>
 <script>
 (function() {
   var $ = function(id) { return document.getElementById(id); };
@@ -332,10 +348,14 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   $('cx-buscar').addEventListener('click', buscar);
 
   function pernasTxt(r) {
-    return r.legs.map(function(l) {
-      return '<span class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? '+' : '−') + l.qty + '</span> ' +
-        l.symbol + ' <span class="mut">' + (l.tipo === 'CALL' ? 'C' : 'P') + ' ' + fmt(l.strike) + (l.exp !== D.exp ? ' · ' + dateBR(l.exp).slice(0, 5) : '') + '</span>';
-    }).join('<br>');
+    var last = -1, h = '';
+    legsPorParte(r).forEach(function(l) {
+      var p = l.parte || 0;
+      if (p !== last) { h += '<div class="cx-pt" style="color:' + pc(p) + '">' + parteNome(r, p) + '</div>'; last = p; }
+      h += '<div class="cx-pl" style="border-left-color:' + pc(p) + '"><span class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? '+' : '−') + l.qty + '</span> ' +
+        l.symbol + ' <span class="mut">' + (l.tipo === 'CALL' ? 'C' : 'P') + ' ' + fmt(l.strike) + (l.exp !== D.exp ? ' · ' + dateBR(l.exp).slice(0, 5) : '') + '</span></div>';
+    });
+    return h;
   }
   function custoTxt(r, q) {
     var v = Math.abs(r.preco) * q;
@@ -344,8 +364,29 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function rrTxt(r) { return r.rr == null ? (r.perda != null && r.perda <= 0.005 ? 'sem perda' : '—') : (r.rr >= 999 ? '∞' : '1:' + fmt(r.rr)); }
 
   var COLS = [
-    ['cid', '#'], ['nome', 'Combinação'], ['pern', 'Pernas'], ['vies', 'Viés'], ['preco', 'Custo / Crédito'], ['lucro', 'Lucro máx.'],
-    ['perda', 'Prejuízo máx.'], ['rr', 'Risco:Retorno'], ['pop', 'POP'], ['ev', 'Valor esperado'], ['vega', 'Vega (1 p.p.)'], ['bes', 'Breakeven(s)'], ['margem', 'Margem']];
+    ['cid', '#'], ['nome', 'Combinação'], ['pern', 'Pernas'], ['vies', 'Viés'], ['preco', 'Saldo montagem'], ['lucro', 'Lucro máx.'],
+    ['perda', 'Prejuízo máx.'], ['rr', 'Risco:Retorno'], ['pop', 'POP'], ['ev', 'Valor esperado'], ['vega', 'Vega (1 p.p.)'], ['bes', 'Breakeven(s)'], ['margem', 'Margem'], ['gm', 'GM (ganho/margem)'], ['gmsel', 'GM vs Selic']];
+  // GM = lucro máximo ÷ margem (sem margem, o débito pago). "vs Selic" = GM − Selic do prazo, em pontos percentuais (padrão do app)
+  var PCOR = ['#a78bfa', '#fbbf24', '#22d3ee', '#f472b6', '#86efac'];
+  function pc(i) { return PCOR[(i || 0) % PCOR.length]; }
+  function selicPer() { return D ? (Math.pow(1 + SELIC, D.dc / 365) - 1) * 100 : 0; }
+  function gm(r) { if (r.ilim_g || r.lucro == null) return null; var b = r.margem > 0 ? r.margem : (r.preco > 0 ? r.preco : 0); return b > 0 ? r.lucro / b * 100 : null; }
+  function gmSel(r) { var g = gm(r); return g == null ? null : g - selicPer(); }
+  function gmTxt(r) { if (r.ilim_g) return '∞'; var g = gm(r); return g == null ? '—' : fmt(g, 1) + '%'; }
+  function gmSelTxt(r) { var s = gmSel(r); return s == null ? '—' : '<span class="' + (s >= 0 ? 'pos' : 'neg') + '">' + (s >= 0 ? '+' : '') + fmt(s, 1) + ' p.p.</span>'; }
+  function legsPorParte(r) { return r.legs.map(function(l, i) { return [l, i]; }).sort(function(a, b) { return (a[0].parte - b[0].parte) || (a[1] - b[1]); }).map(function(x) { return x[0]; }); }
+  function nPartes(r) { return Math.max.apply(null, r.legs.map(function(l) { return l.parte || 0; })) + 1; }
+  function parteNome(r, i) {
+    if (r.partes && r.partes[i]) return r.partes[i];
+    var ls = r.legs.filter(function(l) { return (l.parte || 0) === i; }), out = [];
+    ['CALL', 'PUT'].forEach(function(tp) {
+      var m = {};
+      ls.filter(function(l) { return l.tipo === tp; }).forEach(function(l) { m[l.strike] = (m[l.strike] || 0) + (l.acao === 'C' ? 1 : -1) * l.qty; });
+      var ks = Object.keys(m).map(Number).sort(function(a, b) { return a - b; });
+      if (ks.length) out.push(nomePadrao(tp, ks, ks.map(function(k) { return m[k]; })));
+    });
+    return out.join(' + ') || ('Parte ' + (i + 1));
+  }
   var VG_NOME = {vende: 'vende vol', compra: 'compra vol', neutro: 'neutro'};
   function vegaTxt(r, q) {
     return '<span class="' + (r.vega >= 0 ? 'pos' : 'neg') + '">' + brl(r.vega * q) + '</span><span class="cx-vg ' + r.vtipo + '">' + VG_NOME[r.vtipo] + '</span>';
@@ -355,7 +396,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     spotHead(D.ticker, D.spot, D.spot_change, D.source);
     var vf = {alta: 'só montagens que vendem volatilidade', baixa: 'só montagens que compram volatilidade'}[D.vol_f];
     $('cx-info').innerHTML = '📆 <strong>' + dateBR(D.exp) + '</strong> (' + D.dc + 'd)' + (D.exp2 ? ' · calendário até ' + dateBR(D.exp2) : '') +
-      ' · VI ATM ' + fmt(D.sig, 1) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
+      ' · VI ATM ' + fmt(D.sig, 1) + '% · Selic do prazo ' + fmt(selicPer(), 2) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
       (vf ? ' · 🌡 ' + vf + (D.vol_req === 'auto' ? ' (automático pelo IV Rank)' : '') : '') +
       ' · custo ' + (D.c_min == null ? 'sem mín.' : brl(D.c_min)) + ' a ' + (D.c_max == null ? 'sem máx.' : brl(D.c_max)) +
       (D.perda_max != null ? ' · prejuízo até ' + brl(D.perda_max) : '') + ' (por ação)' +
@@ -403,7 +444,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         '<td class="' + (r.ev >= 0 ? 'pos' : 'neg') + '">' + brl(r.ev * q) + '</td>' +
         '<td>' + vegaTxt(r, q) + '</td>' +
         '<td>' + (r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') + '</td>' +
-        '<td>' + (r.margem > 0 ? brl(r.margem * q) : '—') + '</td></tr>';
+        '<td>' + (r.margem > 0 ? brl(r.margem * q) : '—') + '</td>' +
+        '<td title="Lucro máximo ÷ margem (sem margem, ÷ débito pago)">' + gmTxt(r) + '</td><td title="GM − Selic do prazo (' + fmt(selicPer(), 2) + '%)">' + gmSelTxt(r) + '</td></tr>';
     });
     return h;
   }
@@ -490,6 +532,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (k === 'rr') return r.rr == null ? 1e12 : r.rr;
     if (k === 'bes') return r.bes.length ? r.bes[0] : 0;
     if (k === 'pern') return r.legs.length;
+    if (k === 'gm') { var g = gm(r); return g == null ? (r.ilim_g ? 1e12 : -1e12) : g; }
+    if (k === 'gmsel') { var s = gmSel(r); return s == null ? (r.ilim_g ? 1e12 : -1e12) : s; }
     return r[k];
   }
   $('cx-results').addEventListener('click', function(ev) {
@@ -556,6 +600,16 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     xs.forEach(function(x, i) { g.lineTo(X(x), Y(ys[i])); }); g.lineTo(X(xs[NP]), Y(0)); g.closePath();
     g.clip(); g.fillStyle = 'rgba(52,211,153,.18)'; g.fillRect(pl, pt, cw, Y(0) - pt); g.fillStyle = 'rgba(248,113,113,.2)'; g.fillRect(pl, Y(0), cw, pt + ch - Y(0)); g.restore();
     g.strokeStyle = '#64748b'; g.beginPath(); g.moveTo(pl, Y(0)); g.lineTo(W - pr, Y(0)); g.stroke();
+    if (nPartes(r) > 1) {                                   // payoff de cada parte, fino, na cor da parte
+      g.save(); g.beginPath(); g.rect(pl, pt, cw, ch); g.clip(); g.lineWidth = 1.3;
+      for (var pi = 0; pi < nPartes(r); pi++) {
+        var fp = payoffFn({legs: r.legs.filter(function(l) { return (l.parte || 0) === pi; })});
+        g.strokeStyle = pc(pi); g.beginPath();
+        xs.forEach(function(x, i) { var y = Y(fp(x) * q); if (i) g.lineTo(X(x), y); else g.moveTo(X(x), y); });
+        g.stroke();
+      }
+      g.restore(); g.lineWidth = 1;
+    }
     g.strokeStyle = '#facc15'; g.lineWidth = 2; g.beginPath(); xs.forEach(function(x, i) { if (i) g.lineTo(X(x), Y(ys[i])); else g.moveTo(X(x), Y(ys[i])); }); g.stroke(); g.lineWidth = 1;
     g.strokeStyle = '#60a5fa'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(D.spot), pt); g.lineTo(X(D.spot), pt + ch); g.stroke(); g.setLineDash([]);
     g.fillStyle = '#60a5fa'; g.fillText('spot ' + fmt(D.spot), X(D.spot) + 3, pt + 10);
@@ -567,18 +621,28 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       strike: l.strike, entry_price: l.preco, expiration_date: l.exp}; });
   }
   function detalhe(r) {
+    if (CUR !== r) msg('');
     CUR = r; var q = lote();
     $('cx-det').style.display = 'block';
     $('cx-det-tit').textContent = '#' + r.cid + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(D.exp);
-    $('cx-det-legs').innerHTML = '<thead><tr><th>Ação</th><th>Série</th><th>Tipo</th><th>Strike</th><th>Qtd.</th><th>Preço</th><th>Vencimento</th><th>Total</th></tr></thead><tbody>' +
-      r.legs.map(function(l) {
-        return '<tr><td class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? 'COMPRA' : 'VENDE') + '</td><td>' + l.symbol + '</td><td>' + l.tipo + '</td><td>' + fmt(l.strike) +
+    var sal = function(ls) { return ls.reduce(function(a, l) { return a + (l.acao === 'V' ? 1 : -1) * l.preco * l.qty * q; }, 0); };
+    var chips = '';
+    for (var pi = 0; pi < nPartes(r); pi++) {
+      var lp = r.legs.filter(function(l) { return (l.parte || 0) === pi; }); if (!lp.length) continue;
+      var sp = sal(lp);
+      chips += '<span class="cx-chip" style="border-color:' + pc(pi) + ';color:' + pc(pi) + ';">● ' + parteNome(r, pi) + '<small>' + lp.length + ' perna(s) · ' +
+        (sp >= 0 ? 'crédito ' : 'débito ') + brl(Math.abs(sp)) + '</small></span>';
+    }
+    $('cx-det-partes').innerHTML = chips;
+    $('cx-det-legs').innerHTML = '<thead><tr><th>Parte</th><th>Ação</th><th>Série</th><th>Tipo</th><th>Strike</th><th>Qtd.</th><th>Preço</th><th>Vencimento</th><th>Total</th></tr></thead><tbody>' +
+      legsPorParte(r).map(function(l) {
+        return '<tr style="box-shadow:inset 4px 0 0 ' + pc(l.parte) + ';"><td style="color:' + pc(l.parte) + ';font-weight:700;white-space:normal;">' + parteNome(r, l.parte || 0) + '</td><td class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? 'COMPRA' : 'VENDE') + '</td><td>' + l.symbol + '</td><td>' + l.tipo + '</td><td>' + fmt(l.strike) +
           '</td><td>' + (l.qty * q) + '</td><td>' + fmt(l.preco) + ' <span class="mut">(' + (l.acao === 'C' ? 'ask' : 'bid') + ')</span></td><td>' + dateBR(l.exp) +
           '</td><td class="' + (l.acao === 'C' ? 'neg' : 'pos') + '">' + brl(l.preco * l.qty * q) + '</td></tr>';
       }).join('') + '</tbody>';
     var box = function(l, v, c) { return '<div><span>' + l + '</span><b class="' + (c || '') + '">' + v + '</b></div>'; };
     $('cx-det-mets').innerHTML =
-      box(r.preco < 0 ? 'Crédito' : 'Débito', brl(Math.abs(r.preco) * q), r.preco <= 0 ? 'pos' : 'neg') +
+      box('Saldo montagem', brl(Math.abs(r.preco) * q) + (r.preco < 0 ? ' (crédito)' : (r.preco > 0 ? ' (débito)' : '')), r.preco <= 0 ? 'pos' : 'neg') +
       box('Lucro máximo', r.ilim_g ? 'Ilimitado' : brl(r.lucro * q), 'pos') +
       box('Prejuízo máximo', r.ilim_p ? 'Ilimitado' : brl(r.perda * q), 'neg') +
       box('Risco : Retorno', rrTxt(r)) + box('POP', fmt(r.pop, 1) + '%') +
@@ -586,10 +650,12 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Vega (por 1 p.p. de VI)', brl(r.vega * q) + ' · ' + VG_NOME[r.vtipo], r.vega >= 0 ? 'pos' : 'neg') +
       box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
       box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +
+      box('GM — ganho/margem', gmTxt(r), gm(r) != null ? 'pos' : '') +
+      box('GM vs Selic (' + D.dc + ' d.c. = ' + fmt(selicPer(), 2) + '%)', gmSelTxt(r)) +
       box('Prazo', D.dc + ' d.c.') +
       (r.arbitragem ? '<div style="grid-column:1/-1;border-color:#fbbf24;"><span>⚠ Arbitragem aparente</span><b style="color:#fbbf24;font-size:.8rem;">Sem perda em nenhum preço — ' +
         (r.ultimo ? 'há pernas pelo último negócio (pregão fechado ou sem book): o preço provavelmente está defasado. ' : '') + 'Confira bid/ask antes de montar.</b></div>' : '');
-    $('cx-det-nota').textContent = 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
+    $('cx-det-nota').textContent = (nPartes(r) > 1 ? 'Linha amarela = estrutura inteira; linhas finas = payoff de cada parte (mesma cor da legenda) · ' : '') + 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
       (r.legs.some(function(l) { return l.exp > D.exp; }) ? ' · a perna de vencimento mais longo é marcada por Black-Scholes com a VI ATM (' + fmt(D.sig, 1) + '%)' : '') +
       ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
     desenha(r);
@@ -604,6 +670,12 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       window.open('/simflex?importar=1', '_blank');
     };
     $('cx-pnt').onclick = function() {
+      if (window.PntBoca) {
+        window.PntBoca.montagem({titulo: '📋 Exportar Pnt — ' + nome, lucroMax: r.ilim_g ? null : r.lucro * q, perdaMax: r.ilim_p ? null : r.perda * q,
+          txtLucro: r.ilim_g ? 'ilimitado' : brl(r.lucro * q), txtPerda: r.ilim_p ? 'ilimitado' : brl(r.perda * q),
+          pernas: L.map(function(l, i) { return {ticker: l.ticker, side: l.side, qty: l.quantity, tipo: l.opt_type, strike: l.strike, exp: l.expiration_date, preco: l.entry_price}; })});
+        return;
+      }
       var T = String.fromCharCode(9), b = $('cx-pnt');
       var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
         .concat(L.map(function(l) { return l.quantity; })).concat([r.preco.toFixed(2).replace('.', ',')]).join(T);
@@ -613,6 +685,87 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     };
     $('cx-det').scrollIntoView({behavior: 'smooth', block: 'nearest'});
   }
+  // ── Ações da estrutura aberta (mesmos botões da Simulação de Opções) ──
+  function msg(t, erro) { $('cx-msg').textContent = t || ''; $('cx-msg').style.color = erro ? '#f87171' : ''; }
+  function nomeSim(r) { return ('#' + r.cid + ' ' + (r.sub || r.nome) + ' ' + D.ticker + ' ' + dateBR(D.exp).slice(0, 5)).slice(0, 118); }
+  function salvarSim(r, producao) {
+    var q = lote();
+    var legs = r.legs.map(function(l) { return {type: l.tipo, side: l.acao === 'C' ? 'BUY' : 'SELL', qty: l.qty * q, strike: l.strike, premium: l.preco, exp: l.exp, ticker: l.symbol}; });
+    return fetch('/api/simulacao/save', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: r._simId || null, name: nomeSim(r), underlying: D.ticker, legs: legs, categoria: r._simId ? undefined : 'diaria', producao: !!producao})})
+      .then(function(x) { return x.json(); }).then(function(j) { if (j.id) r._simId = j.id; return j; });
+  }
+  function abrirEm(destino) {
+    var r = CUR; if (!r) return;
+    var w = window.open('', '_blank');
+    msg('⏳ Salvando…');
+    salvarSim(r, false).then(function(j) {
+      if (j.error || !j.id) { if (w) w.close(); msg('⚠ ' + (j.error || 'Não foi possível salvar.'), true); return; }
+      msg('✓ Salva em Simulações (Diárias)');
+      var u = destino + '?abrir=' + j.id; if (w) w.location = u; else window.location.href = u;
+    }).catch(function(e) { if (w) w.close(); msg('⚠ Falha ao salvar: ' + e, true); });
+  }
+  $('cx-sim').addEventListener('click', function() { abrirEm('/simulador'); });
+  $('cx-pay').addEventListener('click', function() { abrirEm('/payoff-live'); });
+  $('cx-est').addEventListener('click', function() { abrirEm('/simulador-estudo'); });
+  $('cx-salvar').addEventListener('click', function() {
+    var r = CUR; if (!r) return; msg('⏳ Salvando…');
+    salvarSim(r, false).then(function(j) { msg(j.error ? '⚠ ' + j.error : '✓ Salva em Simulações de Opções (lista Diárias): ' + j.name, !!j.error); })
+      .catch(function(e) { msg('⚠ Falha ao salvar: ' + e, true); });
+  });
+  $('cx-prod').addEventListener('click', function() {
+    var r = CUR; if (!r) return;
+    if (!confirm('Salvar esta operação nas tabelas de acompanhamento (página Opções)?\n\nUse quando a operação foi efetivamente lançada na bolsa. A simulação também será salva/atualizada.')) return;
+    msg('⏳ Gravando…');
+    salvarSim(r, true).then(function(j) {
+      if (j.producao_error) { msg('⚠ ' + j.producao_error, true); alert(j.producao_error); return; }
+      msg(j.error ? '⚠ ' + j.error : '✓ Gravada em produção: ' + (j.destino || 'Opções'), !!j.error);
+    }).catch(function(e) { msg('⚠ Falha ao gravar: ' + e, true); });
+  });
+  $('cx-calc').addEventListener('click', function() {
+    var r = CUR; if (!r) return;
+    var q = lote(), ls = r.legs;
+    if (ls.length > 4) {
+      alert('Esta estrutura tem ' + ls.length + ' pernas; a aba Estruturas de Cálculos trabalha com até 4.\n\nAbrindo no editor da Cadeia de Opções, que aceita qualquer número de pernas.');
+      window.open($('cx-cadeia').href, '_blank'); return;
+    }
+    var ordem = ls.slice().sort(function(a, b) { return a.tipo === b.tipo ? a.strike - b.strike : (a.tipo < b.tipo ? -1 : 1); });
+    var qb = Math.min.apply(null, ordem.map(function(l) { return l.qty * q; }));
+    var pl = {st: '1', op: 'livre', ativo: D.ticker, qty: qb, exp: D.exp, spot: D.spot.toFixed(2)}, campos = ['a', 'b', 'c', 'd'], spec = [];
+    ordem.forEach(function(l, i) {
+      var f = campos[i];
+      spec.push((l.tipo === 'CALL' ? 'C' : 'P') + ':' + ((l.acao === 'V' ? -1 : 1) * (l.qty * q / qb)));
+      pl[f === 'c' ? 'ct2' : f + 't'] = l.symbol; pl[f === 'c' ? 'ck2' : f + 'k'] = l.strike.toFixed(2); pl[f === 'c' ? 'cp2' : f + 'p'] = l.preco.toFixed(2);
+    });
+    pl.livre_legs = spec.join('|'); pl.livre_exps = ordem.map(function(l) { return l.exp; }).join('|');
+    window.open('/venda_puts?' + new URLSearchParams(pl).toString() + '#estrutura', '_blank');
+  });
+  // Atualizar: refaz a busca só com a mesma estrutura (mesmas séries) para trazer preços novos e recalcular tudo
+  function chaveLegs(r) { return r.legs.map(function(l) { return l.acao + '|' + l.symbol + '|' + l.qty; }).sort().join(';'); }
+  $('cx-atual').addEventListener('click', function() {
+    var r = CUR; if (!r || !D) return;
+    var ks = r.ks.map(function(k) { return [k - 0.005, k + 0.005]; });
+    var q = new URLSearchParams({exp: D.exp, exp2: D.exp2 || '', vies: r.vies, pop_min: '0', rr_min: '0', faixa: '40', larg: '30', vol: 'qualquer',
+      refino: JSON.stringify({cid: r.cid, sig: r.sig, ks: ks, bes: null, larg: ['', '']})});
+    if ($('cx-brapi').checked) q.set('source', 'brapi');
+    if ($('cx-mid').checked) q.set('mid', '1');
+    var b = this; b.disabled = true; b.textContent = '⏳ Atualizando…'; msg('');
+    fetch('/api/complexos/' + encodeURIComponent(D.ticker) + '?' + q.toString())
+      .then(function(x) { return x.json().then(function(j) { return {ok: x.ok, j: j}; }); })
+      .then(function(res) {
+        b.disabled = false; b.textContent = '⟳ Atualizar';
+        if (!res.ok || res.j.error) { msg('⚠ ' + (res.j.error || 'Erro ao atualizar.'), true); return; }
+        var k = chaveLegs(r), nova = res.j.rows.filter(function(x) { return chaveLegs(x) === k; })[0];
+        if (!nova) { msg('⚠ Não foi possível reprecificar: alguma série ficou sem preço (ou a estrutura deixou de atender à regra de montagem).', true); return; }
+        nova._simId = r._simId;
+        var i0 = D.rows.indexOf(r); if (i0 >= 0) D.rows[i0] = nova;
+        D.spot = res.j.spot; D.spot_change = res.j.spot_change; D.sig = res.j.sig; D.market_open = res.j.market_open;
+        render(); selIdx = LISTA.indexOf(nova); if (selIdx < 0) selIdx = null; else render();
+        detalhe(nova);
+        msg('✓ Preços atualizados (' + (res.j.market_open === false ? 'último negócio' : 'book') + ') · ' + new Date().toLocaleTimeString('pt-BR'));
+      })
+      .catch(function(e) { b.disabled = false; b.textContent = '⟳ Atualizar'; msg('⚠ Falha na requisição: ' + e, true); });
+  });
   // ── Ajuste fino ──
   var D0 = null, REF_TIT = '';
   function n2(v) { return Math.round(v * 100) / 100; }

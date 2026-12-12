@@ -9722,6 +9722,10 @@ def api_complexos(ticker):
         return e if abs((_date.fromisoformat(e) - alvo).days) <= 4 else None
 
     exp = _perto_de((request.args.get('exp') or '').strip(), exps) if request.args.get('exp') else None
+    if exp is None and request.args.get('exp'):
+        return jsonify({'error': f"O vencimento {request.args.get('exp')} não existe na cadeia de {ticker} (feriado ou sem opções). Escolha outro na lista.",
+                        'expirations': [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days, 'mensal': _is_monthly_exp(e)}
+                                        for e in exps_vis[:16]]}), 404
     if exp is None:
         exp = next((e for e in exps_vis if (_date.fromisoformat(e) - today).days >= 5), exps_vis[0])
     dc = max((_date.fromisoformat(exp) - today).days, 1)

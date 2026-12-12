@@ -181,6 +181,66 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                         <input class="form-control" id="e-d-p" type="number" step="0.01" oninput="estruturaCalc()"></div>
                 </div>
             </fieldset>
+            <fieldset id="e-legE" style="border:1px solid var(--border-color); border-radius:8px; padding:.6rem .8rem; display:none;">
+                <legend id="e-legE-lbl" style="font-size:.82rem; font-weight:700; padding:0 .4rem;">Perna E</legend>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:.5rem;">
+                    <div><label class="form-label" style="font-size:.72rem;">Ticker</label>
+                        <input class="form-control" id="e-e-t" style="text-transform:uppercase"></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Strike</label>
+                        <div style="display:flex; gap:.2rem;">
+                            <input class="form-control" id="e-e-k" type="number" step="0.01" oninput="estruturaCalc()">
+                            <button type="button" class="btn btn-secondary btn-sm" title="Escolher da cadeia de opções"
+                                    onclick="abreCadeiaPicker('e')" style="padding:.15rem .4rem;">🔎</button>
+                        </div></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Prêmio</label>
+                        <input class="form-control" id="e-e-p" type="number" step="0.01" oninput="estruturaCalc()"></div>
+                </div>
+            </fieldset>
+            <fieldset id="e-legF" style="border:1px solid var(--border-color); border-radius:8px; padding:.6rem .8rem; display:none;">
+                <legend id="e-legF-lbl" style="font-size:.82rem; font-weight:700; padding:0 .4rem;">Perna F</legend>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:.5rem;">
+                    <div><label class="form-label" style="font-size:.72rem;">Ticker</label>
+                        <input class="form-control" id="e-f-t" style="text-transform:uppercase"></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Strike</label>
+                        <div style="display:flex; gap:.2rem;">
+                            <input class="form-control" id="e-f-k" type="number" step="0.01" oninput="estruturaCalc()">
+                            <button type="button" class="btn btn-secondary btn-sm" title="Escolher da cadeia de opções"
+                                    onclick="abreCadeiaPicker('f')" style="padding:.15rem .4rem;">🔎</button>
+                        </div></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Prêmio</label>
+                        <input class="form-control" id="e-f-p" type="number" step="0.01" oninput="estruturaCalc()"></div>
+                </div>
+            </fieldset>
+            <fieldset id="e-legG" style="border:1px solid var(--border-color); border-radius:8px; padding:.6rem .8rem; display:none;">
+                <legend id="e-legG-lbl" style="font-size:.82rem; font-weight:700; padding:0 .4rem;">Perna G</legend>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:.5rem;">
+                    <div><label class="form-label" style="font-size:.72rem;">Ticker</label>
+                        <input class="form-control" id="e-g-t" style="text-transform:uppercase"></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Strike</label>
+                        <div style="display:flex; gap:.2rem;">
+                            <input class="form-control" id="e-g-k" type="number" step="0.01" oninput="estruturaCalc()">
+                            <button type="button" class="btn btn-secondary btn-sm" title="Escolher da cadeia de opções"
+                                    onclick="abreCadeiaPicker('g')" style="padding:.15rem .4rem;">🔎</button>
+                        </div></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Prêmio</label>
+                        <input class="form-control" id="e-g-p" type="number" step="0.01" oninput="estruturaCalc()"></div>
+                </div>
+            </fieldset>
+            <fieldset id="e-legH" style="border:1px solid var(--border-color); border-radius:8px; padding:.6rem .8rem; display:none;">
+                <legend id="e-legH-lbl" style="font-size:.82rem; font-weight:700; padding:0 .4rem;">Perna H</legend>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:.5rem;">
+                    <div><label class="form-label" style="font-size:.72rem;">Ticker</label>
+                        <input class="form-control" id="e-h-t" style="text-transform:uppercase"></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Strike</label>
+                        <div style="display:flex; gap:.2rem;">
+                            <input class="form-control" id="e-h-k" type="number" step="0.01" oninput="estruturaCalc()">
+                            <button type="button" class="btn btn-secondary btn-sm" title="Escolher da cadeia de opções"
+                                    onclick="abreCadeiaPicker('h')" style="padding:.15rem .4rem;">🔎</button>
+                        </div></div>
+                    <div><label class="form-label" style="font-size:.72rem;">Prêmio</label>
+                        <input class="form-control" id="e-h-p" type="number" step="0.01" oninput="estruturaCalc()"></div>
+                </div>
+            </fieldset>
         </div>
 
         {# Painel de métricas dinâmico #}
@@ -874,7 +934,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         // estratégia de origem) — usa MP_LEGS pra decidir quantas mostrar,
         // com rótulos dinâmicos (MP_LEG_LABELS) em vez dos fixos do E_CFG.
         var isMP = op === 'manejo_put' && MP_LEGS;
-        ['A', 'B', 'C', 'D'].forEach(function(l, i) {
+        ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].forEach(function(l, i) {
             var fs  = document.getElementById('e-leg' + l);
             var lbl = document.getElementById('e-leg' + l + '-lbl');
             var show = isMP ? (i < MP_LEGS.length) : !!cfg.legs[i];
@@ -972,7 +1032,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         // Vencimento PRÓPRIO desta perna (estruturas calendar/diagonal/livre): a
         // lupa abre a cadeia nele, e não no vencimento único da estrutura.
         var cfgPerna = UNI_CFG[document.getElementById('e-op').value];
-        EC.exp = (cfgPerna && cfgPerna.exps && cfgPerna.exps['ABCD'.indexOf(letra.toUpperCase())]) || '';
+        EC.exp = (cfgPerna && cfgPerna.exps && cfgPerna.exps['ABCDEFGH'.indexOf(letra.toUpperCase())]) || '';
         EC.alvo = {t: 'e-' + letra.toLowerCase() + '-t',
                    k: 'e-' + letra.toLowerCase() + '-k',
                    p: 'e-' + letra.toLowerCase() + '-p'};
@@ -1146,7 +1206,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         return op === 'livre' && U && U.cal && U.exps && U.exps.length === U.q.length;
     }
     function livreAplicaBS(pernas, U, spot) {
-        var ids = ['a', 'b', 'c', 'd'];
+        var ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
         var rr = Math.log(1 + SELIC / 100);
         var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
         var exps = U.exps.map(function(e) { return e ? new Date(e + 'T00:00:00') : null; });
@@ -1191,6 +1251,11 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         var bK = toFloat(document.getElementById('e-b-k').value), bP = toFloat(document.getElementById('e-b-p').value);
         var cK = toFloat(document.getElementById('e-c-k').value), cP = toFloat(document.getElementById('e-c-p').value);
         var dK = toFloat(document.getElementById('e-d-k').value), dP = toFloat(document.getElementById('e-d-p').value);
+        // Pernas 5 a 8 (E–H): só a estrutura livre usa (montagens dos Complexos têm até 8 séries)
+        var xK = [], xP = [];
+        ['e', 'f', 'g', 'h'].forEach(function(x) {
+            xK.push(toFloat(document.getElementById('e-' + x + '-k').value)); xP.push(toFloat(document.getElementById('e-' + x + '-p').value));
+        });
         var panel = document.getElementById('e-metrics');
         var grid  = document.getElementById('e-metrics-grid');
 
@@ -1206,7 +1271,9 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             return !!K && P != null;
         }
         var needB = UNI_CFG[op] ? UNI_CFG[op].q.length > 1 : true;
-        var ok = pernaOk(0, aK, aP) && expS &&
+        var extraOk = true;
+        if (UNI_CFG[op]) for (var xi = 4; xi < UNI_CFG[op].q.length; xi++) { if (!pernaOk(xi, xK[xi - 4], xP[xi - 4])) extraOk = false; }
+        var ok = pernaOk(0, aK, aP) && expS && extraOk &&
                  (!needB || pernaOk(1, bK, bP)) &&
                  (!needC || pernaOk(2, cK, cP)) &&
                  (!needD || pernaOk(3, dK, dP)) &&
@@ -1462,7 +1529,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             // payoff linear por partes, breakevens e extremos. Serve igualmente
             // para 1 perna (call a seco) e 4 (iron butterfly, double calendar).
             var U   = UNI_CFG[op];
-            var ksU = [aK, bK, cK, dK], psU = [aP, bP, cP, dP];
+            var ksU = [aK, bK, cK, dK].concat(xK), psU = [aP, bP, cP, dP].concat(xP);
             var pernasU = [];
             for (var ui = 0; ui < U.q.length; ui++) {
                 pernasU.push({t: U.t[ui], q: U.q[ui], K: ksU[ui], p: psU[ui]});
@@ -1784,7 +1851,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                        {t: 'CALL', s: 1,  q: 1, K: dK, prem: dP}];
         } else if (UNI_CFG[op]) {
             var U2   = UNI_CFG[op];
-            var ksU2 = [aK, bK, cK, dK], psU2 = [aP, bP, cP, dP];
+            var ksU2 = [aK, bK, cK, dK].concat(xK), psU2 = [aP, bP, cP, dP].concat(xP);
             var pernasU2 = [];
             for (var u2 = 0; u2 < U2.q.length; u2++) {
                 pernasU2.push({t: U2.t[u2], q: U2.q[u2], K: ksU2[u2], p: psU2[u2]});
@@ -1863,10 +1930,11 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                 c: (document.getElementById('e-c-t').value || '').toUpperCase(),
                 d: (document.getElementById('e-d-t').value || '').toUpperCase()
             };
+            ['e', 'f', 'g', 'h'].forEach(function(x) { tks[x] = (document.getElementById('e-' + x + '-t').value || '').toUpperCase(); });
             // legsArr segue a ordem A,B,(C),(D); uma perna STOCK, se houver,
             // usa o ativo subjacente.
             // Associa tickers na ordem das pernas de opção A,B,C,D.
-            var order = ['a', 'b', 'c', 'd'], oi = 0;
+            var order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], oi = 0;
             var lvExps = (op === 'livre' && UNI_CFG.livre && UNI_CFG.livre.exps) || null;
             window.__estruturaLegs = legsArr.map(function(l, li) {
                 if (l.t === 'STOCK') {
@@ -2030,7 +2098,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                 var by = {}; d.options.forEach(function(o) { by[(o.symbol || '').toUpperCase()] = o; });
                 if (Number(d.spot) > 0) document.getElementById('e-spot').value = Number(d.spot).toFixed(2);
                 var ok = 0, miss = 0;
-                ['a', 'b', 'c', 'd'].forEach(function(k) {
+                ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].forEach(function(k) {
                     var tEl = document.getElementById('e-' + k + '-t'), pEl = document.getElementById('e-' + k + '-p');
                     if (!tEl || !pEl) return;
                     var tk = (tEl.value || '').trim().toUpperCase();
@@ -2182,6 +2250,9 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         setV('e-b-t', (q.get('bt') || '').toUpperCase()); setV('e-b-k', q.get('bk')); setV('e-b-p', q.get('bp'));
         setV('e-c-t', (q.get('ct2') || '').toUpperCase()); setV('e-c-k', q.get('ck2')); setV('e-c-p', q.get('cp2'));
         setV('e-d-t', (q.get('dt') || '').toUpperCase());  setV('e-d-k', q.get('dk'));  setV('e-d-p', q.get('dp'));
+        ['e', 'f', 'g', 'h'].forEach(function(x) {            // pernas 5–8 (estrutura livre)
+            setV('e-' + x + '-t', (q.get(x + 't') || '').toUpperCase()); setV('e-' + x + '-k', q.get(x + 'k')); setV('e-' + x + '-p', q.get(x + 'p'));
+        });
 
         // Manejo de Put: pernas com tipo/sinal livres, vindas de mp_legs
         // (ex.: "P:-1|C:-1|C:1") e rótulos de mp_labels (separados por "|").

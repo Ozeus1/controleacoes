@@ -126,13 +126,21 @@
         btn.textContent = '← Voltar';
         btn.href = '#';
         btn.style.display = '';
+        // Volta à tela que abriu esta (FYT, Busca de Operações…): fecha a aba; se o navegador não deixar
+        // (ou não houver aba de origem), vai para a página de origem (referrer ou ?origem=), senão para a Busca.
+        var irOrigem = function() {
+            var ref = document.referrer || '';
+            if (ref && ref.indexOf(location.origin) === 0 && ref.indexOf('/simulacao_opcoes') < 0) location.href = ref;
+            else if (qs.get('origem') && qs.get('origem').charAt(0) === '/') location.href = qs.get('origem');
+            else if (history.length > 1) history.back();
+            else location.href = '/busca-operacoes-avancadas';
+        };
         btn.addEventListener('click', function(ev) {
             ev.preventDefault();
             if (window.opener && !window.opener.closed) {
                 window.close();
-                setTimeout(function() { if (history.length > 1) history.back(); }, 250);
-            } else if (history.length > 1) history.back();
-            else location.href = '/busca-operacoes-avancadas';
+                setTimeout(irOrigem, 250);      // só roda se a aba não fechou
+            } else irOrigem();
         });
     }
 })();
@@ -1772,10 +1780,10 @@ function abrirEmCalculos() {
     var ordem = legs.slice().sort(function(a, b) {
         if (a.type !== b.type) return a.type === 'STOCK' ? -1 : (b.type === 'STOCK' ? 1 : (a.type < b.type ? -1 : 1));
         return a.strike - b.strike;
-    }).slice(0, 4);
+    }).slice(0, 8);
     var pl = {st: '1', op: 'livre', ativo: ativo, qty: qtyBase, exp: expS};
     if (spotFallback) pl.spot = spotFallback.toFixed(2);
-    var spec = [], campos = ['a', 'b', 'c', 'd'];
+    var spec = [], campos = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     ordem.forEach(function(l, i) {
         var f = campos[i];
         var tp = l.type === 'STOCK' ? 'S' : (l.type === 'CALL' ? 'C' : 'P');
@@ -1789,8 +1797,8 @@ function abrirEmCalculos() {
     // Vencimento de cada perna (mesma ordem de livre_legs): sem isso a aba
     // Estruturas achava que todas vencem na mesma data.
     pl.livre_exps = ordem.map(function(l) { return l.type === 'STOCK' ? '' : (l.exp || ''); }).join('|');
-    if (legs.length > 4) {
-        alert('Esta simulação tem ' + legs.length + ' pernas; a aba Estruturas trabalha com até 4.\n\n' +
+    if (legs.length > 8) {
+        alert('Esta simulação tem ' + legs.length + ' pernas; a aba Estruturas trabalha com até 8.\n\n' +
               'Abrindo no editor da Cadeia de Opções, que aceita qualquer número de pernas.');
         editarEmCadeia();
         return;

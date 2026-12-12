@@ -206,6 +206,14 @@ def _travas(lst, kind, wmax, spot, cap):
     return _perto(out, spot, cap)
 
 
+def assinatura(legs):
+    """Formato da estrutura: pernas em ordem de (vencimento, strike, tipo) → [(0 = venc. curto | 1 = longo, tipo, lado, qtd)].
+    Duas montagens com a mesma assinatura têm a mesma "forma" de curva; só os pontos de inflexão (strikes) mudam."""
+    e0 = min(o['exp'] for _, o, _ in legs)
+    ls = sorted(legs, key=lambda x: (x[1]['exp'], x[1]['strike'], x[1]['tipo'], x[0]))
+    return [[0 if o['exp'] == e0 else 1, o['tipo'], s, q] for s, o, q in ls]
+
+
 def _merge(*mods):
     """Junta as pernas; recusa se a mesma série aparecer comprada e vendida (as pernas se anulariam)."""
     acc = {}
@@ -231,6 +239,8 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     vies_ok = params['vies']
     c_min, c_max = params['c_min'], params['c_max']
     perda_lim, pop_min, rr_min = params['perda_max'], params['pop_min'], params['rr_min']
+    ref = params.get('refino')          # ajuste fino: mesma assinatura + limites nos pontos de inflexão/BEs
+    livre = bool(ref)                   # no refino, os limites do usuário mandam (sem as travas de distância ao spot)
     calls, puts = chain_front['CALL'], chain_front['PUT']
     T = max(t_front, 1 / 365)
     ev_pts = [spot * math.exp((r - sig * sig / 2) * T + sig * math.sqrt(T) * _ND.inv_cdf((i + 0.5) / 120))
@@ -256,6 +266,18 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         legs = _merge(*mods)
         if not legs:
             return
+        if ref:
+            if assinatura(legs) != ref['sig']:
+                return
+            ks = sorted({o['strike'] for _, o, _ in legs})
+            if len(ks) != len(ref['ks']):
+                return
+            for k, lim in zip(ks, ref['ks']):
+                if lim and not (lim[0] - 1e-9 <= k <= lim[1] + 1e-9):
+                    return
+            lg = ref.get('larg')
+            if lg and not ((lg[0] is None or ks[-1] - ks[0] >= lg[0] - 1e-9) and (lg[1] is None or ks[-1] - ks[0] <= lg[1] + 1e-9)):
+                return
         key = tuple(sorted((s, o['symbol'], q) for s, o, q in legs))
         if key in vistos:
             return
@@ -269,6 +291,13 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
             return
         if m['lucro'] is not None and m['lucro'] <= 0.004:
             return                                      # nunca lucra
+        if ref and ref.get('bes'):
+            lims = ref['bes']
+            if len(m['bes']) != len(lims):
+                return
+            for b, lim in zip(m['bes'], lims):
+                if lim and not (lim[0] - 1e-9 <= b <= lim[1] + 1e-9):
+                    return
         contagem[cid] = contagem.get(cid, 0) + 1
         rows.append({'cid': cid, 'nome': COMBOS[cid][0] + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
                      'preco': preco})
@@ -341,7 +370,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     # 7 · Jade Lizard: PUT vendida + trava de baixa crédito acima
     if quer(7):
         for o in puts:
-            if not o['bid'] or o['strike'] > spot * 1.02:
+            if not o['bid'] or (not livre and o['strike'] > spot * 1.02):
                 continue
             mo = _mod([('V', o, 1)])
             for b in BC:
@@ -350,7 +379,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     # 8 · Jade Lizard invertido: CALL vendida + trava de alta crédito abaixo
     if quer(8):
         for o in calls:
-            if not o['bid'] or o['strike'] < spot * 0.98:
+            if not o['bid'] or (not livre and o['strike'] < spot * 0.98):
                 continue
             mo = _mod([('V', o, 1)])
             for a in AC:
@@ -462,9 +491,9 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         cals = []
         for o in calls:
             ob = back.get(round(o['strike'], 2))
-            if ob and o['bid'] and abs(o['strike'] / spot - 1) <= 0.06:
+            if ob and o['bid'] and (livre or abs(o['strike'] / spot - 1) <= 0.06):
                 cals.append(_mod([('V', o, 1), ('C', ob, 1)]))
-        for C_ in _perto(cals, spot, 8):
+        for C_ in _perto(cals, spot, 40 if livre else 8):
             k = C_['lo']
             for a in AC:
                 if a['hi'] <= k + 1e-9:
@@ -493,4 +522,8 @@ def linha_json(row, spot):
         'rr': (None if m['rr'] is None else (999.0 if m['rr'] == float('inf') else round(m['rr'], 2))),
         'margem': round(m['margem'], 2),
         'ultimo': any(o.get('src') == 'ultimo' for _, o, _ in legs),
+        'sig': assinatura(row['legs']),
+        'ks': sorted({o['strike'] for _, o, _ in row['legs']}),
+        # sem perda nenhuma = arbitragem aparente (quase sempre preço de último negócio defasado)
+        'arbitragem': bool(m['perda'] is not None and m['perda'] <= 0.005),
     }

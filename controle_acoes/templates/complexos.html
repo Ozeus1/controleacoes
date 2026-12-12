@@ -41,6 +41,16 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 .cx-mets b{font-size:.92rem;}
 #cx-canvas{width:100%;height:280px;display:block;background:var(--card-bg);border:1px solid var(--border-color);border-radius:8px;}
 .cx-btns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;}
+#cx-ref{border:1px dashed #a78bfa;border-radius:8px;padding:.7rem .8rem;margin-top:.8rem;}
+#cx-ref h4{margin:0 0 .35rem;font-size:.9rem;}
+.cx-rg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.45rem .8rem;margin:.35rem 0;}
+.cx-rp{background:var(--card-bg);border:1px solid var(--border-color);border-radius:7px;padding:.4rem .55rem;font-size:.74rem;}
+.cx-rp b{font-size:.78rem;} .cx-rp .mut{display:block;margin:.1rem 0 .25rem;}
+.cx-rp input{width:80px;background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:4px;padding:.15rem .3rem;font-size:.78rem;margin:0;}
+.cx-rsec{font-size:.72rem;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin-top:.5rem;display:flex;align-items:center;gap:.4rem;}
+.cx-rsec input{width:auto;margin:0;}
+#cx-ref-banner{display:none;background:rgba(167,139,250,.12);border:1px solid #a78bfa;color:#c4b5fd;border-radius:8px;padding:.5rem .8rem;font-size:.82rem;margin:.4rem 0;}
+.cx-arb{display:inline-block;background:rgba(251,191,36,.15);color:#fbbf24;border-radius:4px;padding:0 .3rem;font-size:.66rem;font-weight:700;margin-left:.3rem;}
 </style>
 {% endblock %}
 
@@ -49,6 +59,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem;">
     <h2 style="margin:0;">🧩 Complexos</h2>
     <div id="cx-spot"></div>
+    <a href="{{ url_for('complexos_ajuda') }}" target="_blank" class="btn btn-sm btn-secondary" style="margin-left:auto;">📘 Guia das combinações</a>
   </div>
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .8rem;">
     Combina <strong>duas estruturas ao mesmo tempo</strong> (travas, compra a seco, ladder, seagull, borboleta, BWB, backspread,
@@ -117,6 +128,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   <div id="cx-loading">⏳ Varrendo a cadeia e combinando as estruturas…</div>
   <div id="cx-error"></div>
   <div id="cx-info" style="font-size:.8rem;color:var(--text-secondary);"></div>
+  <div id="cx-ref-banner"></div>
   <div id="cx-resumo"></div>
   <div id="cx-det">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;">
@@ -130,6 +142,25 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       <button class="btn btn-sm btn-primary" id="cx-sf">🧩 Abrir no SimFlex</button>
       <a class="btn btn-sm btn-secondary" id="cx-cadeia" target="_blank">🔗 Editar na Cadeia de Opções</a>
       <button class="btn btn-sm btn-secondary" id="cx-pnt">📋 Exportar Pnt</button>
+    </div>
+    <div id="cx-ref">
+      <h4>🎯 Ajuste fino — variações desta estrutura</h4>
+      <div style="font-size:.76rem;color:var(--text-secondary);">Mantém o <strong>mesmo formato</strong> da curva (mesmas pernas, tipos, lados e quantidades, na mesma ordem de strikes)
+        e procura outras montagens com os <strong>pontos de inflexão</strong> (strikes onde a curva dobra) dentro das faixas abaixo. Deixe um campo vazio para não limitar.</div>
+      <div class="cx-rsec">Pontos de inflexão (strikes)</div>
+      <div class="cx-rg" id="cx-ref-ks"></div>
+      <div class="cx-rsec"><label style="display:inline-flex;gap:.35rem;align-items:center;cursor:pointer;"><input type="checkbox" id="cx-ref-usabe"> Limitar os breakevens (onde a curva cruza o zero)</label></div>
+      <div class="cx-rg" id="cx-ref-bes"></div>
+      <div class="cx-rsec">Outros limites</div>
+      <div class="cx-rg">
+        <div class="cx-rp"><b>Largura total</b><span class="mut">distância entre o 1º e o último ponto (atual <span id="cx-ref-larg-at"></span>)</span>
+          de <input type="number" step="0.01" id="cx-ref-larg-a"> a <input type="number" step="0.01" id="cx-ref-larg-b"></div>
+        <div class="cx-rp"><b>Custo (R$/ação)</b><span class="mut">positivo = débito, negativo = crédito</span>
+          de <input type="number" step="0.01" id="cx-ref-cmin"> a <input type="number" step="0.01" id="cx-ref-cmax"></div>
+        <div class="cx-rp"><b>POP mínima (%)</b><span class="mut">e prejuízo máx. (R$/ação)</span>
+          <input type="number" step="1" id="cx-ref-pop"> · <input type="number" step="0.05" id="cx-ref-perda" placeholder="sem limite"></div>
+      </div>
+      <button class="btn btn-sm btn-primary" id="cx-ref-buscar">🎯 Buscar variações</button>
     </div>
   </div>
   <div id="cx-results"></div>
@@ -189,7 +220,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
           if (res.j.expirations) vencs($('cx-exp'), res.j.expirations);
           $('cx-error').textContent = '⚠️ ' + (res.j.error || 'Erro na busca.'); $('cx-error').style.display = 'block'; return;
         }
-        D = res.j; filtroCid = null; sortKey = null; selIdx = null;
+        D = res.j; D0 = null; filtroCid = null; sortKey = null; selIdx = null;
         vencs($('cx-exp'), D.expirations, D.exp); vencs($('cx-exp2'), D.expirations, D.exp2, D.exp);
         render();
       })
@@ -221,6 +252,13 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       ' · VI ATM ' + fmt(D.sig, 1) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
       ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
       ' · valores para lote de ' + lote();
+    var bn = $('cx-ref-banner');
+    if (D.refino && D0) {
+      bn.style.display = 'block';
+      bn.innerHTML = '🎯 <strong>Ajuste fino</strong> de ' + REF_TIT + ' — <strong>' + D.total + '</strong> variação(ões) com o mesmo formato. ' +
+        '<a href="#" id="cx-ref-volta" style="color:#c4b5fd;font-weight:700;">← voltar à busca completa</a>';
+      $('cx-ref-volta').onclick = function(e) { e.preventDefault(); D = D0; D0 = null; filtroCid = null; sortKey = null; selIdx = null; $('cx-det').style.display = 'none'; render(); };
+    } else bn.style.display = 'none';
     var cont = D.contagem || {}, ks = Object.keys(cont).sort(function(a, b) { return a - b; });
     $('cx-resumo').innerHTML = ks.length ? '<span data-c="" class="' + (filtroCid == null ? 'on' : '') + '">Todas</span>' + ks.map(function(k) {
       return '<span data-c="' + k + '" class="' + (String(filtroCid) === k ? 'on' : '') + '">#' + k + ' ' + NOMES[k] + ' · ' + cont[k] + '</span>'; }).join('') : '';
@@ -240,7 +278,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     LISTA.forEach(function(r, i) {
       h += '<tr data-i="' + i + '"' + (i === selIdx ? ' class="sel"' : '') + '><td>' + r.cid + '</td><td>' + r.nome + '</td><td class="pern">' + pernasTxt(r) + '</td>' +
         '<td><span class="cx-v ' + r.vies + '">' + r.vies.toUpperCase() + '</span></td>' +
-        '<td>' + custoTxt(r, q) + (r.ultimo ? ' <span class="mut" style="font-size:.68rem;">últ.</span>' : '') + '</td>' +
+        '<td>' + custoTxt(r, q) + (r.ultimo ? ' <span class="mut" style="font-size:.68rem;">últ.</span>' : '') +
+          (r.arbitragem ? '<span class="cx-arb" title="Sem perda em nenhum preço: arbitragem aparente — quase sempre preço de último negócio defasado; confira o book">⚠ arbitragem?</span>' : '') + '</td>' +
         '<td class="pos">' + (r.ilim_g ? 'ilimitado' : brl(r.lucro * q)) + '</td>' +
         '<td class="neg">' + (r.ilim_p ? 'ilimitado' : brl(-r.perda * q)) + '</td>' +
         '<td>' + rrTxt(r) + '</td><td><strong>' + fmt(r.pop, 1) + '%</strong></td>' +
@@ -341,11 +380,14 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Valor esperado', brl(r.ev * q), r.ev >= 0 ? 'pos' : 'neg') +
       box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
       box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +
-      box('Prazo', D.dc + ' d.c.');
+      box('Prazo', D.dc + ' d.c.') +
+      (r.arbitragem ? '<div style="grid-column:1/-1;border-color:#fbbf24;"><span>⚠ Arbitragem aparente</span><b style="color:#fbbf24;font-size:.8rem;">Sem perda em nenhum preço — ' +
+        (r.ultimo ? 'há pernas pelo último negócio (pregão fechado ou sem book): o preço provavelmente está defasado. ' : '') + 'Confira bid/ask antes de montar.</b></div>' : '');
     $('cx-det-nota').textContent = 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
       (r.legs.some(function(l) { return l.exp > D.exp; }) ? ' · a perna de vencimento mais longo é marcada por Black-Scholes com a VI ATM (' + fmt(D.sig, 1) + '%)' : '') +
       ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
     desenha(r);
+    preencheRefino(r);
     var L = pernasL(r), nome = '#' + r.cid + ' ' + r.nome + ' ' + D.ticker;
     var qs = new URLSearchParams({sim: '1', ativo: D.ticker, nome: nome,
       legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')});
@@ -365,6 +407,55 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     };
     $('cx-det').scrollIntoView({behavior: 'smooth', block: 'nearest'});
   }
+  // ── Ajuste fino ──
+  var D0 = null, REF_TIT = '';
+  function n2(v) { return Math.round(v * 100) / 100; }
+  function preencheRefino(r) {
+    var passo = Math.max(0.5, n2(D.spot * 0.02));
+    $('cx-ref-ks').innerHTML = r.ks.map(function(k, i) {
+      var pernas = r.legs.filter(function(l) { return Math.abs(l.strike - k) < 0.005; }).map(function(l) {
+        return (l.acao === 'C' ? '+' : '−') + l.qty + ' ' + l.tipo + (l.exp !== D.exp ? ' (longa)' : ''); }).join(', ');
+      return '<div class="cx-rp"><b>Ponto ' + (i + 1) + '</b> · atual <b>' + fmt(k) + '</b><span class="mut">' + pernas + '</span>' +
+        'de <input type="number" step="0.01" class="cx-rk-a" value="' + n2(k - passo) + '"> a <input type="number" step="0.01" class="cx-rk-b" value="' + n2(k + passo) + '"></div>';
+    }).join('');
+    $('cx-ref-bes').innerHTML = r.bes.length ? r.bes.map(function(b, i) {
+      return '<div class="cx-rp"><b>Breakeven ' + (i + 1) + '</b> · atual <b>' + fmt(b) + '</b><span class="mut">faixa aceita</span>' +
+        'de <input type="number" step="0.01" class="cx-rb-a" value="' + n2(b - passo) + '"> a <input type="number" step="0.01" class="cx-rb-b" value="' + n2(b + passo) + '"></div>';
+    }).join('') : '<div class="mut" style="font-size:.75rem;">Esta estrutura não cruza o zero (não tem breakeven).</div>';
+    $('cx-ref-usabe').checked = false; $('cx-ref-usabe').disabled = !r.bes.length;
+    $('cx-ref-larg-at').textContent = fmt(r.ks[r.ks.length - 1] - r.ks[0]);
+    $('cx-ref-larg-a').value = ''; $('cx-ref-larg-b').value = '';
+    $('cx-ref-cmin').value = $('cx-cmin').value; $('cx-ref-cmax').value = $('cx-cmax').value;
+    $('cx-ref-pop').value = $('cx-pop').value; $('cx-ref-perda').value = $('cx-perda').value;
+  }
+  function pares(clsA, clsB) {
+    var a = document.querySelectorAll('#cx-ref .' + clsA), b = document.querySelectorAll('#cx-ref .' + clsB), out = [];
+    for (var i = 0; i < a.length; i++) out.push([a[i].value, b[i].value]);
+    return out;
+  }
+  $('cx-ref-buscar').addEventListener('click', function() {
+    var r = CUR; if (!r || !D) return;
+    var ref = {cid: r.cid, sig: r.sig, ks: pares('cx-rk-a', 'cx-rk-b'), bes: $('cx-ref-usabe').checked ? pares('cx-rb-a', 'cx-rb-b') : null,
+               larg: [$('cx-ref-larg-a').value, $('cx-ref-larg-b').value]};
+    var q = new URLSearchParams({exp: D.exp, exp2: D.exp2 || '', vies: r.vies, c_min: $('cx-ref-cmin').value, c_max: $('cx-ref-cmax').value,
+      perda_max: $('cx-ref-perda').value, pop_min: $('cx-ref-pop').value || '0', rr_min: '0',
+      faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10', refino: JSON.stringify(ref)});
+    if ($('cx-brapi').checked) q.set('source', 'brapi');
+    if ($('cx-mid').checked) q.set('mid', '1');
+    var b = this; b.disabled = true; b.textContent = '⏳ Buscando…';
+    fetch('/api/complexos/' + encodeURIComponent(D.ticker) + '?' + q.toString())
+      .then(function(x) { return x.json().then(function(j) { return {ok: x.ok, j: j}; }); })
+      .then(function(res) {
+        b.disabled = false; b.textContent = '🎯 Buscar variações';
+        if (!res.ok || res.j.error) { alert(res.j.error || 'Erro no ajuste fino.'); return; }
+        if (!D.refino) D0 = D;                        // guarda a busca completa para voltar
+        REF_TIT = '#' + r.cid + ' ' + r.nome + ' (' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')';
+        D = res.j; filtroCid = null; sortKey = null; selIdx = null; $('cx-det').style.display = 'none';
+        render();
+        $('cx-ref-banner').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      })
+      .catch(function(e) { b.disabled = false; b.textContent = '🎯 Buscar variações'; alert('Falha na requisição: ' + e); });
+  });
   contaComb();
 })();
 </script>

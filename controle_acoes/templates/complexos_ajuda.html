@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% block title %}Guia dos Complexos{% endblock %}
+{% block extra_scripts %}
+<style>
+.cxa{max-width:1100px;margin:0 auto;line-height:1.55;font-size:.92rem;}
+.cxa h2{margin:.2rem 0 .6rem;}
+.cxa h3{margin:1.6rem 0 .5rem;padding-top:.8rem;border-top:1px solid var(--border-color);font-size:1.12rem;}
+.cxa h4{margin:.9rem 0 .3rem;font-size:.95rem;color:#c4b5fd;}
+.cxa p{margin:.35rem 0;}
+.cxa ul{margin:.3rem 0 .5rem 1.2rem;padding:0;}
+.cxa li{margin:.15rem 0;}
+.cxa code,.cxa .mont{font-family:ui-monospace,Consolas,monospace;font-size:.84rem;}
+.cxa .mont{display:block;background:var(--hover-bg);border:1px solid var(--border-color);border-radius:7px;padding:.5rem .7rem;margin:.4rem 0;white-space:pre-wrap;}
+.cxa .tag{display:inline-block;border-radius:4px;padding:0 .4rem;font-size:.72rem;font-weight:700;margin-right:.25rem;vertical-align:middle;}
+.cxa .alta{background:rgba(52,211,153,.15);color:#34d399;} .cxa .baixa{background:rgba(248,113,113,.15);color:#f87171;}
+.cxa .neutro{background:rgba(96,165,250,.15);color:#93c5fd;} .cxa .cred{background:rgba(250,204,21,.15);color:#facc15;}
+.cxa .risco{background:rgba(248,113,113,.08);border-left:3px solid #f87171;padding:.4rem .7rem;border-radius:0 6px 6px 0;margin:.4rem 0;}
+.cxa .dica{background:rgba(96,165,250,.08);border-left:3px solid #60a5fa;padding:.4rem .7rem;border-radius:0 6px 6px 0;margin:.4rem 0;}
+.cxa .idx{columns:2;column-gap:2rem;font-size:.86rem;}
+.cxa .idx a{color:var(--accent-color);}
+.cxa table{border-collapse:collapse;font-size:.84rem;margin:.4rem 0;width:100%;}
+.cxa th,.cxa td{border:1px solid var(--border-color);padding:.3rem .5rem;text-align:left;vertical-align:top;}
+.cxa th{background:var(--hover-bg);}
+@media (max-width:700px){.cxa .idx{columns:1;}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card cxa" style="padding:1.3rem 1.6rem;">
+  <h2>📘 Guia dos Complexos</h2>
+  <p>A busca <strong>🧩 Complexos</strong> (Opções › Busca) monta <strong>duas estruturas ao mesmo tempo</strong> sobre a mesma cadeia de opções e avalia o
+    resultado <strong>conjunto</strong> no vencimento. A ideia é usar uma estrutura para <strong>financiar</strong>, <strong>proteger</strong> ou <strong>deslocar o breakeven</strong>
+    da outra, buscando combinações com <strong>maior probabilidade de lucro</strong> e custo próximo de zero.</p>
+
+  <h4>Índice</h4>
+  <div class="idx">
+    <a href="#metricas">Como ler as métricas</a><br>
+    <a href="#pop-ev">POP alta × valor esperado</a><br>
+    <a href="#ajuste">Ajuste fino (pontos de inflexão)</a><br>
+    <a href="#precos">Preços, último negócio e “arbitragem”</a><br>
+    <a href="#c1">#1 Trava de alta crédito + Trava de baixa débito</a><br>
+    <a href="#c2">#2 CALL a seco financiada por trava de baixa crédito</a><br>
+    <a href="#c3">#3 PUT a seco financiada por trava de alta crédito</a><br>
+    <a href="#c4">#4 Ladder de CALLs + trava de baixa crédito</a><br>
+    <a href="#c5">#5 Seagull de baixa + trava de baixa</a><br>
+    <a href="#c6">#6 Iron Condor (assimétrico)</a><br>
+    <a href="#c7">#7 Jade Lizard</a><br>
+    <a href="#c8">#8 Jade Lizard invertido</a><br>
+    <a href="#c9">#9 Borboleta financiada</a><br>
+    <a href="#c10">#10 BWB + trava de crédito</a><br>
+    <a href="#c11">#11 Backspread de CALL + trava de alta crédito</a><br>
+    <a href="#c12">#12 Escada de travas</a><br>
+    <a href="#c13">#13 Seagull de alta + trava de alta crédito</a><br>
+    <a href="#c14">#14 Booster (ratio 1×2) + trava de alta crédito</a><br>
+    <a href="#c15">#15 Calendário + trava de crédito</a>
+  </div>
+
+  <h3 id="metricas">Como ler as métricas</h3>
+  <table>
+    <tr><th style="width:22%;">Coluna</th><th>O que é</th></tr>
+    <tr><td>Custo / Crédito</td><td>Fluxo de caixa da montagem: vendas pelo <strong>bid</strong>, compras pelo <strong>ask</strong>. Crédito = você recebe; débito = você paga. Nos filtros, o custo é por ação com <strong>positivo = débito</strong> e <strong>negativo = crédito</strong>.</td></tr>
+    <tr><td>Lucro máx. / Prejuízo máx.</td><td>Maior ganho e maior perda no vencimento, em qualquer preço do ativo. “Ilimitado” quando a curva continua subindo (ou caindo) sem limite na alta.</td></tr>
+    <tr><td>Risco:Retorno</td><td>1 : (lucro máx. ÷ prejuízo máx.). Ex.: 1:0,5 = arrisca 1 para ganhar 0,5. “sem perda” quando o prejuízo máximo é zero.</td></tr>
+    <tr><td>POP</td><td>Probabilidade de terminar <strong>com lucro</strong> no vencimento, pela distribuição lognormal com a <strong>VI ATM</strong> do vencimento (a mesma em todos os strikes).</td></tr>
+    <tr><td>Valor esperado (EV)</td><td>Média do resultado no vencimento ponderada pela mesma distribuição (120 cenários de preço). EV positivo = a estrutura “paga” na média; negativo = em média perde, mesmo com POP alta.</td></tr>
+    <tr><td>Breakeven(s)</td><td>Preços em que a curva de vencimento cruza o zero.</td></tr>
+    <tr><td>Margem</td><td>Regra aproximada do SimFlex: perda ilimitada = 15% do ativo + prêmio de cada série vendida, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = prejuízo máximo + crédito; débito = sem margem. Não substitui a margem da B3/corretora.</td></tr>
+  </table>
+
+  <h3 id="pop-ev">POP alta × valor esperado</h3>
+  <p>Travas de crédito e estruturas “vendidas” aumentam a POP porque ganham em uma faixa larga de preços — mas o ganho é pequeno e a perda, quando vem, é grande.
+    Por isso uma POP de 85–90% costuma vir com <strong>EV perto de zero ou negativo</strong>: ganha pouco muitas vezes e perde muito poucas vezes.</p>
+  <div class="dica">Use os dois juntos: procure POP alta <strong>e</strong> EV ≥ 0. Clique no cabeçalho “Valor esperado” para ordenar por ele. Desconfie de EV muito alto com preços de “últ.” (último negócio).</div>
+
+  <h3 id="ajuste">Ajuste fino (pontos de inflexão)</h3>
+  <p>Ao clicar numa linha, o detalhe mostra o painel <strong>🎯 Ajuste fino</strong>. Ele procura <strong>variações da mesma estrutura</strong>:</p>
+  <ul>
+    <li><strong>Mesmo formato:</strong> mesmas pernas (tipo, compra/venda, quantidade) na mesma ordem de strikes — a curva tem a mesma “cara”.</li>
+    <li><strong>Pontos de inflexão:</strong> cada strike distinto é um ponto onde a curva dobra (sobe, desce ou fica plana). Você define a faixa aceita para cada um.
+      Ex.: numa Escada de travas de alta, os pontos 1–2 são a <em>primeira subida</em> e os pontos 3–4 a <em>segunda</em>; limitar essas faixas escolhe onde a curva sobe.</li>
+    <li><strong>Breakevens:</strong> opcional — a faixa em que a curva deve cruzar o zero (o número de breakevens precisa ser o mesmo).</li>
+    <li><strong>Largura total:</strong> distância entre o primeiro e o último ponto (ex.: a abertura das asas de uma borboleta).</li>
+    <li><strong>Custo, POP mínima e prejuízo máximo</strong> próprios do ajuste fino.</li>
+  </ul>
+  <p>O resultado substitui a tabela (faixa roxa no topo); “← voltar à busca completa” restaura a busca anterior. Dá para refinar de novo a partir de uma variação.</p>
+
+  <h3 id="precos">Preços, último negócio e “arbitragem”</h3>
+  <ul>
+    <li>Com o pregão aberto: venda pelo <strong>bid</strong>, compra pelo <strong>ask</strong>; série sem uma das pontas usa o último negócio (marcada “últ.”).</li>
+    <li>Com o pregão fechado: tudo pelo <strong>último negócio</strong> — os preços podem ser de horários diferentes e não executáveis.</li>
+    <li><strong>⚠ arbitragem?</strong> aparece quando a estrutura não perde em nenhum preço (prejuízo máximo zero). No mercado real isso quase nunca existe: é sinal de preço defasado. Confira o book antes de montar.</li>
+    <li>Checkbox <strong>mid</strong>: só com o pregão aberto; usa apenas séries com bid e ask e precifica pelo meio da boca.</li>
+  </ul>
+
+  <h3 id="c1">#1 Trava de alta crédito + Trava de baixa débito <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO ≈ 0</span></h3>
+  <span class="mont">Trava de alta crédito (PUTs): VENDE PUT K_alto · COMPRA PUT K_baixo
+Trava de baixa débito (PUTs): COMPRA PUT K_alto' · VENDE PUT K_baixo'</span>
+  <p><strong>Ideia:</strong> o crédito da trava de alta paga a trava de baixa. Conforme a posição relativa dos strikes, o resultado vira uma <strong>borboleta de PUTs</strong>
+    (lucro concentrado num ponto), um <strong>condor</strong> (lucro numa faixa) ou uma <strong>escada</strong> (lucro nos extremos).</p>
+  <ul>
+    <li><strong>Curva típica:</strong> plana (pequeno crédito) longe dos strikes e um “vale” ou “pico” entre eles.</li>
+    <li><strong>Quando usar:</strong> você espera o ativo <strong>parado</strong> ou fora de uma faixa específica e quer montar quase de graça.</li>
+    <li><strong>Por que aumenta a POP:</strong> a parte plana com crédito cobre a maior parte dos preços; o risco fica concentrado numa faixa estreita.</li>
+  </ul>
+  <div class="risco">O prejuízo fica concentrado entre os strikes (o “vale”). Se o ativo parar ali no vencimento, perde a largura da trava menos o crédito.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> os pontos de inflexão definem onde fica o vale (ou o pico). Afaste o vale do preço atual e limite os dois breakevens para escolher a faixa de risco.</div>
+
+  <h3 id="c2">#2 CALL a seco financiada por trava de baixa crédito <span class="tag alta">ALTA</span></h3>
+  <span class="mont">COMPRA CALL K1
+VENDE CALL K2 · COMPRA CALL K3     (K1 &lt; K2 &lt; K3; trava de baixa no crédito)</span>
+  <p><strong>Ideia:</strong> a trava de baixa vendida acima de K1 paga parte (ou tudo) da CALL comprada. Entre K1 e K2 você ganha como na CALL; entre K2 e K3 o ganho fica travado
+    (vira uma trava de alta); acima de K3 a CALL volta a ganhar sozinha.</p>
+  <ul>
+    <li><strong>Curva:</strong> sobe de K1 a K2, plana de K2 a K3, volta a subir acima de K3 (lucro ilimitado).</li>
+    <li><strong>Quando usar:</strong> viés de alta com volatilidade cara (a venda paga bem).</li>
+    <li><strong>Por que aumenta a POP:</strong> o breakeven cai porque o custo cai; com custo zero, a perda na queda é nula ou mínima.</li>
+  </ul>
+  <div class="risco">Se o custo não for zerado, a queda leva o débito. Entre K2 e K3 o ganho fica limitado.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> ponto 1 = início da subida (K1); pontos 2–3 = o “patamar” da trava. Aproxime K2 de K1 para financiar mais; afaste K3 para alongar o patamar.</div>
+
+  <h3 id="c3">#3 PUT a seco financiada por trava de alta crédito <span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">COMPRA PUT K1
+VENDE PUT K2 · COMPRA PUT K3       (K3 &lt; K2 &lt; K1; trava de alta no crédito)</span>
+  <p>Espelho do #2 para a queda: a trava de alta com PUTs abaixo de K1 financia a PUT comprada. Ganha na queda até K2, fica estável entre K2 e K3, volta a ganhar abaixo de K3.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> viés de baixa / proteção barata, com PUTs caras (skew alto).</li>
+  </ul>
+  <div class="risco">Na alta, perde o débito (se houver). Entre K2 e K3 o ganho fica travado.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> ponto mais alto = início do ganho na queda; os dois mais baixos = patamar da trava.</div>
+
+  <h3 id="c4">#4 Ladder de CALLs + trava de baixa crédito <span class="tag alta">ALTA MODERADA</span></h3>
+  <span class="mont">Ladder: COMPRA CALL K1 · VENDE CALL K2 · VENDE CALL K3
+Trava de baixa crédito acima de K2: VENDE CALL Ka · COMPRA CALL Kb</span>
+  <p><strong>Ideia:</strong> a escada (ladder) ganha numa subida moderada até K2–K3 e é financiada pelas vendas; a trava de baixa no crédito acrescenta crédito e,
+    pela CALL comprada Kb, ajuda a limitar parte do risco da alta forte.</p>
+  <ul>
+    <li><strong>Curva:</strong> sobe a partir de K1, fica no máximo entre K2 e K3 e cai na alta forte.</li>
+    <li><strong>Quando usar:</strong> alvo de alta definido, sem expectativa de disparada.</li>
+  </ul>
+  <div class="risco">Há mais CALLs vendidas do que compradas: a perda pode ser <strong>ilimitada</strong> na alta forte (a margem é alta). Use o filtro de prejuízo máximo para evitar.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> limite o último ponto (onde a curva começa a cair) acima do seu alvo e o breakeven superior longe do preço.</div>
+
+  <h3 id="c5">#5 Seagull de baixa + trava de baixa <span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">Seagull de baixa: COMPRA PUT K2 · VENDE PUT K1 · VENDE CALL K3   (K1 &lt; K2 &lt; K3)
++ Trava de baixa (crédito com CALLs ou débito com PUTs)</span>
+  <p><strong>Ideia:</strong> a gaivota de baixa ganha na queda entre K2 e K1, financiada pela CALL vendida em K3. A trava extra aumenta o ganho na queda (débito) ou o crédito (crédito).</p>
+  <ul>
+    <li><strong>Quando usar:</strong> viés de baixa com alvo; topo bem definido (resistência) para a CALL vendida.</li>
+  </ul>
+  <div class="risco">A CALL vendida em K3 deixa risco <strong>ilimitado na alta</strong> (a não ser que a trava de crédito compre CALL acima). Controle com prejuízo máximo.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto da CALL vendida é o “teto”; os pontos das PUTs definem a faixa de ganho na queda.</div>
+
+  <h3 id="c6">#6 Iron Condor (assimétrico) <span class="tag neutro">NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <span class="mont">Trava de alta crédito (PUTs) abaixo: VENDE PUT Kp2 · COMPRA PUT Kp1
+Trava de baixa crédito (CALLs) acima: VENDE CALL Kc1 · COMPRA CALL Kc2     (Kp2 &lt; Kc1)</span>
+  <p><strong>Ideia:</strong> duas travas de crédito, uma de cada lado; ganha o crédito total se o ativo ficar entre Kp2 e Kc1. Com larguras e distâncias diferentes, a estrutura
+    ganha um <strong>viés</strong> (protege mais um lado do que o outro).</p>
+  <ul>
+    <li><strong>Curva:</strong> platô de lucro no meio, perda limitada nas duas pontas.</li>
+    <li><strong>Por que aumenta a POP:</strong> é a estrutura de maior POP — ganha em toda a faixa central.</li>
+  </ul>
+  <div class="risco">Perda máxima = maior largura − crédito, em cada ponta. Risco de exercício antecipado nas séries americanas vendidas ITM.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> os 2 pontos centrais definem o platô (onde se ganha); os 2 externos, até onde vai a perda. Limite os breakevens para escolher a faixa de lucro.</div>
+
+  <h3 id="c7">#7 Jade Lizard <span class="tag alta">ALTA / NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <span class="mont">VENDE PUT Kp (abaixo/perto do preço)
+VENDE CALL Kc1 · COMPRA CALL Kc2     (trava de baixa crédito acima)</span>
+  <p><strong>Ideia:</strong> venda de PUT + trava de baixa no crédito. Se o crédito total ≥ largura da trava de CALLs, <strong>não há risco na alta</strong>; o risco fica só na queda (como a PUT vendida).</p>
+  <ul>
+    <li><strong>Quando usar:</strong> você aceita comprar o ativo em Kp e quer mais prêmio que a PUT sozinha.</li>
+  </ul>
+  <div class="risco">Na queda forte, perde como PUT vendida (prejuízo grande, até Kp − crédito). Margem relevante.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> ponto 1 = PUT vendida (onde começa a perda na queda); pontos 2–3 = trava de CALLs (faixa de ganho na alta).</div>
+
+  <h3 id="c8">#8 Jade Lizard invertido <span class="tag baixa">BAIXA / NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <span class="mont">VENDE CALL Kc (acima/perto do preço)
+VENDE PUT Kp2 · COMPRA PUT Kp1       (trava de alta crédito abaixo)</span>
+  <p>Espelho do #7: CALL vendida + trava de alta com PUTs no crédito. Se o crédito ≥ largura da trava de PUTs, não há risco na queda; o risco fica na alta (CALL vendida).</p>
+  <div class="risco">Risco <strong>ilimitado na alta</strong>. Indicado para quem já tem a ação (a CALL vira coberta) ou com stop definido.</div>
+
+  <h3 id="c9">#9 Borboleta financiada <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">Borboleta de CALLs: COMPRA K1 · VENDE 2× K2 · COMPRA K3   (asas iguais)
++ trava de crédito do lado do viés:
+  corpo acima do preço → trava de alta crédito (PUTs) abaixo de K1
+  corpo abaixo do preço → trava de baixa crédito (CALLs) acima de K3</span>
+  <p><strong>Ideia:</strong> a borboleta tem lucro máximo no corpo (K2) — seu alvo. A trava de crédito paga a borboleta e ainda ganha se o preço for na direção do alvo.</p>
+  <ul>
+    <li><strong>Curva:</strong> pico no alvo; patamar de pequeno ganho do lado da trava; perda limitada do outro lado.</li>
+    <li><strong>Quando usar:</strong> alvo de preço preciso para o vencimento.</li>
+  </ul>
+  <div class="risco">Se o preço for contra a trava de crédito, perde a largura dela menos o crédito.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto do corpo é o alvo — limite-o perto do preço que você espera. A “largura total” controla a abertura das asas.</div>
+
+  <h3 id="c10">#10 BWB + trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">BWB de CALLs (asa superior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K3−K2 &gt; K2−K1) + trava de alta crédito (PUTs) abaixo
+BWB de PUTs  (asa inferior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K2−K1 &gt; K3−K2) + trava de baixa crédito (CALLs) acima</span>
+  <p><strong>Ideia:</strong> a Broken Wing Butterfly costuma sair no crédito, mas tem prejuízo do lado da asa quebrada. A trava de crédito do outro lado soma crédito, que compensa
+    parte desse prejuízo e transforma o resto da curva em ganho.</p>
+  <div class="risco">O lado da asa larga continua sendo o risco (perda limitada = diferença das asas − créditos).</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto mais distante da asa larga é onde a perda estabiliza; limite-o para controlar o tamanho do prejuízo.</div>
+
+  <h3 id="c11">#11 Backspread de CALL + trava de alta crédito <span class="tag alta">ALTA EXPLOSIVA</span></h3>
+  <span class="mont">VENDE 1 CALL K1 · COMPRA 2 CALL K2   (K1 &lt; K2)
++ trava de alta crédito (PUTs) abaixo de K1</span>
+  <p><strong>Ideia:</strong> o backspread (Ratio CALL) ganha sem limite numa alta forte; a perda máxima fica em K2. A trava de alta no crédito recebe prêmio e ganha na queda moderada/estabilidade.</p>
+  <ul>
+    <li><strong>Curva:</strong> pequeno ganho na queda e na estabilidade, “vale” de perda em K2, lucro ilimitado acima do BE superior.</li>
+    <li><strong>Quando usar:</strong> volatilidade barata e expectativa de movimento forte de alta.</li>
+  </ul>
+  <div class="risco">O pior cenário é o ativo parar exatamente em K2 no vencimento.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto K2 é o fundo do vale; limite o breakeven superior para escolher a partir de onde o lucro é ilimitado (equivale à busca Ratio CALL do Trade).</div>
+
+  <h3 id="c12">#12 Escada de travas <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">De alta:  trava de alta débito (COMPRA CALL Ka · VENDE CALL Kb) + trava de alta crédito (VENDE PUT Kd · COMPRA PUT Kc), com Kd ≤ Ka
+De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa crédito (VENDE CALL · COMPRA CALL) acima</span>
+  <p><strong>Ideia:</strong> duas travas no mesmo sentido em degraus: a de crédito paga a de débito. A curva sobe em <strong>dois degraus</strong> — o primeiro já dá lucro
+    (crédito) e o segundo leva ao lucro máximo.</p>
+  <ul>
+    <li><strong>Curva:</strong> perda limitada na queda, primeira subida (trava de crédito), patamar, segunda subida (trava de débito), lucro máximo.</li>
+    <li><strong>Quando usar:</strong> viés direcional com dois alvos.</li>
+  </ul>
+  <div class="risco">Perda máxima = soma das larguras − saldo; ocorre abaixo do primeiro degrau (na de alta).</div>
+  <div class="dica"><strong>Ajuste fino:</strong> pontos 1–2 = primeira subida; pontos 3–4 = segunda subida. Escolha as faixas de cada subida (é exatamente o “subida e descida da curva”).</div>
+
+  <h3 id="c13">#13 Seagull de alta + trava de alta crédito <span class="tag alta">ALTA</span></h3>
+  <span class="mont">Seagull de alta: COMPRA CALL K2 · VENDE CALL K3 · VENDE PUT K1   (K1 &lt; K2 &lt; K3)
++ trava de alta crédito (PUTs) abaixo</span>
+  <p>Espelho do #5: a trava de alta com CALLs é financiada pela PUT vendida; a trava de crédito extra aumenta o crédito.</p>
+  <div class="risco">PUTs vendidas a mais = risco grande na queda forte. Controle com prejuízo máximo.</div>
+
+  <h3 id="c14">#14 Booster (ratio 1×2) + trava de alta crédito <span class="tag alta">ALTA MODERADA</span></h3>
+  <span class="mont">COMPRA 1 CALL K1 · VENDE 2 CALL K2   (K1 &lt; K2)
++ trava de alta crédito (PUTs) abaixo de K1</span>
+  <p><strong>Ideia:</strong> o ratio 1×2 tem lucro máximo exatamente em K2 (a “assunção” do Booster); a trava de crédito zera o custo e acrescenta ganho na estabilidade.</p>
+  <div class="risco">CALL vendida a descoberto: perda <strong>ilimitada</strong> acima do breakeven superior. Margem alta.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto K2 é o alvo (pico); limite o breakeven superior para ter folga na alta.</div>
+
+  <h3 id="c15">#15 Calendário + trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <span class="mont">VENDE CALL K (vencimento curto) · COMPRA CALL K (vencimento longo)   — o “THL”
++ trava de alta crédito (PUTs) abaixo de K, ou trava de baixa crédito (CALLs) acima de K</span>
+  <p><strong>Ideia:</strong> o calendário ganha com a passagem do tempo se o ativo ficar perto de K no primeiro vencimento; a trava de crédito põe um <strong>viés</strong> e paga parte do débito.</p>
+  <ul>
+    <li><strong>Curva:</strong> avaliada no vencimento curto; a CALL longa é marcada por Black-Scholes com a VI ATM — por isso é uma <strong>estimativa</strong>.</li>
+    <li><strong>Quando usar:</strong> VI baixa no curto/alta no longo (ou estável) e ativo lateral perto de K.</li>
+  </ul>
+  <div class="risco">Queda da VI derruba o valor da CALL longa. A estimativa depende da VI usada.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> o ponto K é o centro do calendário; os da trava definem o lado do viés.</div>
+
+  <h3>Filtros da busca</h3>
+  <table>
+    <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
+    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa).</td></tr>
+    <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
+    <tr><td>Custo mín./máx.</td><td>Preço da montagem por ação (positivo = débito, negativo = crédito). Padrão ±0,10 (custo ≈ zero). Vazio = sem limite — necessário para ver Iron Condor e Jade Lizard de crédito alto.</td></tr>
+    <tr><td>Prejuízo máx.</td><td>Por ação; preenchido, exclui as de perda ilimitada.</td></tr>
+    <tr><td>POP mínima / Retorno-risco</td><td>Corte de probabilidade e da relação lucro ÷ prejuízo.</td></tr>
+    <tr><td>Faixa de strikes / Largura</td><td>Quais strikes entram (± % do preço) e a largura máxima de cada trava (% do preço).</td></tr>
+    <tr><td>Lote</td><td>Multiplica os valores da tabela e as quantidades exportadas.</td></tr>
+  </table>
+  <p style="color:var(--text-secondary);font-size:.82rem;margin-top:1rem;">Material de apoio ao estudo — não é recomendação de investimento. Custos, impostos e margem real da corretora não estão incluídos.</p>
+</div>
+{% endblock %}

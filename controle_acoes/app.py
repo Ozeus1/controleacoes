@@ -9524,6 +9524,13 @@ def complexos():
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos)
 
 
+@app.route('/complexos/ajuda')
+@login_required
+def complexos_ajuda():
+    """Guia detalhado das combinações da Busca › Complexos."""
+    return render_template('complexos_ajuda.html')
+
+
 @app.route('/api/complexos/<ticker>')
 @login_required
 def api_complexos(ticker):
@@ -9578,6 +9585,40 @@ def api_complexos(ticker):
     larg = min(max(_num('larg', 10.0), 0.5), 30.0) / 100
     k_lo, k_hi = spot * (1 - faixa), spot * (1 + faixa)
     market_open = _b3_pregao_aberto()
+
+    # Ajuste fino (refino): variações de UMA estrutura já encontrada — mesma assinatura (forma da curva), com
+    # limites para cada ponto de inflexão (strike), para os breakevens e para a distância entre os extremos.
+    refino = None
+    if request.args.get('refino'):
+        try:
+            rj = json.loads(request.args.get('refino'))
+
+            def _lim(v):
+                if not v or len(v) != 2:
+                    return None
+                a = None if v[0] in (None, '') else float(v[0])
+                b = None if v[1] in (None, '') else float(v[1])
+                if a is None and b is None:
+                    return None
+                a = -1e9 if a is None else a
+                b = 1e9 if b is None else b
+                return [min(a, b), max(a, b)]
+            refino = {'sig': [[int(x[0]), str(x[1]), str(x[2]), int(x[3])] for x in rj['sig']],
+                      'ks': [_lim(v) for v in rj['ks']],
+                      'bes': [_lim(v) for v in rj['bes']] if rj.get('bes') else None,
+                      'larg': None}
+            lg = rj.get('larg') or [None, None]
+            if lg[0] not in (None, '') or lg[1] not in (None, ''):
+                refino['larg'] = [None if lg[0] in (None, '') else float(lg[0]), None if lg[1] in (None, '') else float(lg[1])]
+            cid_ref = int(rj['cid'])
+        except (ValueError, TypeError, KeyError, IndexError):
+            return jsonify({'error': 'Parâmetros do ajuste fino inválidos.'}), 400
+        lims = [x for x in refino['ks'] if x]
+        if lims and all(refino['ks']):
+            k_lo = min(x[0] for x in lims)
+            k_hi = max(x[1] for x in lims)
+        else:
+            k_lo, k_hi = spot * 0.6, spot * 1.4
 
     def _eff(bid, ask, last):
         last_ok = last if last >= 0.05 else None
@@ -9636,8 +9677,13 @@ def api_complexos(ticker):
     if exp2 is None and later:
         exp2 = next((e for e in later if (_date.fromisoformat(e) - _date.fromisoformat(exp)).days >= 20), later[-1])
 
+    def _no_refino(k):
+        if not refino or not all(refino['ks']):
+            return True
+        return any(a - 0.004 <= k <= b + 0.004 for a, b in refino['ks'])
+
     def _corta(lst):
-        lst = [o for o in lst if k_lo - 0.004 <= o['strike'] <= k_hi + 0.004]
+        lst = [o for o in lst if k_lo - 0.004 <= o['strike'] <= k_hi + 0.004 and _no_refino(o['strike'])]
         if len(lst) > 40:                                   # limita a varredura aos 40 strikes mais perto do spot
             lst = sorted(lst, key=lambda o: abs(o['strike'] - spot))[:40]
         return sorted(lst, key=lambda o: o['strike'])
@@ -9665,7 +9711,11 @@ def api_complexos(ticker):
     c_min, c_max = _num('c_min', None), _num('c_max', None)
     if c_min is not None and c_max is not None and c_max < c_min:
         c_min, c_max = c_max, c_min
-    params = {'sig': sig, 'wmax': spot * larg, 'combos': ids or set(_cx.COMBOS), 'vies': vies,
+    wmax = spot * larg
+    if refino:
+        ids = {cid_ref}
+        wmax = max(wmax, k_hi - k_lo)
+    params = {'sig': sig, 'wmax': wmax, 'combos': ids or set(_cx.COMBOS), 'vies': vies, 'refino': refino,
               'c_min': c_min, 'c_max': c_max, 'perda_max': _num('perda_max', None),
               'pop_min': _num('pop_min', 0.0) or 0.0, 'rr_min': _num('rr_min', 0.0) or 0.0}
     try:
@@ -9679,13 +9729,13 @@ def api_complexos(ticker):
     por_combo, saida = {}, []
     for x in rows:                                          # diversidade: no máximo 60 por combinação
         n = por_combo.get(x['cid'], 0)
-        if n >= 60:
+        if n >= (300 if refino else 60):
             continue
         por_combo[x['cid']] = n + 1
         saida.append(x)
         if len(saida) >= 300:
             break
-    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'refino': bool(refino),
                     'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc, 'exp2': exp2,
                     'expirations': exps_out, 'market_open': market_open, 'sig': round(sig * 100, 1),
                     'total': len(rows), 'contagem': {str(k): v for k, v in contagem.items()},

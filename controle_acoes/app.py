@@ -926,6 +926,13 @@ def run_migrations():
         except Exception:
             pass  # coluna já criada por outro worker
 
+    # Categoria da simulação: 'diaria' (padrão) ou 'estudo'
+    if 'categoria' not in sim_opcoes_cols and sim_opcoes_cols:
+        try:
+            cursor.execute("ALTER TABLE simulacao_opcoes ADD COLUMN categoria VARCHAR(10) NOT NULL DEFAULT 'diaria'")
+        except Exception:
+            pass  # coluna já criada por outro worker
+
     # Add iv column to simulacao_leg if missing
     cursor.execute("PRAGMA table_info(simulacao_leg)")
     sim_leg_cols = {row[1] for row in cursor.fetchall()}
@@ -2700,6 +2707,33 @@ def _iv_pct_db(v):
 app.add_template_filter(_iv_pct_db, 'iv_pct')
 
 
+def _sim_cat(v, default=None):
+    """Normaliza a categoria da simulação: 'diaria' | 'estudo' (outro valor → default)."""
+    v = (v or '').strip().lower()
+    if v in ('estudo', 'estudos'):
+        return 'estudo'
+    if v in ('diaria', 'diarias', 'diária', 'diárias'):
+        return 'diaria'
+    return default
+
+
+@app.route('/api/simulacao_opcoes/categoria', methods=['POST'])
+@login_required
+def api_simulacao_categoria():
+    """Move simulações entre as listas 'diaria' e 'estudo'. Corpo: {ids: [..], categoria: 'estudo'|'diaria'}."""
+    d = request.get_json(force=True) or {}
+    cat = _sim_cat(d.get('categoria'))
+    ids = [int(i) for i in (d.get('ids') or []) if str(i).isdigit()]
+    if not cat or not ids:
+        return jsonify({'error': 'Informe as simulações e a categoria (estudo ou diaria).'}), 400
+    sims = SimulacaoOpcoes.query.filter(
+        SimulacaoOpcoes.id.in_(ids), SimulacaoOpcoes.user_id == current_user.id).all()
+    for s in sims:
+        s.categoria = cat
+    db.session.commit()
+    return jsonify({'ok': True, 'moved': len(sims), 'categoria': cat})
+
+
 @app.route('/simulacao_opcoes')
 @login_required
 def simulacao_opcoes():
@@ -2726,7 +2760,8 @@ def simulacao_new():
             flash('Informe um nome para a simulação.', 'warning')
             return redirect(url_for('simulacao_opcoes'))
 
-        sim = SimulacaoOpcoes(user_id=current_user.id, name=name, underlying=underlying, created_at=datetime.now())
+        sim = SimulacaoOpcoes(user_id=current_user.id, name=name, underlying=underlying, created_at=datetime.now(),
+                              categoria=_sim_cat(request.form.get('categoria'), 'diaria'))
         db.session.add(sim)
         db.session.flush()
 
@@ -2773,6 +2808,7 @@ def simulacao_edit(id):
         sim.name       = request.form.get('name', '').strip()
         underlying     = request.form.get('underlying', '').strip().upper()
         sim.underlying = underlying
+        sim.categoria  = _sim_cat(request.form.get('categoria'), sim.categoria or 'diaria')
         leg_types  = request.form.getlist('leg_type')
         sides      = request.form.getlist('leg_side')
         quantities = request.form.getlist('leg_qty')
@@ -2896,6 +2932,9 @@ def api_simulacao_save():
         if not sim:
             return jsonify({'error': 'Não encontrado'}), 404
         sim.name = name; sim.underlying = underlying
+        _c = _sim_cat(d.get('categoria'))
+        if _c:
+            sim.categoria = _c           # só muda quando a tela envia a categoria
         if notes is not None:
             sim.notes = notes
         if extra is not None:
@@ -2907,6 +2946,7 @@ def api_simulacao_save():
         sim = SimulacaoOpcoes(user_id=current_user.id, name=name,
                               underlying=underlying, notes=notes or '',
                               payoff_extra=extra or '',
+                              categoria=_sim_cat(d.get('categoria'), 'diaria'),   # novas: diárias por padrão
                               created_at=datetime.now())
         db.session.add(sim); db.session.flush()
 
@@ -2969,6 +3009,7 @@ def api_simulacao_list():
             'id': s.id, 'name': s.name, 'underlying': s.underlying,
             'created_at': s.created_at.strftime('%d/%m/%y') if s.created_at else '',
             'has_notes': bool((s.notes or '').strip()),
+            'categoria': s.categoria or 'diaria',
             'legs': [{'type': l.leg_type, 'side': l.side, 'qty': l.quantity,
                       'ticker': l.ticker, 'premium': l.premium,
                       'strike': l.strike, 'exp': l.expiration.isoformat() if l.expiration else '',

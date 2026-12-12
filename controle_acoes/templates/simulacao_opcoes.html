@@ -79,6 +79,15 @@
 }
 #sim-bulk-bar.show { display:flex; }
 #sim-empty-search { display:none; padding:1rem; text-align:center; color:var(--text-secondary); font-size:.85rem; }
+.sim-cat-tabs { display:flex; gap:.3rem; margin:.7rem 0 .2rem; border-bottom:1px solid var(--border-color); }
+.sim-cat-tab {
+    background:none; border:none; border-bottom:2px solid transparent; color:var(--text-secondary);
+    padding:.4rem .9rem; font-size:.85rem; font-weight:600; cursor:pointer; margin-bottom:-1px;
+}
+.sim-cat-tab:hover { color:var(--text-primary); }
+.sim-cat-tab.active { color:var(--accent-color); border-bottom-color:var(--accent-color); }
+.sim-cat-tab .sim-count { margin-left:.35rem; }
+.sim-mv { padding:.1rem .4rem; font-size:.8rem; }
 @media (max-width:640px) {
     #sims-wrap.view-list .sim-body { grid-template-columns:minmax(0,1fr) auto; }
     #sims-wrap.view-list .sim-tk { display:none; }
@@ -147,11 +156,19 @@
     </div>
 
     <div id="sim-panel-body">
+    <div class="sim-cat-tabs" role="tablist">
+        <button type="button" class="sim-cat-tab active" id="sim-tab-diaria" onclick="simSetCat('diaria')"
+                title="Simulações do dia a dia — as que você apaga com frequência">📅 Diárias <span class="sim-count" id="sim-n-diaria">0</span></button>
+        <button type="button" class="sim-cat-tab" id="sim-tab-estudo" onclick="simSetCat('estudo')"
+                title="Simulações de estudo — guardadas, raramente apagadas">📚 Estudo <span class="sim-count" id="sim-n-estudo">0</span></button>
+    </div>
     <div id="sim-bulk-bar">
         <label style="display:flex; align-items:center; gap:.35rem; cursor:pointer;">
             <input type="checkbox" id="sim-select-all" onchange="simToggleAll(this.checked)"> Selecionar todas
         </label>
         <span id="sim-selected-count">0 selecionada(s)</span>
+        <button type="button" class="btn btn-sm btn-secondary" id="sim-bulk-move-btn"
+                disabled onclick="simBulkMove()">📚 Mover para Estudo</button>
         <button type="button" class="btn btn-sm btn-danger" id="sim-bulk-delete-btn"
                 disabled onclick="simBulkDelete()">🗑️ Excluir selecionadas</button>
     </div>
@@ -159,6 +176,7 @@
     <div id="sims-wrap" class="view-card">
         {% for s in sims %}
         <div class="sim-item {{ 'active' if sim and sim.id == s.id else '' }}" data-id="{{ s.id }}"
+             data-cat="{{ s.categoria or 'diaria' }}"
              data-href="{{ url_for('simulacao_edit', id=s.id) }}"
              onclick="simItemClick(event, {{ s.id }})">
             <input type="checkbox" class="sim-check" data-id="{{ s.id }}"
@@ -171,6 +189,8 @@
                 </div>
             </div>
             <div class="sim-actions">
+            <button type="button" class="btn btn-sm btn-secondary sim-mv" data-id="{{ s.id }}"
+                    onclick="event.stopPropagation(); simMover([{{ s.id }}])"></button>
             {% if s.underlying %}
             <button type="button" class="btn btn-sm" title="Gráfico {{ s.underlying }}"
                     style="padding:.1rem .4rem; font-size:.8rem; background:#3b82f6; color:white;"
@@ -187,6 +207,7 @@
         {% endfor %}
     </div>
     <div id="sim-empty-search">Nenhuma simulação encontrada.</div>
+    <div id="sim-empty-cat" style="display:none;padding:1rem;text-align:center;color:var(--text-secondary);font-size:.85rem;"></div>
     </div>{# /sim-panel-body #}
 </div>
 <script>
@@ -218,15 +239,73 @@
         document.getElementById('sim-panel-toggle').setAttribute('aria-expanded', String(!collapse));
         try { localStorage.setItem('sim_list_collapsed', collapse ? '1' : '0'); } catch (e) {}
     };
+    // ── Categorias: Diárias (padrão) | Estudo ──
+    var CAT = {{ ((sim.categoria or 'diaria') if sim else 'diaria')|tojson }};
+    var NOME = {diaria: 'Diárias', estudo: 'Estudo'};
+    var ICONE = {diaria: '📅', estudo: '📚'};
+    function outra(c) { return c === 'estudo' ? 'diaria' : 'estudo'; }
+    function itens() { return Array.prototype.slice.call(wrap.querySelectorAll('.sim-item')); }
+    function pintaBotoes() {
+        itens().forEach(function(it) {
+            var b = it.querySelector('.sim-mv'), dest = outra(it.dataset.cat);
+            if (!b) return;
+            b.textContent = ICONE[dest];
+            b.title = 'Mover para ' + NOME[dest];
+        });
+        var bb = document.getElementById('sim-bulk-move-btn');
+        bb.textContent = ICONE[outra(CAT)] + ' Mover para ' + NOME[outra(CAT)];
+    }
+    function contaAbas() {
+        var n = {diaria: 0, estudo: 0};
+        itens().forEach(function(it) { n[it.dataset.cat] = (n[it.dataset.cat] || 0) + 1; });
+        document.getElementById('sim-n-diaria').textContent = n.diaria;
+        document.getElementById('sim-n-estudo').textContent = n.estudo;
+        return n;
+    }
     window.simFiltra = function(q) {
-        q = (q || '').trim().toLowerCase();
-        var vis = 0;
-        wrap.querySelectorAll('.sim-item').forEach(function(it) {
-            var ok = !q || it.textContent.toLowerCase().indexOf(q) !== -1;
+        if (typeof q === 'string') simFiltra._q = q;
+        var termo = (simFiltra._q || '').trim().toLowerCase(), vis = 0, naCat = 0;
+        itens().forEach(function(it) {
+            var daCat = it.dataset.cat === CAT;
+            if (daCat) naCat++;
+            var ok = daCat && (!termo || it.textContent.toLowerCase().indexOf(termo) !== -1);
             it.style.display = ok ? '' : 'none';
             if (ok) vis++;
         });
-        document.getElementById('sim-empty-search').style.display = vis ? 'none' : 'block';
+        var eb = document.getElementById('sim-empty-search'), ec = document.getElementById('sim-empty-cat');
+        eb.style.display = (naCat && !vis) ? 'block' : 'none';
+        ec.style.display = naCat ? 'none' : 'block';
+        ec.textContent = 'Nenhuma simulação em ' + NOME[CAT] + '. Use o botão ' + ICONE[outra(CAT)] + ' de uma simulação para movê-la para cá.';
+    };
+    window.simSetCat = function(c) {
+        CAT = c;
+        document.getElementById('sim-tab-diaria').classList.toggle('active', c === 'diaria');
+        document.getElementById('sim-tab-estudo').classList.toggle('active', c === 'estudo');
+        wrap.querySelectorAll('.sim-check').forEach(function(x) { x.checked = false; });   // seleção não atravessa abas
+        pintaBotoes(); simFiltra(); simUpdateBulkBar();
+    };
+    // Move para a outra lista (uma ou várias) e atualiza a tela sem recarregar
+    window.simMover = function(ids) {
+        if (!ids.length) return;
+        var dest = outra(CAT);
+        fetch('{{ url_for("api_simulacao_categoria") }}', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ids: ids, categoria: dest})
+        }).then(function(r) { return r.json(); }).then(function(d) {
+            if (d.error) { alert(d.error); return; }
+            ids.forEach(function(id) {
+                var it = wrap.querySelector('.sim-item[data-id="' + id + '"]');
+                if (it) it.dataset.cat = dest;
+            });
+            wrap.querySelectorAll('.sim-check').forEach(function(x) { x.checked = false; });
+            contaAbas(); pintaBotoes(); simFiltra(); simUpdateBulkBar();
+        }).catch(function() { alert('Falha ao mover. Tente novamente.'); });
+    };
+    window.simBulkMove = function() {
+        var ids = Array.prototype.slice.call(wrap.querySelectorAll('.sim-check'))
+            .filter(function(c) { return c.checked; })
+            .map(function(c) { return parseInt(c.dataset.id, 10); });
+        simMover(ids);
     };
     (function() {
         var c = null;
@@ -247,16 +326,23 @@
         if (el) window.location = el.dataset.href;
     };
 
+    // só as simulações visíveis (aba atual + filtro) entram na seleção em massa
+    function checksVisiveis() {
+        return Array.prototype.slice.call(wrap.querySelectorAll('.sim-item')).filter(function(it) {
+            return it.style.display !== 'none';
+        }).map(function(it) { return it.querySelector('.sim-check'); });
+    }
     window.simToggleAll = function(checked) {
-        wrap.querySelectorAll('.sim-check').forEach(function(c) { c.checked = checked; });
+        checksVisiveis().forEach(function(c) { c.checked = checked; });
         simUpdateBulkBar();
     };
 
     window.simUpdateBulkBar = function() {
-        var checks = Array.prototype.slice.call(wrap.querySelectorAll('.sim-check'));
+        var checks = checksVisiveis();
         var n = checks.filter(function(c) { return c.checked; }).length;
         document.getElementById('sim-selected-count').textContent = n + ' selecionada(s)';
         document.getElementById('sim-bulk-delete-btn').disabled = n === 0;
+        document.getElementById('sim-bulk-move-btn').disabled = n === 0;
         document.getElementById('sim-select-all').checked = n > 0 && n === checks.length;
     };
 
@@ -284,6 +370,8 @@
     var saved = null;
     try { saved = localStorage.getItem('sim_view_mode'); } catch (e) {}
     simSetView(saved === 'list' ? 'list' : 'card');
+    simSetCat(CAT);          // abre na lista das Diárias (ou na do estudo, ao editar uma simulação de estudo)
+    contaAbas();
 })();
 </script>
 {% endif %}
@@ -300,6 +388,13 @@
                 <label>Nome / Descrição</label>
                 <input type="text" name="name" required placeholder="Ex: Borboleta PETR4 Mai/25"
                        value="{{ sim.name if sim else '' }}" style="width:100%;" oninput="scheduleRedraw()">
+            </div>
+            <div class="form-group" style="flex:1; min-width:130px; margin-bottom:0;">
+                <label title="Diárias: simulações do dia a dia, apagadas com frequência · Estudo: guardadas, raramente apagadas">Lista</label>
+                <select name="categoria" style="width:100%;">
+                    <option value="diaria" {{ 'selected' if not sim or (sim.categoria or 'diaria') == 'diaria' else '' }}>📅 Diárias</option>
+                    <option value="estudo" {{ 'selected' if sim and sim.categoria == 'estudo' else '' }}>📚 Estudo</option>
+                </select>
             </div>
             <div class="form-group" style="flex:1; min-width:120px; margin-bottom:0;">
                 <label>Ativo Subjacente</label>

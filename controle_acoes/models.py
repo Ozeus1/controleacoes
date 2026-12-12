@@ -466,6 +466,7 @@ class SimulacaoOpcoes(db.Model):
     underlying   = db.Column(db.String(15), default='')
     notes        = db.Column(db.Text, default='')   # anotações do usuário — não faz parte da estrutura, não vai para produção
     payoff_extra = db.Column(db.Text, default='')   # JSON da tela Payoff: marcadores de preço + resultado do scanner de barreiras
+    categoria    = db.Column(db.String(10), default='diaria')   # 'diaria' (apagadas com frequência) | 'estudo' (guardadas)
     created_at   = db.Column(db.DateTime, default=datetime.now)
     legs = db.relationship('SimulacaoLeg', backref='simulacao', lazy=True,
                            cascade='all, delete-orphan',

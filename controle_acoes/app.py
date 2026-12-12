@@ -9524,6 +9524,54 @@ def complexos():
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos)
 
 
+_IVREG_CACHE = {}
+
+
+def _iv_regime(ticker, uid, token=None):
+    """Regime de volatilidade do ativo pelo IV Rank (1 ano; senão IV Percentil) da OpLab, com o Ranking de Volatilidade
+    como reserva: ≥ 50 = alta (favorece vender volatilidade), < 30 = baixa (favorece comprar), entre os dois = média.
+    Cache de 10 min."""
+    t = ticker.strip().upper()
+    hit = _IVREG_CACHE.get((uid, t))
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    ivr = ivp = vol = None
+    tk = token or Settings.get_value('oplab_token', user_id=uid)
+    if tk:
+        try:
+            d = _oplab_get_json(f'/market/instruments/{t}', tk, timeout=8)
+            if isinstance(d, list):
+                d = d[0] if d else {}
+            ivr, ivp, vol, _a, _b = _oplab_extract_iv(dict(d or {}))
+        except Exception:
+            pass
+    fonte = 'oplab'
+    if ivr is None and ivp is None:
+        fonte = 'ranking'
+        try:
+            row = RankingVol.query.filter_by(user_id=uid, ticker=t).first()
+            if row:
+                ivr, ivp, vol = row.iv_rank, row.iv_percentil, vol or row.vol_impl
+        except Exception:
+            pass
+    ref = ivr if ivr is not None else ivp
+    regime = None if ref is None else ('alta' if ref >= 50 else ('baixa' if ref < 30 else 'media'))
+    out = {'ivr': ivr, 'ivp': ivp, 'iv': vol, 'regime': regime, 'fonte': fonte if ref is not None else None}
+    _IVREG_CACHE[(uid, t)] = (time.time(), out)
+    return out
+
+
+@app.route('/api/complexos-info/<ticker>')
+@login_required
+def api_complexos_info(ticker):
+    """Cotação e regime de volatilidade do ativo (para a tela dos Complexos escalar os filtros pelo preço)."""
+    ticker = ticker.strip().upper()
+    spot, chg = _spot_fyt(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': chg, 'vol': _iv_regime(ticker, current_user.id)})
+
+
 @app.route('/complexos/ajuda')
 @login_required
 def complexos_ajuda():
@@ -9539,7 +9587,9 @@ def api_complexos(ticker):
     com ≥ 20 d.c. de diferença) · combos = ids separados por vírgula (vazio = todos) · vies = qualquer|alta|baixa|neutro ·
     c_min/c_max = preço por ação (positivo = débito, negativo = crédito; vazio = sem limite) · perda_max (R$/ação) ·
     pop_min (%) · rr_min (lucro máx. ÷ prejuízo máx.) · faixa (% do spot para os strikes) · larg (% do spot,
-    largura máxima das travas) · source=brapi · mid=1."""
+    largura máxima das travas) · source=brapi · mid=1 · c_min_pct/c_max_pct/perda_pct = os mesmos limites em % do spot
+    (usados quando c_min/c_max/perda_max não vêm) · vol = qualquer|alta|baixa|auto (alta = só montagens que vendem
+    volatilidade; baixa = só as que compram; auto = pelo IV Rank do ativo)."""
     import complexos_engine as _cx
     ticker = ticker.strip().upper()
     usar_brapi = request.args.get('source') == 'brapi'
@@ -9709,6 +9759,19 @@ def api_complexos(ticker):
     if vies not in ('qualquer', 'alta', 'baixa', 'neutro'):
         vies = 'qualquer'
     c_min, c_max = _num('c_min', None), _num('c_max', None)
+    if c_min is None and _num('c_min_pct', None) is not None:
+        c_min = round(spot * _num('c_min_pct', 0) / 100, 2)
+    if c_max is None and _num('c_max_pct', None) is not None:
+        c_max = round(spot * _num('c_max_pct', 0) / 100, 2)
+    perda_max = _num('perda_max', None)
+    if perda_max is None and _num('perda_pct', None) is not None:
+        perda_max = round(spot * _num('perda_pct', 0) / 100, 2)
+    vol_req = (request.args.get('vol') or 'qualquer').strip().lower()
+    vol_reg = _iv_regime(ticker, current_user.id, token)
+    if vol_req == 'auto':
+        vol_f = vol_reg['regime'] if vol_reg['regime'] in ('alta', 'baixa') else 'qualquer'
+    else:
+        vol_f = vol_req if vol_req in ('alta', 'baixa') else 'qualquer'
     if c_min is not None and c_max is not None and c_max < c_min:
         c_min, c_max = c_max, c_min
     wmax = spot * larg
@@ -9716,7 +9779,7 @@ def api_complexos(ticker):
         ids = {cid_ref}
         wmax = max(wmax, k_hi - k_lo)
     params = {'sig': sig, 'wmax': wmax, 'combos': ids or set(_cx.COMBOS), 'vies': vies, 'refino': refino,
-              'c_min': c_min, 'c_max': c_max, 'perda_max': _num('perda_max', None),
+              'c_min': c_min, 'c_max': c_max, 'perda_max': perda_max, 'vol': vol_f,
               'pop_min': _num('pop_min', 0.0) or 0.0, 'rr_min': _num('rr_min', 0.0) or 0.0}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
@@ -9739,6 +9802,8 @@ def api_complexos(ticker):
                     'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc, 'exp2': exp2,
                     'expirations': exps_out, 'market_open': market_open, 'sig': round(sig * 100, 1),
                     'total': len(rows), 'contagem': {str(k): v for k, v in contagem.items()},
+                    'vol_reg': vol_reg, 'vol_req': vol_req, 'vol_f': vol_f, 'c_min': c_min, 'c_max': c_max,
+                    'perda_max': perda_max,
                     'rows': [_cx.linha_json(x, spot) for x in saida]})
 
 

@@ -29,7 +29,18 @@ COMBOS = {
     13: ('Seagull de alta + trava de alta crédito', '+CALL K2 −CALL K3 −PUT K1 + trava de alta crédito (PUT)'),
     14: ('Booster (ratio 1×2) + trava de alta crédito', '+1 C K1 −2 C K2 + trava de alta crédito (PUT) abaixo'),
     15: ('Calendário + trava de crédito', 'vende CALL curta / compra CALL longa no mesmo strike + trava de crédito (2 vencimentos)'),
+    16: ('Strangle/Straddle vendido + borboleta(s)', '−PUT Kp −CALL Kc (Kp ≤ Kc); o crédito paga uma borboleta de CALLs acima e/ou de PUTs abaixo, na sequência da curva de ganho'),
+    17: ('Strangle/Straddle vendido + trava', '−PUT −CALL + trava de alta ou de baixa (crédito ou débito)'),
+    18: ('Strangle/Straddle comprado financiado por travas de crédito', '+PUT +CALL + trava de alta crédito (PUTs) abaixo e/ou de baixa crédito (CALLs) acima'),
+    19: ('Slide estrutural + trava', 'Slide de CALL (+K1 −K2 −K3) ou de PUT (+K3 −K2 −K1) + trava de alta ou de baixa (crédito ou débito)'),
+    20: ('Strap / Strip + trava de crédito', 'Strap (+2 CALL +1 PUT) ou Strip (+1 CALL +2 PUT) no mesmo strike, financiado por trava(s) de crédito'),
+    21: ('Strangle de cobertura + 1 ou 2 travas', '−CALL Kc −PUT Kp (Kc < Kp) + asa comprada + 1× ou 2× trava de alta ou de baixa'),
+    22: ('Opção ITM comprada financiada por strangle/straddle vendido', '+CALL ITM (alta) ou +PUT ITM (baixa) + −PUT −CALL'),
 }
+
+# trava → (viés, nome)
+TRV = {'AC': ('alta', 'trava de alta crédito'), 'AD': ('alta', 'trava de alta débito'),
+       'BC': ('baixa', 'trava de baixa crédito'), 'BD': ('baixa', 'trava de baixa débito')}
 
 
 def ncdf(x):
@@ -88,6 +99,23 @@ def _payoff_fn(legs, spot, r, t_front, sig_default):
             tot += w * (val - px)
         return tot
     return f
+
+
+def vega_legs(legs, spot, r, sig):
+    """Vega líquido da montagem por ação (R$ por 1,00 de volatilidade; ÷100 = por ponto percentual).
+    Positivo = compra volatilidade (ganha se a VI subir); negativo = vende volatilidade."""
+    tot = 0.0
+    for s, o, q in legs:
+        tot += (1 if s == 'C' else -1) * q * vega_bs(spot, o['strike'], o['T'], sig, r)
+    return tot
+
+
+def vega_bs(S, K, T, v, r):
+    if T <= 0 or v <= 0 or S <= 0 or K <= 0:
+        return 0.0
+    sq = v * math.sqrt(T)
+    d1 = (math.log(S / K) + (r + v * v / 2) * T) / sq
+    return S * math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) * math.sqrt(T)
 
 
 def _lognorm_cdf(S, spot, mu, sd):
@@ -206,6 +234,73 @@ def _travas(lst, kind, wmax, spot, cap):
     return _perto(out, spot, cap)
 
 
+def _perto_de(mods, x, cap, key=None):
+    key = key or (lambda m: (m['lo'] + m['hi']) / 2)
+    return sorted(mods, key=lambda m: abs(key(m) - x))[:cap]
+
+
+def _escala(m, x):
+    """Mesma estrutura com as quantidades multiplicadas (2× a trava)."""
+    return m if x == 1 else _mod([(s, o, q * x) for s, o, q in m['legs']])
+
+
+def _strangles(puts, calls, spot, wmax, vendido, livre, cap):
+    """Strangles/straddles (PUT Kp ≤ CALL Kc) em volta do spot; vendido = −PUT −CALL, senão +PUT +CALL."""
+    out = []
+    lado = 'V' if vendido else 'C'
+    for p in puts:
+        if not (p['bid'] if vendido else p['ask']):
+            continue
+        if not livre and p['strike'] > spot * 1.03:
+            continue
+        for c in calls:
+            if c['strike'] < p['strike'] - 1e-9 or c['strike'] - p['strike'] > 2 * wmax + 1e-9:
+                continue
+            if not (c['bid'] if vendido else c['ask']):
+                continue
+            if not livre and c['strike'] < spot * 0.97:
+                continue
+            m = _mod([(lado, p, 1), (lado, c, 1)])
+            m['kp'], m['kc'] = p['strike'], c['strike']
+            m['nome'] = ('Straddle' if abs(c['strike'] - p['strike']) < 0.011 else 'Strangle') + (' vendido' if vendido else ' comprado')
+            out.append(m)
+    return _perto(out, spot, cap)
+
+
+def _borboletas(lst, wmax):
+    """Borboletas compradas de asas iguais (+1 −2 +1)."""
+    out = []
+    n = len(lst)
+    for i in range(n):
+        for j in range(i + 1, n):
+            for k in range(j + 1, n):
+                a, b, c = lst[i], lst[j], lst[k]
+                w1, w2 = b['strike'] - a['strike'], c['strike'] - b['strike']
+                if w2 - w1 > 0.011:
+                    break
+                if abs(w2 - w1) <= 0.011 and w1 <= wmax + 1e-9 and a['ask'] and c['ask'] and b['bid']:
+                    out.append(_mod([('C', a, 1), ('V', b, 2), ('C', c, 1)]))
+    return out
+
+
+def _slides(lst, tipo, wmax):
+    """Slide estrutural: CALL +K1 −K2 −K3 (strikes crescentes); PUT +K3 −K2 −K1 (decrescentes)."""
+    out = []
+    n = len(lst)
+    for i in range(n):
+        for j in range(i + 1, n):
+            for k in range(j + 1, n):
+                a, b, c = lst[i], lst[j], lst[k]
+                if c['strike'] - a['strike'] > 2 * wmax + 1e-9:
+                    break
+                if tipo == 'CALL':
+                    if a['ask'] and b['bid'] and c['bid']:
+                        out.append(_mod([('C', a, 1), ('V', b, 1), ('V', c, 1)]))
+                elif c['ask'] and b['bid'] and a['bid']:
+                    out.append(_mod([('C', c, 1), ('V', b, 1), ('V', a, 1)]))
+    return out
+
+
 def assinatura(legs):
     """Formato da estrutura: pernas em ordem de (vencimento, strike, tipo) → [(0 = venc. curto | 1 = longo, tipo, lado, qtd)].
     Duas montagens com a mesma assinatura têm a mesma "forma" de curva; só os pontos de inflexão (strikes) mudam."""
@@ -239,6 +334,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     vies_ok = params['vies']
     c_min, c_max = params['c_min'], params['c_max']
     perda_lim, pop_min, rr_min = params['perda_max'], params['pop_min'], params['rr_min']
+    vol_f = params.get('vol') or 'qualquer'     # alta = só quem vende vol (vega ≤ faixa neutra); baixa = só quem compra
     ref = params.get('refino')          # ajuste fino: mesma assinatura + limites nos pontos de inflexão/BEs
     livre = bool(ref)                   # no refino, os limites do usuário mandam (sem as travas de distância ao spot)
     calls, puts = chain_front['CALL'], chain_front['PUT']
@@ -253,8 +349,9 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     BC = _travas(calls, 'BC', wmax, spot, CAP)
 
     rows, vistos, contagem = [], set(), {}
+    vband = 0.10 * vega_bs(spot, spot, t_front, sig, r)      # |vega| abaixo de 10% do vega de 1 opção ATM = neutro
 
-    def tenta(cid, vies, mods, extra=None, calendario=False):
+    def tenta(cid, vies, mods, extra=None, calendario=False, sub=None):
         if vies_ok != 'qualquer' and vies != vies_ok:
             return
         net = sum(m['net'] for m in mods)
@@ -282,7 +379,14 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         if key in vistos:
             return
         vistos.add(key)
+        vg = vega_legs(legs, spot, r, sig)
+        if vol_f == 'alta' and vg > vband:
+            return
+        if vol_f == 'baixa' and vg < -vband:
+            return
         m = avalia(legs, spot, r, sig, t_front, ev_pts, calendario)
+        m['vega'] = vg
+        m['vtipo'] = 'vende' if vg < -vband else ('compra' if vg > vband else 'neutro')
         if perda_lim is not None and (m['perda'] is None or m['perda'] > perda_lim + 1e-9):
             return
         if m['pop'] * 100 < pop_min - 1e-9:
@@ -300,7 +404,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     return
         contagem[cid] = contagem.get(cid, 0) + 1
         rows.append({'cid': cid, 'nome': COMBOS[cid][0] + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
-                     'preco': preco})
+                     'preco': preco, 'sub': sub})
 
     def quer(cid):
         return cid in combos
@@ -502,6 +606,123 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 if b['lo'] >= k - 1e-9:
                     tenta(15, 'baixa', [C_, b], ' (trava de baixa crédito)', calendario=True)
 
+    # ── combinações com strangle/straddle, slide, strap/strip e strangle de cobertura ──
+    cache = {}
+
+    def sv():                                   # strangles/straddles vendidos (compartilhados por 16, 17 e 22)
+        if 'sv' not in cache:
+            cache['sv'] = _strangles(puts, calls, spot, wmax, True, livre, 30)
+        return cache['sv']
+
+    def trv(cap):                               # as 4 travas, só as mais perto do spot
+        k = 'tr%d' % cap
+        if k not in cache:
+            cache[k] = [(t, _perto(lst, spot, cap)) for t, lst in (('AC', AC), ('AD', AD), ('BC', BC), ('BD', BD))]
+        return cache[k]
+
+    lo_k = lambda m: m['lo']
+    hi_k = lambda m: m['hi']
+    # 16 · strangle/straddle vendido pagando borboleta(s) na sequência da curva de ganho
+    if quer(16):
+        bfc, bfp = _borboletas(calls, wmax), _borboletas(puts, wmax)
+        for S_ in sv():
+            up = _perto_de([b for b in bfc if b['lo'] > S_['kc'] + 1e-9], S_['kc'], 12, lo_k)
+            dn = _perto_de([b for b in bfp if b['hi'] < S_['kp'] - 1e-9], S_['kp'], 12, hi_k)
+            for b in up:
+                tenta(16, 'alta', [S_, b], ' (borboleta de CALLs acima)', sub=S_['nome'] + ' + borboleta de CALLs acima')
+            for b in dn:
+                tenta(16, 'baixa', [S_, b], ' (borboleta de PUTs abaixo)', sub=S_['nome'] + ' + borboleta de PUTs abaixo')
+            for b in up[:8]:
+                for c in dn[:8]:
+                    tenta(16, 'neutro', [S_, b, c], ' (duas borboletas)', sub=S_['nome'] + ' + borboletas dos dois lados')
+    # 17 · strangle/straddle vendido + trava (4 tipos)
+    if quer(17):
+        for S_ in sv():
+            for t, lst in trv(45):
+                v, nm = TRV[t]
+                for x in lst:
+                    tenta(17, v, [S_, x], ' (' + nm + ')', sub=S_['nome'] + ' + ' + nm)
+    # 18 · strangle/straddle comprado financiado por travas de crédito
+    if quer(18):
+        for S_ in _strangles(puts, calls, spot, wmax, False, livre, 30):
+            ab = _perto_de([a for a in AC if a['hi'] <= S_['kp'] + 1e-9], S_['kp'], 15, hi_k)
+            ac = _perto_de([b for b in BC if b['lo'] >= S_['kc'] - 1e-9], S_['kc'], 15, lo_k)
+            for a in ab:
+                tenta(18, 'alta', [S_, a], ' (trava de alta crédito abaixo)', sub=S_['nome'] + ' + trava de alta crédito abaixo')
+            for b in ac:
+                tenta(18, 'baixa', [S_, b], ' (trava de baixa crédito acima)', sub=S_['nome'] + ' + trava de baixa crédito acima')
+            for a in ab[:10]:
+                for b in ac[:10]:
+                    tenta(18, 'neutro', [S_, a, b], ' (duas travas de crédito)', sub=S_['nome'] + ' + travas de crédito dos dois lados')
+    # 19 · Slide estrutural (CALL ou PUT) + trava
+    if quer(19):
+        for tipo, lst, v0 in (('CALL', calls, 'alta'), ('PUT', puts, 'baixa')):
+            for S_ in _perto(_slides(lst, tipo, wmax), spot, 30):
+                for t, tl in trv(35):
+                    nm = TRV[t][1]
+                    for x in tl:
+                        tenta(19, v0, [S_, x], ' (Slide de ' + tipo + ' + ' + nm + ')', sub='Slide de ' + tipo + ' + ' + nm)
+    # 20 · Strap / Strip (mesmo strike) + trava(s) de crédito
+    if quer(20):
+        pk = {round(o['strike'], 2): o for o in puts if o['ask']}
+        sts = []
+        for c in calls:
+            p = pk.get(round(c['strike'], 2))
+            if not (c['ask'] and p) or (not livre and abs(c['strike'] / spot - 1) > 0.05):
+                continue
+            for qc, qp, nm, v in ((2, 1, 'Strap', 'alta'), (1, 2, 'Strip', 'baixa')):
+                m = _mod([('C', c, qc), ('C', p, qp)])
+                m['k'], m['nome'], m['vies'] = c['strike'], nm, v
+                sts.append(m)
+        for S_ in _perto(sts, spot, 16):
+            ab = _perto_de([a for a in AC if a['hi'] <= S_['k'] + 1e-9], S_['k'], 25, hi_k)
+            ac = _perto_de([b for b in BC if b['lo'] >= S_['k'] - 1e-9], S_['k'], 25, lo_k)
+            for a in ab:
+                tenta(20, S_['vies'], [S_, a], ' (' + S_['nome'] + ' + trava de alta crédito)', sub=S_['nome'] + ' + trava de alta crédito abaixo')
+            for b in ac:
+                tenta(20, S_['vies'], [S_, b], ' (' + S_['nome'] + ' + trava de baixa crédito)', sub=S_['nome'] + ' + trava de baixa crédito acima')
+            for a in ab[:8]:
+                for b in ac[:8]:
+                    tenta(20, S_['vies'], [S_, a, b], ' (' + S_['nome'] + ' + duas travas de crédito)', sub=S_['nome'] + ' + travas de crédito dos dois lados')
+    # 21 · Strangle de cobertura (−CALL Kc −PUT Kp, Kc < Kp, + asa) + 1× ou 2× trava
+    if quer(21):
+        scs = []
+        for c in calls:
+            if not c['bid'] or (not livre and c['strike'] > spot * 1.03):
+                continue
+            for p in puts:
+                if p['strike'] <= c['strike'] + 1e-9 or p['strike'] - c['strike'] > wmax + 1e-9 or not p['bid']:
+                    continue
+                if not livre and p['strike'] < spot * 0.97:
+                    continue
+                for w in calls:                     # asa CALL acima da CALL vendida (risco na queda)
+                    if w['ask'] and c['strike'] + 1e-9 < w['strike'] <= c['strike'] + wmax + 1e-9:
+                        m = _mod([('V', c, 1), ('V', p, 1), ('C', w, 1)])
+                        m['nome'] = 'Strangle de cobertura (asa CALL)'
+                        scs.append(m)
+                for w in puts:                      # reverso: asa PUT abaixo da PUT vendida (risco na alta)
+                    if w['ask'] and p['strike'] - wmax - 1e-9 <= w['strike'] < p['strike'] - 1e-9:
+                        m = _mod([('V', c, 1), ('V', p, 1), ('C', w, 1)])
+                        m['nome'] = 'Strangle de cobertura reverso (asa PUT)'
+                        scs.append(m)
+        for S_ in _perto(scs, spot, 30):
+            for t, tl in trv(30):
+                v, nm = TRV[t]
+                for x in tl:
+                    for n in (1, 2):
+                        tenta(21, v, [S_, _escala(x, n)], ' (%d× %s)' % (n, nm), sub=S_['nome'] + ' + %d× %s' % (n, nm))
+    # 22 · CALL/PUT ITM comprada financiada por strangle/straddle vendido
+    if quer(22):
+        itm = [('CALL', o) for o in calls if o['ask'] and (livre or o['strike'] <= spot * 0.98)] + \
+              [('PUT', o) for o in puts if o['ask'] and (livre or o['strike'] >= spot * 1.02)]
+        itm_c = sorted([o for t, o in itm if t == 'CALL'], key=lambda o: abs(o['strike'] - spot))[:8]
+        itm_p = sorted([o for t, o in itm if t == 'PUT'], key=lambda o: abs(o['strike'] - spot))[:8]
+        for tipo, lst, v in (('CALL', itm_c, 'alta'), ('PUT', itm_p, 'baixa')):
+            for o in lst:
+                mo = _mod([('C', o, 1)])
+                for S_ in sv():
+                    tenta(22, v, [mo, S_], ' (' + tipo + ' ITM)', sub=tipo + ' ITM comprada + ' + S_['nome'])
+
     return rows, contagem
 
 
@@ -521,6 +742,7 @@ def linha_json(row, spot):
         'bes': m['bes'], 'pop': round(m['pop'] * 100, 1), 'ev': round(m['ev'], 3),
         'rr': (None if m['rr'] is None else (999.0 if m['rr'] == float('inf') else round(m['rr'], 2))),
         'margem': round(m['margem'], 2),
+        'vega': round(m.get('vega', 0.0) / 100, 4), 'vtipo': m.get('vtipo', 'neutro'), 'sub': row.get('sub'),
         'ultimo': any(o.get('src') == 'ultimo' for _, o, _ in legs),
         'sig': assinatura(row['legs']),
         'ks': sorted({o['strike'] for _, o, _ in row['legs']}),

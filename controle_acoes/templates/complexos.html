@@ -58,6 +58,25 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 .cx-gh .gn{font-weight:700;} .cx-gh .gc{color:var(--text-secondary);font-size:.72rem;margin-left:auto;display:flex;gap:.9rem;flex-wrap:wrap;}
 .cx-gb{display:none;} .cx-g.aberto .cx-gb{display:block;}
 .cx-gtools{font-size:.74rem;margin:.2rem 0;display:flex;gap:.8rem;align-items:center;}
+.cx-dual{position:relative;height:26px;margin-top:.1rem;}
+.cx-dual input[type=range]{position:absolute;left:0;right:0;width:100%;margin:0;top:2px;height:22px;padding:0;border:0;
+  background:none;pointer-events:none;-webkit-appearance:none;appearance:none;}
+.cx-dual input[type=range]::-webkit-slider-thumb{pointer-events:all;-webkit-appearance:none;width:16px;height:16px;
+  border-radius:50%;background:#fff;border:2px solid #7c3aed;cursor:pointer;}
+.cx-dual input[type=range]::-moz-range-thumb{pointer-events:all;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #7c3aed;cursor:pointer;}
+.cx-dual .trilho{position:absolute;left:0;right:0;top:11px;height:4px;border-radius:2px;background:#475569;}
+.cx-dual .faixa{position:absolute;top:11px;height:4px;border-radius:2px;background:#7c3aed;}
+.cx-kv{display:flex;justify-content:space-between;gap:.5rem;font-size:.78rem;color:var(--text-primary);}
+.cx-kv small{color:var(--text-secondary);font-size:.68rem;}
+.cx-f.larga{grid-column:span 2;min-width:240px;}
+.cx-hint{font-size:.66rem;color:var(--text-secondary);min-height:.8rem;}
+.cx-vreg{display:inline-block;padding:.08rem .45rem;border-radius:999px;font-size:.72rem;font-weight:700;margin-left:.3rem;}
+.cx-vreg.alta{background:rgba(248,113,113,.15);color:#fca5a5;} .cx-vreg.baixa{background:rgba(96,165,250,.15);color:#93c5fd;}
+.cx-vreg.media{background:rgba(148,163,184,.15);color:#cbd5e1;}
+.cx-vg{font-size:.64rem;font-weight:700;padding:0 .3rem;border-radius:4px;margin-left:.25rem;}
+.cx-vg.vende{background:rgba(248,113,113,.14);color:#fca5a5;} .cx-vg.compra{background:rgba(96,165,250,.14);color:#93c5fd;}
+.cx-vg.neutro{background:rgba(148,163,184,.14);color:#cbd5e1;}
+@media (max-width:600px){.cx-f.larga{grid-column:1/-1;}}
 .cx-arb{display:inline-block;background:rgba(251,191,36,.15);color:#fbbf24;border-radius:4px;padding:0 .3rem;font-size:.66rem;font-weight:700;margin-left:.3rem;}
 </style>
 {% endblock %}
@@ -71,7 +90,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   </div>
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .8rem;">
     Combina <strong>duas estruturas ao mesmo tempo</strong> (travas, compra a seco, ladder, seagull, borboleta, BWB, backspread,
-    booster e calendário) e mede o resultado <strong>conjunto</strong> no vencimento: custo, lucro e prejuízo máximos, breakevens,
+    booster, calendário, strangle/straddle, slide, strap/strip e strangle de cobertura) e mede o resultado <strong>conjunto</strong> no vencimento: custo, lucro e prejuízo máximos, breakevens,
     <strong>POP</strong> (lognormal com a VI ATM), <strong>valor esperado</strong> e margem (regra do SimFlex).
     Venda pelo bid, compra pelo ask; com o pregão fechado, pelo último negócio. Ordenado por POP e, no empate, pelo valor esperado —
     uma POP alta com valor esperado negativo significa ganhar pouco muitas vezes e perder muito poucas vezes.
@@ -94,21 +113,32 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <label class="cx-f">Viés
       <select id="cx-vies"><option value="qualquer" selected>Qualquer</option><option value="alta">Alta</option>
         <option value="baixa">Baixa</option><option value="neutro">Neutro</option></select></label>
-    <label class="cx-f" title="Preço da montagem por ação: positivo = débito, negativo = crédito. Vazio = sem limite">Custo mín. (R$/ação)
-      <input id="cx-cmin" type="number" step="0.01" value="-0.10"></label>
-    <label class="cx-f" title="Preço da montagem por ação: positivo = débito, negativo = crédito. Vazio = sem limite">Custo máx. (R$/ação)
-      <input id="cx-cmax" type="number" step="0.01" value="0.10"></label>
-    <label class="cx-f" title="Prejuízo máximo por ação no vencimento. Vazio = sem limite (inclui perda ilimitada)">Prejuízo máx. (R$/ação)
-      <input id="cx-perda" type="number" step="0.05" min="0" placeholder="sem limite"></label>
+    <label class="cx-f" title="Volatilidade implícita atual do ativo × estrutura. Alta = só montagens que VENDEM volatilidade (vega líquido negativo ou neutro: strangle vendido, condor, jade lizard…). Baixa = só as que COMPRAM (vega positivo ou neutro: compra a seco, strangle comprado, calendário…). Automática = escolhe pelo IV Rank do ativo (≥ 50 alta, < 30 baixa, entre os dois qualquer)">Volatilidade
+      <select id="cx-vol"><option value="qualquer" selected>Qualquer</option><option value="auto">Automática (IV Rank)</option>
+        <option value="alta">Alta — vender vol</option><option value="baixa">Baixa — comprar vol</option></select>
+      <span class="cx-hint" id="cx-vol-hint"></span></label>
+    <div class="cx-f larga" title="Preço da montagem por ação, em % do preço do ativo: positivo = débito, negativo = crédito. Controle encostado na ponta = sem limite. Arraste os dois controles">
+      <span>Custo / crédito (por ação)</span>
+      <div class="cx-kv"><span id="cx-c-lo">—</span><span id="cx-c-hi">—</span></div>
+      <div class="cx-dual"><div class="trilho"></div><div class="faixa" id="cx-c-faixa"></div>
+        <input type="range" id="cx-c-a" min="-10" max="10" step="0.05" value="-10">
+        <input type="range" id="cx-c-b" min="-10" max="10" step="0.05" value="0.5"></div>
+    </div>
+    <div class="cx-f larga" title="Prejuízo máximo por ação no vencimento, em % do preço do ativo. Encostado na direita = sem limite (inclui perda ilimitada)">
+      <span>Prejuízo máximo (por ação)</span>
+      <div class="cx-kv"><span>R$ 0</span><span id="cx-p-hi">—</span></div>
+      <div class="cx-dual"><div class="trilho"></div><div class="faixa" id="cx-p-faixa"></div>
+        <input type="range" id="cx-p-b" min="0" max="20" step="0.1" value="20" style="pointer-events:auto;"></div>
+    </div>
     <label class="cx-f" title="Probabilidade de terminar com lucro no vencimento (lognormal, VI ATM)">POP mínima (%)
       <input id="cx-pop" type="number" step="1" min="0" max="100" value="50"></label>
     <label class="cx-f" title="Lucro máximo ÷ prejuízo máximo (0 = sem filtro)">Retorno/risco mín.
       <select id="cx-rr"><option value="0" selected>Qualquer</option><option value="0.25">≥ 1:0,25</option><option value="0.5">≥ 1:0,5</option>
         <option value="1">≥ 1:1</option><option value="1.5">≥ 1:1,5</option><option value="2">≥ 1:2</option><option value="3">≥ 1:3</option></select></label>
     <label class="cx-f" title="Só strikes dentro desta distância do preço do ativo">Faixa de strikes (±%)
-      <input id="cx-faixa" type="number" step="1" min="2" max="40" value="15"></label>
+      <input id="cx-faixa" type="number" step="1" min="2" max="40" value="15"><span class="cx-hint" id="cx-faixa-rs"></span></label>
     <label class="cx-f" title="Largura máxima de cada trava, em % do preço do ativo">Largura máx. trava (%)
-      <input id="cx-larg" type="number" step="0.5" min="0.5" max="30" value="10"></label>
+      <input id="cx-larg" type="number" step="0.5" min="0.5" max="30" value="10"><span class="cx-hint" id="cx-larg-rs"></span></label>
     <label class="cx-f" title="Quantidade por unidade (as pernas 2× usam o dobro)">Lote
       <input id="cx-lote" type="number" step="100" min="1" value="100"></label>
   </div>
@@ -188,11 +218,70 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function lote() { return Math.max(1, parseInt($('cx-lote').value, 10) || 100); }
   function ticker() { return $('cx-ativo').value === '__outro__' ? ($('cx-ativo-l').value || '').trim().toUpperCase() : $('cx-ativo').value; }
 
+  // ── Filtros escalados pelo preço do ativo: os sliders trabalham em % do preço e mostram o valor em R$ ──
+  var SPOT = null, VREG = null;
+  var C_MIN = -10, C_MAX = 10, P_MAX = 20;          // pontas = sem limite
+  function pctRS(p) { return SPOT ? brl(SPOT * p / 100) : fmt(p) + '%'; }
+  function custoLbl(p, ponta) {
+    if (ponta) return '<span>sem limite</span>';
+    var t = p < 0 ? 'crédito' : (p > 0 ? 'débito' : 'zero');
+    return '<span>' + (SPOT ? brl(Math.abs(SPOT * p / 100)) + ' ' : '') + t + ' <small>(' + (p > 0 ? '+' : '') + fmt(p) + '%)</small></span>';
+  }
+  function dualC() { var a = parseFloat($('cx-c-a').value), b = parseFloat($('cx-c-b').value); return a <= b ? [a, b] : [b, a]; }
+  function pintaFiltros() {
+    var r = dualC(), span = C_MAX - C_MIN, f = $('cx-c-faixa');
+    f.style.left = ((r[0] - C_MIN) / span * 100) + '%'; f.style.width = ((r[1] - r[0]) / span * 100) + '%';
+    $('cx-c-lo').innerHTML = custoLbl(r[0], r[0] <= C_MIN); $('cx-c-hi').innerHTML = custoLbl(r[1], r[1] >= C_MAX);
+    var p = parseFloat($('cx-p-b').value), fp = $('cx-p-faixa');
+    fp.style.left = '0%'; fp.style.width = (p / P_MAX * 100) + '%';
+    $('cx-p-hi').innerHTML = p >= P_MAX ? 'sem limite' : (SPOT ? brl(SPOT * p / 100) + ' ' : '') + '<small>(' + fmt(p, 1) + '%)</small>';
+    var fx = parseFloat($('cx-faixa').value), lg = parseFloat($('cx-larg').value);
+    $('cx-faixa-rs').textContent = SPOT && fx ? 'strikes de ' + fmt(SPOT * (1 - fx / 100)) + ' a ' + fmt(SPOT * (1 + fx / 100)) : '';
+    $('cx-larg-rs').textContent = SPOT && lg ? 'até R$ ' + fmt(SPOT * lg / 100) + ' por trava' : '';
+  }
+  ['cx-c-a', 'cx-c-b', 'cx-p-b', 'cx-faixa', 'cx-larg'].forEach(function(id) { $(id).addEventListener('input', pintaFiltros); });
+  // limites em R$ (para o ajuste fino e a legenda); '' = sem limite
+  function limitesRS() {
+    var r = dualC(), p = parseFloat($('cx-p-b').value), s = SPOT || (D && D.spot);
+    var rs = function(x) { return s ? (Math.round(s * x) / 100).toFixed(2) : ''; };
+    return {cmin: r[0] <= C_MIN ? '' : rs(r[0]), cmax: r[1] >= C_MAX ? '' : rs(r[1]), perda: p >= P_MAX ? '' : rs(p)};
+  }
+  function vregTxt(v) {
+    if (!v || !v.regime) return '<span class="cx-vreg media" title="Sem IV Rank da OpLab nem do Ranking de Volatilidade">VI: sem IV Rank</span>';
+    var nm = {alta: 'VI ALTA', baixa: 'VI BAIXA', media: 'VI MÉDIA'}[v.regime];
+    return '<span class="cx-vreg ' + v.regime + '" title="IV Rank ' + (v.ivr != null ? fmt(v.ivr, 1) : '—') + ' · IV Percentil ' + (v.ivp != null ? fmt(v.ivp, 1) : '—') +
+      (v.iv != null ? ' · VI atual ' + fmt(v.iv, 1) + '%' : '') + ' (fonte: ' + (v.fonte === 'oplab' ? 'OpLab' : 'Ranking de Volatilidade') + ')">' + nm +
+      ' · IVR ' + (v.ivr != null ? fmt(v.ivr, 0) : (v.ivp != null ? 'p' + fmt(v.ivp, 0) : '—')) + '</span>';
+  }
+  function volHint() {
+    var v = $('cx-vol').value, h = '';
+    if (v === 'auto') h = VREG && VREG.regime ? (VREG.regime === 'alta' ? '→ só quem vende vol' : (VREG.regime === 'baixa' ? '→ só quem compra vol' : '→ VI média: sem filtro')) : '→ sem IV Rank: sem filtro';
+    else if (VREG && VREG.regime && ((v === 'alta' && VREG.regime === 'baixa') || (v === 'baixa' && VREG.regime === 'alta'))) h = '⚠ a VI do ativo está ' + VREG.regime;
+    $('cx-vol-hint').textContent = h;
+  }
+  $('cx-vol').addEventListener('change', volHint);
+  function spotHead(tk, spot, chg, src) {
+    $('cx-spot').innerHTML = tk + ' ' + brl(spot) + (chg != null ? ' <span class="' + (chg >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (chg >= 0 ? '+' : '') + fmt(chg) + '%</span>' : '') +
+      (src === 'brapi' ? ' <span style="color:#fbbf24;font-size:.8rem;">🅱 BRAPI</span>' : '') + vregTxt(VREG);
+  }
+  var infoSeq = 0;
+  function carregaInfo() {
+    var tk = ticker(); if (!tk) return;
+    var seq = ++infoSeq;
+    fetch('/api/complexos-info/' + encodeURIComponent(tk)).then(function(r) { return r.json(); }).then(function(j) {
+      if (seq !== infoSeq || j.error) return;
+      SPOT = j.spot; VREG = j.vol; spotHead(j.ticker, j.spot, j.spot_change); pintaFiltros(); volHint();
+    }).catch(function() {});
+  }
+
   $('cx-ativo').addEventListener('change', function() {
     var o = this.value === '__outro__'; $('cx-ativo-l').style.display = o ? '' : 'none';
     $('cx-exp').innerHTML = '<option value="">automático</option>'; $('cx-exp2').innerHTML = '<option value="">automático</option>';
+    SPOT = null; VREG = null; $('cx-spot').innerHTML = ''; pintaFiltros(); volHint();
+    if (!o) carregaInfo();
   });
   $('cx-ativo-l').addEventListener('keydown', function(e) { if (e.key === 'Enter') buscar(); });
+  $('cx-ativo-l').addEventListener('change', carregaInfo);
   function contaComb() {
     var cbs = [].slice.call(document.querySelectorAll('.cx-cb')), n = cbs.filter(function(c) { return c.checked; }).length;
     $('cx-ncomb').textContent = n === cbs.length ? 'todas' : n + ' de ' + cbs.length;
@@ -215,8 +304,12 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (!ids.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma combinação.'; $('cx-error').style.display = 'block'; return; }
     var q = new URLSearchParams({exp: $('cx-exp').value, exp2: $('cx-exp2').value, vies: $('cx-vies').value,
       combos: ids.length === document.querySelectorAll('.cx-cb').length ? '' : ids.join(','),
-      c_min: $('cx-cmin').value, c_max: $('cx-cmax').value, perda_max: $('cx-perda').value,
+      vol: $('cx-vol').value,
       pop_min: $('cx-pop').value || '0', rr_min: $('cx-rr').value, faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10'});
+    var rc = dualC(), rp = parseFloat($('cx-p-b').value);       // em % do preço; o servidor converte com o spot da hora
+    if (rc[0] > C_MIN) q.set('c_min_pct', rc[0]);
+    if (rc[1] < C_MAX) q.set('c_max_pct', rc[1]);
+    if (rp < P_MAX) q.set('perda_pct', rp);
     if ($('cx-brapi').checked) q.set('source', 'brapi');
     if ($('cx-mid').checked) q.set('mid', '1');
     $('cx-loading').style.display = 'block'; $('cx-error').style.display = 'none';
@@ -230,6 +323,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
           $('cx-error').textContent = '⚠️ ' + (res.j.error || 'Erro na busca.'); $('cx-error').style.display = 'block'; return;
         }
         D = res.j; D0 = null; filtroCid = null; sortKey = null; selIdx = null; ABERTOS = {};
+        SPOT = D.spot; if (D.vol_reg) VREG = D.vol_reg; pintaFiltros(); volHint();
         vencs($('cx-exp'), D.expirations, D.exp); vencs($('cx-exp2'), D.expirations, D.exp2, D.exp);
         render();
       })
@@ -251,14 +345,20 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 
   var COLS = [
     ['cid', '#'], ['nome', 'Combinação'], ['pern', 'Pernas'], ['vies', 'Viés'], ['preco', 'Custo / Crédito'], ['lucro', 'Lucro máx.'],
-    ['perda', 'Prejuízo máx.'], ['rr', 'Risco:Retorno'], ['pop', 'POP'], ['ev', 'Valor esperado'], ['bes', 'Breakeven(s)'], ['margem', 'Margem']];
+    ['perda', 'Prejuízo máx.'], ['rr', 'Risco:Retorno'], ['pop', 'POP'], ['ev', 'Valor esperado'], ['vega', 'Vega (1 p.p.)'], ['bes', 'Breakeven(s)'], ['margem', 'Margem']];
+  var VG_NOME = {vende: 'vende vol', compra: 'compra vol', neutro: 'neutro'};
+  function vegaTxt(r, q) {
+    return '<span class="' + (r.vega >= 0 ? 'pos' : 'neg') + '">' + brl(r.vega * q) + '</span><span class="cx-vg ' + r.vtipo + '">' + VG_NOME[r.vtipo] + '</span>';
+  }
 
   function render() {
-    var chg = D.spot_change;
-    $('cx-spot').innerHTML = D.ticker + ' ' + brl(D.spot) + (chg != null ? ' <span class="' + (chg >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (chg >= 0 ? '+' : '') + fmt(chg) + '%</span>' : '') +
-      (D.source === 'brapi' ? ' <span style="color:#fbbf24;font-size:.8rem;">🅱 BRAPI</span>' : '');
+    spotHead(D.ticker, D.spot, D.spot_change, D.source);
+    var vf = {alta: 'só montagens que vendem volatilidade', baixa: 'só montagens que compram volatilidade'}[D.vol_f];
     $('cx-info').innerHTML = '📆 <strong>' + dateBR(D.exp) + '</strong> (' + D.dc + 'd)' + (D.exp2 ? ' · calendário até ' + dateBR(D.exp2) : '') +
       ' · VI ATM ' + fmt(D.sig, 1) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
+      (vf ? ' · 🌡 ' + vf + (D.vol_req === 'auto' ? ' (automático pelo IV Rank)' : '') : '') +
+      ' · custo ' + (D.c_min == null ? 'sem mín.' : brl(D.c_min)) + ' a ' + (D.c_max == null ? 'sem máx.' : brl(D.c_max)) +
+      (D.perda_max != null ? ' · prejuízo até ' + brl(D.perda_max) : '') + ' (por ação)' +
       ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
       ' · valores para lote de ' + lote();
     var bn = $('cx-ref-banner');
@@ -301,6 +401,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         '<td class="neg">' + (r.ilim_p ? 'ilimitado' : brl(-r.perda * q)) + '</td>' +
         '<td>' + rrTxt(r) + '</td><td><strong>' + fmt(r.pop, 1) + '%</strong></td>' +
         '<td class="' + (r.ev >= 0 ? 'pos' : 'neg') + '">' + brl(r.ev * q) + '</td>' +
+        '<td>' + vegaTxt(r, q) + '</td>' +
         '<td>' + (r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') + '</td>' +
         '<td>' + (r.margem > 0 ? brl(r.margem * q) : '—') + '</td></tr>';
     });
@@ -342,6 +443,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     return pl + ' (' + qs.map(function(x) { return (x > 0 ? '+' : '−') + Math.abs(x); }).join(' ') + ')';
   }
   function subtipo(r) {
+    if (r.sub) return r.sub;                 // combinações novas: o motor já diz o subtipo
     var front = r.legs.filter(function(l) { return l.exp === D.exp; });
     var cal = r.legs.filter(function(l) { return l.exp !== D.exp; });
     var prefixo = '';
@@ -481,6 +583,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Prejuízo máximo', r.ilim_p ? 'Ilimitado' : brl(r.perda * q), 'neg') +
       box('Risco : Retorno', rrTxt(r)) + box('POP', fmt(r.pop, 1) + '%') +
       box('Valor esperado', brl(r.ev * q), r.ev >= 0 ? 'pos' : 'neg') +
+      box('Vega (por 1 p.p. de VI)', brl(r.vega * q) + ' · ' + VG_NOME[r.vtipo], r.vega >= 0 ? 'pos' : 'neg') +
       box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
       box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +
       box('Prazo', D.dc + ' d.c.') +
@@ -528,8 +631,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     $('cx-ref-usabe').checked = false; $('cx-ref-usabe').disabled = !r.bes.length;
     $('cx-ref-larg-at').textContent = fmt(r.ks[r.ks.length - 1] - r.ks[0]);
     $('cx-ref-larg-a').value = ''; $('cx-ref-larg-b').value = '';
-    $('cx-ref-cmin').value = $('cx-cmin').value; $('cx-ref-cmax').value = $('cx-cmax').value;
-    $('cx-ref-pop').value = $('cx-pop').value; $('cx-ref-perda').value = $('cx-perda').value;
+    var lim = limitesRS();
+    $('cx-ref-cmin').value = lim.cmin; $('cx-ref-cmax').value = lim.cmax;
+    $('cx-ref-pop').value = $('cx-pop').value; $('cx-ref-perda').value = lim.perda;
   }
   function pares(clsA, clsB) {
     var a = document.querySelectorAll('#cx-ref .' + clsA), b = document.querySelectorAll('#cx-ref .' + clsB), out = [];
@@ -541,7 +645,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var ref = {cid: r.cid, sig: r.sig, ks: pares('cx-rk-a', 'cx-rk-b'), bes: $('cx-ref-usabe').checked ? pares('cx-rb-a', 'cx-rb-b') : null,
                larg: [$('cx-ref-larg-a').value, $('cx-ref-larg-b').value]};
     var q = new URLSearchParams({exp: D.exp, exp2: D.exp2 || '', vies: r.vies, c_min: $('cx-ref-cmin').value, c_max: $('cx-ref-cmax').value,
-      perda_max: $('cx-ref-perda').value, pop_min: $('cx-ref-pop').value || '0', rr_min: '0',
+      perda_max: $('cx-ref-perda').value, pop_min: $('cx-ref-pop').value || '0', rr_min: '0', vol: D.vol_f || 'qualquer',
       faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10', refino: JSON.stringify(ref)});
     if ($('cx-brapi').checked) q.set('source', 'brapi');
     if ($('cx-mid').checked) q.set('mid', '1');
@@ -559,7 +663,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       })
       .catch(function(e) { b.disabled = false; b.textContent = '🎯 Buscar variações'; alert('Falha na requisição: ' + e); });
   });
-  contaComb();
+  contaComb(); pintaFiltros();
+  if ($('cx-ativo').value !== '__outro__') carregaInfo();
 })();
 </script>
 {% endblock %}

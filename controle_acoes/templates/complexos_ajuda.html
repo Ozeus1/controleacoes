@@ -11,6 +11,7 @@
 .cxa li{margin:.15rem 0;}
 .cxa code,.cxa .mont{font-family:ui-monospace,Consolas,monospace;font-size:.84rem;}
 .cxa .mont{display:block;background:var(--hover-bg);border:1px solid var(--border-color);border-radius:7px;padding:.5rem .7rem;margin:.4rem 0;white-space:pre-wrap;}
+.cxa .tag.vvol{background:rgba(251,146,60,.15);color:#fdba74;} .cxa .tag.cvol{background:rgba(129,140,248,.16);color:#a5b4fc;}
 .cxa .tag{display:inline-block;border-radius:4px;padding:0 .4rem;font-size:.72rem;font-weight:700;margin-right:.25rem;vertical-align:middle;}
 .cxa .alta{background:rgba(52,211,153,.15);color:#34d399;} .cxa .baixa{background:rgba(248,113,113,.15);color:#f87171;}
 .cxa .neutro{background:rgba(96,165,250,.15);color:#93c5fd;} .cxa .cred{background:rgba(250,204,21,.15);color:#facc15;}
@@ -43,6 +44,7 @@
     <a href="#pop-ev">POP alta × valor esperado</a><br>
     <a href="#ajuste">Ajuste fino (pontos de inflexão)</a><br>
     <a href="#precos">Preços, último negócio e “arbitragem”</a><br>
+    <a href="#vol">Volatilidade: quando vender e quando comprar</a><br>
     <a href="#c1">#1 Trava de alta crédito + Trava de baixa débito</a><br>
     <a href="#c2">#2 CALL a seco financiada por trava de baixa crédito</a><br>
     <a href="#c3">#3 PUT a seco financiada por trava de alta crédito</a><br>
@@ -57,7 +59,14 @@
     <a href="#c12">#12 Escada de travas</a><br>
     <a href="#c13">#13 Seagull de alta + trava de alta crédito</a><br>
     <a href="#c14">#14 Booster (ratio 1×2) + trava de alta crédito</a><br>
-    <a href="#c15">#15 Calendário + trava de crédito</a>
+    <a href="#c15">#15 Calendário + trava de crédito</a><br>
+    <a href="#c16">#16 Strangle/Straddle vendido + borboleta(s)</a><br>
+    <a href="#c17">#17 Strangle/Straddle vendido + trava</a><br>
+    <a href="#c18">#18 Strangle/Straddle comprado financiado por travas de crédito</a><br>
+    <a href="#c19">#19 Slide estrutural + trava</a><br>
+    <a href="#c20">#20 Strap / Strip + trava de crédito</a><br>
+    <a href="#c21">#21 Strangle de cobertura + 1 ou 2 travas</a><br>
+    <a href="#c22">#22 Opção ITM comprada financiada por strangle/straddle vendido</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -96,6 +105,20 @@
     <li><strong>⚠ arbitragem?</strong> aparece quando a estrutura não perde em nenhum preço (prejuízo máximo zero). No mercado real isso quase nunca existe: é sinal de preço defasado. Confira o book antes de montar.</li>
     <li>Checkbox <strong>mid</strong>: só com o pregão aberto; usa apenas séries com bid e ask e precifica pelo meio da boca.</li>
   </ul>
+
+  <h3 id="vol">Volatilidade: quando vender e quando comprar</h3>
+  <p>Cada resultado traz o <strong>vega líquido</strong> da montagem: quanto ela ganha (ou perde), em R$, se a volatilidade implícita subir
+    <strong>1 ponto percentual</strong>. Vega negativo = a montagem <strong>vende volatilidade</strong> (strangle/straddle vendido, condor, jade lizard,
+    slide, strangle de cobertura); vega positivo = <strong>compra volatilidade</strong> (compra a seco, strangle/straddle comprado, strap/strip, calendário).
+    Quando o vega fica abaixo de 10% do vega de uma opção ATM, a montagem é marcada como <strong>neutra</strong>.</p>
+  <table class="no-datatable">
+    <tr><th style="width:24%;">Filtro Volatilidade</th><th>O que entra</th></tr>
+    <tr><td>Qualquer</td><td>Todas as montagens.</td></tr>
+    <tr><td>Alta — vender vol</td><td>Só vega negativo ou neutro. Use com a VI do ativo alta (IV Rank alto): o prêmio está caro e tende a voltar à média.</td></tr>
+    <tr><td>Baixa — comprar vol</td><td>Só vega positivo ou neutro. Use com a VI baixa: as opções estão baratas e uma alta da VI ajuda.</td></tr>
+    <tr><td>Automática</td><td>Usa o <strong>IV Rank</strong> do ativo (OpLab; na falta, o do Ranking de Volatilidade): ≥ 50 = alta, &lt; 30 = baixa, entre os dois = sem filtro.</td></tr>
+  </table>
+  <p>O selo ao lado do preço do ativo (VI ALTA / MÉDIA / BAIXA · IVR) mostra o regime atual; se o filtro escolhido contrariar o regime, a tela avisa.</p>
 
   <h3 id="c1">#1 Trava de alta crédito + Trava de baixa débito <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO ≈ 0</span></h3>
   <div class="cxa-ex" data-ex="1"></div>
@@ -266,13 +289,102 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   <div class="risco">Queda da VI derruba o valor da CALL longa. A estimativa depende da VI usada.</div>
   <div class="dica"><strong>Ajuste fino:</strong> o ponto K é o centro do calendário; os da trava definem o lado do viés.</div>
 
+  <h3 id="c16">#16 Strangle/Straddle vendido + borboleta(s) <span class="tag neutro">NEUTRO</span><span class="tag cred">CRÉDITO</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="16"></div>
+  <span class="mont">VENDE PUT Kp · VENDE CALL Kc   (Kp ≤ Kc; Kp = Kc é o straddle)
++ borboleta de CALLs acima de Kc (COMPRA K1 · VENDE 2 K2 · COMPRA K3) e/ou borboleta de PUTs abaixo de Kp</span>
+  <p><strong>Ideia:</strong> o crédito do strangle <strong>paga as borboletas</strong>, montadas logo depois dos strikes vendidos, na sequência da curva de ganho.
+    Se o ativo andar até a borboleta, ela devolve parte do que o strangle perde ali — a faixa de lucro fica <strong>mais larga</strong> do lado escolhido
+    (ou dos dois lados, com duas borboletas).</p>
+  <ul>
+    <li><strong>Curva:</strong> tenda do strangle, com um “calombo” de ganho na região da borboleta.</li>
+    <li><strong>Variantes:</strong> borboleta só acima (viés de alta), só abaixo (de baixa) ou dos dois lados (neutro).</li>
+    <li><strong>Quando usar:</strong> VI alta e expectativa de lateralidade, aceitando um movimento moderado para um dos lados.</li>
+  </ul>
+  <div class="risco">Continua com PUT e CALL vendidas a descoberto: perda <strong>ilimitada</strong> na alta forte e grande na queda forte. Margem alta.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> os pontos da borboleta definem onde fica o calombo; limite os breakevens para a faixa de lucro que você quer.</div>
+
+  <h3 id="c17">#17 Strangle/Straddle vendido + trava <span class="tag neutro">NEUTRO</span><span class="tag cred">CRÉDITO</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="17"></div>
+  <span class="mont">VENDE PUT Kp · VENDE CALL Kc
++ uma trava de alta ou de baixa, de crédito ou de débito (4 tipos)</span>
+  <p><strong>Ideia:</strong> a trava <strong>inclina</strong> a tenda do strangle. Uma trava de débito no sentido esperado acrescenta um degrau de lucro
+    (paga com parte do crédito); uma trava de crédito aumenta o crédito e desloca o breakeven do lado oposto.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI alta com um leve viés direcional.</li>
+  </ul>
+  <div class="risco">As pernas descobertas do strangle continuam: perda ilimitada na alta forte (a trava de alta débito não cobre a CALL vendida).</div>
+
+  <h3 id="c18">#18 Strangle/Straddle comprado financiado por travas de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cvol">COMPRA VOL</span></h3>
+  <div class="cxa-ex" data-ex="18"></div>
+  <span class="mont">COMPRA PUT Kp · COMPRA CALL Kc
++ trava de alta crédito (PUTs) abaixo de Kp e/ou trava de baixa crédito (CALLs) acima de Kc</span>
+  <p><strong>Ideia:</strong> o strangle comprado ganha com um movimento forte para qualquer lado, mas custa caro. As travas de crédito,
+    montadas além dos strikes comprados, <strong>abatem o custo</strong>: em troca, o ganho daquele lado fica num patamar entre os strikes da trava
+    (e volta a crescer depois da compra da trava).</p>
+  <ul>
+    <li><strong>Variantes:</strong> só a trava de baixo (o ganho na queda fica limitado: viés de alta), só a de cima (viés de baixa) ou as duas (custo menor, neutro).</li>
+    <li><strong>Quando usar:</strong> VI baixa e expectativa de movimento forte (resultado, evento).</li>
+  </ul>
+  <div class="risco">Perda máxima = débito pago, quando o ativo fica parado entre os strikes comprados até o vencimento.</div>
+
+  <h3 id="c19">#19 Slide estrutural + trava <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="19"></div>
+  <span class="mont">Slide de CALL: COMPRA CALL K1 · VENDE CALL K2 · VENDE CALL K3   (K1 &lt; K2 &lt; K3)
+Slide de PUT:  COMPRA PUT K3 · VENDE PUT K2 · VENDE PUT K1
++ trava de alta ou de baixa (crédito ou débito)</span>
+  <p><strong>Ideia:</strong> o Slide (o mesmo “ladder” do #4, mas de CALL ou de PUT) cria uma rampa de lucro entre as vendidas.
+    A trava complementa: uma trava de crédito do outro lado aumenta o crédito; uma de débito no sentido do Slide alonga o degrau de lucro;
+    uma trava de alta débito acima do Slide de CALL <strong>tapa parte do risco</strong> da alta forte.</p>
+  <div class="risco">Duas vendidas para uma comprada: perda ilimitada na alta forte (Slide de CALL) ou grande na queda forte (Slide de PUT), salvo quando a trava cobre esse lado.</div>
+  <div class="dica"><strong>Ajuste fino:</strong> K2 e K3 delimitam a rampa; limite o breakeven do lado descoberto para ter folga.</div>
+
+  <h3 id="c20">#20 Strap / Strip + trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cvol">COMPRA VOL</span></h3>
+  <div class="cxa-ex" data-ex="20"></div>
+  <span class="mont">Strap: COMPRA 2 CALL K · COMPRA 1 PUT K   (straddle com o dobro de CALLs: viés de alta)
+Strip: COMPRA 1 CALL K · COMPRA 2 PUT K    (o dobro de PUTs: viés de baixa)
++ trava de alta crédito (PUTs) abaixo de K e/ou trava de baixa crédito (CALLs) acima de K</span>
+  <p><strong>Ideia:</strong> straddle comprado “torto” — ganha com movimento forte, mais no lado favorecido. As travas de crédito pagam parte do custo,
+    limitando o ganho num patamar do lado em que estão.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI baixa, expectativa de movimento forte com um lado mais provável.</li>
+  </ul>
+  <div class="risco">Perda máxima perto de K, no vencimento, com o ativo parado. Theta (passagem do tempo) joga contra.</div>
+
+  <h3 id="c21">#21 Strangle de cobertura + 1 ou 2 travas <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cred">CRÉDITO</span></h3>
+  <div class="cxa-ex" data-ex="21"></div>
+  <span class="mont">Strangle de cobertura:  VENDE CALL Kc · VENDE PUT Kp · COMPRA CALL acima de Kc   (Kc &lt; Kp: os dois vendidos no dinheiro)
+Reverso:                VENDE CALL Kc · VENDE PUT Kp · COMPRA PUT abaixo de Kp
++ 1× ou 2× trava de alta ou de baixa (crédito ou débito)</span>
+  <p><strong>Ideia:</strong> o Short Strangle Coberto do FYT embolsa um crédito grande e devolve no máximo a distância entre os vendidos;
+    o ganho é o valor extrínseco. As travas (uma ou duas iguais) põem viés ou aumentam o crédito. Com a asa CALL, o risco fica na
+    <strong>queda forte</strong> (PUT descoberta: assunção de compra); no reverso, na <strong>alta forte</strong>.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI alta e aceitação de comprar (asa CALL) ou vender (reverso) o ativo no strike vendido.</li>
+  </ul>
+  <div class="risco">Perna descoberta do lado sem asa. Com 2× trava, o efeito da trava dobra — inclusive a perda dela.</div>
+
+  <h3 id="c22">#22 Opção ITM comprada financiada por strangle/straddle vendido <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="22"></div>
+  <span class="mont">COMPRA CALL ITM (strike abaixo do preço)  ou  COMPRA PUT ITM (strike acima)
++ VENDE PUT Kp · VENDE CALL Kc</span>
+  <p><strong>Ideia:</strong> a opção ITM comprada funciona quase como o ativo (delta alto). O strangle vendido paga essa compra e,
+    do lado da opção ITM, a CALL vendida fica <strong>coberta</strong> por ela: o ganho para de crescer, mas não há perda ilimitada desse lado.</p>
+  <ul>
+    <li><strong>Curva (CALL ITM):</strong> lucro máximo a partir de Kc; perda na queda, pela PUT vendida.</li>
+    <li><strong>Quando usar:</strong> viés direcional moderado com VI alta (o strangle sai caro).</li>
+  </ul>
+  <div class="risco">Do lado oposto à opção ITM fica uma opção vendida a descoberto (PUT na versão de alta, CALL na de baixa).</div>
+
   <h3>Filtros da busca</h3>
   <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
     <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa).</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
-    <tr><td>Custo mín./máx.</td><td>Preço da montagem por ação (positivo = débito, negativo = crédito). Padrão ±0,10 (custo ≈ zero). Vazio = sem limite — necessário para ver Iron Condor e Jade Lizard de crédito alto.</td></tr>
-    <tr><td>Prejuízo máx.</td><td>Por ação; preenchido, exclui as de perda ilimitada.</td></tr>
+    <tr><td>Volatilidade</td><td>Qualquer / Automática (IV Rank) / Alta — vender vol / Baixa — comprar vol (ver <a href="#vol">Volatilidade</a>).</td></tr>
+    <tr><td>Custo / crédito</td><td>Controle deslizante em <strong>% do preço do ativo</strong>, com o valor em R$ ao lado (positivo = débito, negativo = crédito).
+      Assim o filtro vale igual para um ativo de R$ 10 e para o BOVA11. Controle encostado na ponta = sem limite. Padrão: crédito sem limite e débito até 0,5% do preço.</td></tr>
+    <tr><td>Prejuízo máximo</td><td>Deslizante em % do preço (valor em R$ ao lado). Encostado na direita = sem limite; com limite, exclui as de perda ilimitada.</td></tr>
     <tr><td>POP mínima / Retorno-risco</td><td>Corte de probabilidade e da relação lucro ÷ prejuízo.</td></tr>
     <tr><td>Faixa de strikes / Largura</td><td>Quais strikes entram (± % do preço) e a largura máxima de cada trava (% do preço).</td></tr>
     <tr><td>Lote</td><td>Multiplica os valores da tabela e as quantidades exportadas.</td></tr>
@@ -300,7 +412,14 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
     12: [['V','P',98,1,0], ['C','P',94,1,0], ['C','C',100,1,0], ['V','C',106,1,0]],
     13: [['C','C',102,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['V','P',94,1,0], ['C','P',90,1,0]],
     14: [['C','C',100,1,0], ['V','C',106,2,0], ['V','P',96,1,0], ['C','P',92,1,0]],
-    15: [['V','C',100,1,0], ['C','C',100,1,1], ['V','P',94,1,0], ['C','P',90,1,0]]
+    15: [['V','C',100,1,0], ['C','C',100,1,1], ['V','P',94,1,0], ['C','P',90,1,0]],
+    16: [['V','P',94,1,0], ['V','C',106,1,0], ['C','C',107,1,0], ['V','C',110,2,0], ['C','C',113,1,0]],
+    17: [['V','P',94,1,0], ['V','C',106,1,0], ['C','C',100,1,0], ['V','C',104,1,0]],
+    18: [['C','P',96,1,0], ['C','C',104,1,0], ['V','P',92,1,0], ['C','P',88,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
+    19: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    20: [['C','C',100,2,0], ['C','P',100,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
+    21: [['V','C',98,1,0], ['V','P',102,1,0], ['C','C',102,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    22: [['C','C',94,1,0], ['V','P',96,1,0], ['V','C',104,1,0]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
@@ -340,7 +459,7 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
       '<polyline points="' + pts + '" fill="none" stroke="#facc15" stroke-width="2"/>';
     be.forEach(function(b) { svg += '<circle cx="' + X(b).toFixed(1) + '" cy="' + zy + '" r="3.5" fill="#e2e8f0"/><text x="' + X(b).toFixed(1) + '" y="' + (+zy - 7) + '" fill="#e2e8f0" font-size="10" text-anchor="middle">BE ' + fmt(b, 1) + '</text>'; });
     svg += '</svg>';
-    var mx = Math.max.apply(null, ys), mn = Math.min.apply(null, ys), sl = ys[NP] - ys[NP - 1];
+    var mx = Math.max.apply(null, ys), mn = Math.min(Math.min.apply(null, ys), f(0.01)), sl = ys[NP] - ys[NP - 1];   // perda na queda até zero
     var pernas = legs.map(function(l) { return '<span class="' + (l[0] === 'C' ? 'c' : 'v') + '">' + (l[0] === 'C' ? '+' : '−') + l[3] + '</span> ' + (l[1] === 'C' ? 'CALL' : 'PUT') + ' ' + l[2] + (l[4] ? ' (venc. longo)' : ''); }).join(' · ');
     box.innerHTML = '<div class="pernas">Exemplo: ' + pernas + '</div>' + svg +
       '<div class="cap">Payoff <strong>estimado</strong> no vencimento (por ação): ' + (credito >= 0 ? 'crédito' : 'débito') + ' <strong>' + fmt(Math.abs(credito)) + '</strong> · lucro máx. <strong>' +

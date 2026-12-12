@@ -44,6 +44,8 @@ COMBOS = {
     27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
     28: ('CALL ou PUT comprada financiada por trava de crédito', '+CALL + trava de alta crédito (PUTs) · +PUT + trava de baixa crédito (CALLs) — o lado oposto do #2/#3'),
     29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
+    32: ('Straddle ATM comprado financiado por CALL ou PUT vendida', '+CALL +PUT no strike mais perto do spot, pagos pela venda de uma CALL (1ª busca) ou de uma PUT (2ª busca)'),
+    33: ('Strangle comprado financiado por CALL ou PUT vendida', '+PUT Kp +CALL Kc (Kp < Kc), pagos pela venda de uma PUT ou de uma CALL'),
     31: ('Escada zig zag de CALLs', 'três borboletas de CALLs encadeadas: +1 K1 −2 K2 +2 K3 −2 K4 +2 K5 −2 K6 +1 K7 (a curva sobe e desce em degraus)'),
     30: ('Borboletas encadeadas (breakevens coincidentes)', 'duas borboletas de PUTs (ou de CALLs) que dividem a asa do meio: +1 K1 −2 K2 +2 K3 −2 K4 +1 K5; os corpos vendidos K2 e K4 não coincidem'),
 }
@@ -918,6 +920,23 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                         continue
                     tenta(31, 'neutro', [dict(A, nome='Zig zag · borboleta 1'), dict(B, nome='Zig zag · borboleta 2'), dict(C, nome='Zig zag · borboleta 3')],
                           '', sub='Escada zig zag de CALLs')
+
+    # 32/33 · straddle (ATM) ou strangle COMPRADO financiado pela venda de uma CALL (1ª busca) ou de uma PUT (2ª busca)
+    def comprado_financiado(cid, so_straddle):
+        todos = _strangles(puts, calls, spot, wmax, False, livre, cp(80))
+        base_ = [S for S in todos if (S['nome'].startswith('Straddle')) == so_straddle]
+        base_ = _pt(base_, spot, 3 if so_straddle else 30)
+        for S_ in base_:
+            mid = (S_['kp'] + S_['kc']) / 2
+            for tipo, lst in (('CALL', calls), ('PUT', puts)):
+                cand = [o for o in lst if o['bid'] and (livre or abs(o['strike'] - mid) <= 3 * wmax + 1e-9)]
+                for o in _pd(cand, mid, 18, lambda q: q['strike']):
+                    mo = dict(_mod([('V', o, 1)]), nome=tipo + ' vendida')
+                    tenta(cid, 'neutro', [S_, mo], ' (' + S_['nome'] + ' + ' + tipo + ' vendida)', sub=S_['nome'] + ' + ' + tipo + ' vendida')
+    if quer(32):
+        comprado_financiado(32, True)
+    if quer(33):
+        comprado_financiado(33, False)
 
     return rows, contagem
 

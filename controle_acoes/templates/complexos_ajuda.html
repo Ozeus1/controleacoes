@@ -75,7 +75,9 @@
     <a href="#c28">#28 CALL ou PUT comprada financiada por trava de crédito</a><br>
     <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a><br>
     <a href="#c30">#30 Borboletas encadeadas (breakevens coincidentes)</a><br>
-    <a href="#c31">#31 Escada zig zag de CALLs</a>
+    <a href="#c31">#31 Escada zig zag de CALLs</a><br>
+    <a href="#c32">#32 Straddle ATM comprado financiado por CALL ou PUT vendida</a><br>
+    <a href="#c33">#33 Strangle comprado financiado por CALL ou PUT vendida</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -504,6 +506,29 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
     <li><strong>Quando usar:</strong> o ativo deve terminar em uma região bem definida, mas há incerteza sobre qual dos três alvos; custo baixo.</li>
   </ul>
   <div class="risco">Prejuízo máximo = o débito líquido. Várias pernas: confira liquidez e o spread bid/ask de cada série.</div>
+
+  <h3 id="c32">#32 Straddle ATM comprado financiado por CALL ou PUT vendida <span class="tag neutro">NEUTRO</span><span class="tag cvol">COMPRA VOL</span></h3>
+  <div class="cxa-ex" data-ex="32"></div>
+  <span class="mont">COMPRA CALL K · COMPRA PUT K   (K = strike mais perto do spot; os 3 mais próximos são testados)
++ VENDE 1 CALL em outro strike   (1ª busca)    ou    + VENDE 1 PUT em outro strike   (2ª busca)</span>
+  <p><strong>Ideia:</strong> o straddle comprado ganha com um movimento forte para qualquer lado, mas custa caro. A venda de <strong>uma opção</strong> (CALL na 1ª busca, PUT na 2ª)
+    em outro strike — dentro ou fora do dinheiro — devolve prêmio e reduz (ou zera) o débito, em troca de abrir mão de parte do ganho de um dos lados
+    (a CALL vendida limita/atenua a alta; a PUT vendida, a queda). O viés (alta/baixa/neutro) é definido pelo formato da curva.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI baixa ou esperada em alta, movimento forte esperado, e você quer pagar pouco ou nada pelo straddle.</li>
+  </ul>
+  <div class="risco">Se a opção vendida for mais barata que a perna que ela “cancela”, o lado vendido pode ficar sem proteção: veja o prejuízo máximo e a margem de cada resultado.</div>
+
+  <h3 id="c33">#33 Strangle comprado financiado por CALL ou PUT vendida <span class="tag neutro">NEUTRO</span><span class="tag cvol">COMPRA VOL</span></h3>
+  <div class="cxa-ex" data-ex="33"></div>
+  <span class="mont">COMPRA PUT Kp · COMPRA CALL Kc   (Kp &lt; Kc)
++ VENDE 1 PUT em outro strike    ou    + VENDE 1 CALL em outro strike</span>
+  <p><strong>Ideia:</strong> o mesmo princípio do #32 com um strangle (pontas separadas, mais barato que o straddle): a opção vendida paga o strangle. Venda de PUT financiando
+    o strangle limita o ganho na queda (ou até gera risco abaixo do strike vendido); venda de CALL faz o mesmo na alta.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> espera de movimento direcional forte com direção incerta, mas com um lado considerado menos provável.</li>
+  </ul>
+  <div class="risco">Prejuízo máximo e margem variam muito conforme o strike vendido; confira os números de cada linha.</div>
   <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3>Filtros da busca</h3>
@@ -559,6 +584,8 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
     28: [['C','C',104,1,0], ['V','P',98,1,0], ['C','P',92,1,0]],
     29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]],
     30: [['C','P',88,1,0], ['V','P',92,2,0], ['C','P',96,2,0], ['V','P',100,2,0], ['C','P',104,1,0]],
+    32: [['C','C',100,1,0], ['C','P',100,1,0], ['V','C',94,1,0]],
+    33: [['C','C',106,1,0], ['C','P',94,1,0], ['V','P',98,1,0]],
     31: [['C','C',88,1,0], ['V','C',92,2,0], ['C','C',96,2,0], ['V','C',100,2,0], ['C','C',104,2,0], ['V','C',108,2,0], ['C','C',112,1,0]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);

@@ -44,6 +44,7 @@ COMBOS = {
     27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
     28: ('CALL ou PUT comprada financiada por trava de crédito', '+CALL + trava de alta crédito (PUTs) · +PUT + trava de baixa crédito (CALLs) — o lado oposto do #2/#3'),
     29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
+    30: ('Borboletas encadeadas (breakevens coincidentes)', 'duas borboletas de PUTs (ou de CALLs) que dividem a asa do meio: +1 K1 −2 K2 +2 K3 −2 K4 +1 K5; os corpos vendidos K2 e K4 não coincidem'),
 }
 
 # trava → (viés, nome)
@@ -875,6 +876,19 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for o in _pd(cand, K, 14, lambda q: q['strike']):
                     mo = dict(_mod([('C', o, 1)]), nome=tipo + ' a seco')
                     tenta(29, v, [mo, S_], ' (' + tipo + ' + straddle ATM vendido)', sub=tipo + ' comprada + straddle ATM vendido')
+    # 30 · duas borboletas encadeadas: a ponta de cima da inferior é a ponta de baixo da superior (toques com zero coincidem),
+    #      corpos vendidos em strikes diferentes → +1 K1 −2 K2 +2 K3 −2 K4 +1 K5
+    if quer(30):
+        for tipo, lst in (('PUT', puts), ('CALL', calls)):
+            bfs = _pt(_borboletas(lst, wmax), spot, 60)
+            por_lo = {}
+            for b in bfs:
+                por_lo.setdefault(round(b['lo'], 2), []).append(b)
+            for A in bfs:
+                for B in por_lo.get(round(A['hi'], 2), []):
+                    nA = dict(A, nome='Borboleta de ' + tipo + 's inferior')
+                    nB = dict(B, nome='Borboleta de ' + tipo + 's superior')
+                    tenta(30, 'neutro', [nA, nB], ' (' + tipo + 's)', sub='Borboletas de ' + tipo + 's encadeadas')
 
     return rows, contagem
 

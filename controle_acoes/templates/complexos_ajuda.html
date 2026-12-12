@@ -73,7 +73,8 @@
     <a href="#c26">#26 Slide de PUT + Slide de CALL</a><br>
     <a href="#c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)</a><br>
     <a href="#c28">#28 CALL ou PUT comprada financiada por trava de crédito</a><br>
-    <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a>
+    <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a><br>
+    <a href="#c30">#30 Borboletas encadeadas (breakevens coincidentes)</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -468,6 +469,19 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <li><strong>Quando usar:</strong> VI alta e expectativa de o ativo ficar perto de K, com algum viés para o lado da opção comprada.</li>
   </ul>
   <div class="risco">O lado sem a opção comprada continua descoberto (perda grande/ilimitada). Margem alta.</div>
+
+  <h3 id="c30">#30 Borboletas encadeadas (breakevens coincidentes) <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="30"></div>
+  <span class="mont">Borboleta inferior: COMPRA K1 · VENDE 2 K2 · COMPRA K3
+Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado → COMPRA 2 K3)</span>
+  <p><strong>Ideia:</strong> duas borboletas lado a lado. A ponta de cima da inferior é a ponta de baixo da superior, então o <strong>toque com zero de uma coincide com o da outra</strong>
+    (no strike K3) e as PUTs (ou CALLs) vendidas, K2 e K4, <strong>não precisam coincidir</strong>: cada borboleta tem o seu corpo, e a faixa de lucro cobre de K1 a K5.
+    Cada borboleta pode ter largura de asa diferente. Na tabela, o K3 aparece em duas linhas (uma por borboleta).</p>
+  <ul>
+    <li><strong>Curva:</strong> duas tendas coladas, com o vale entre elas em K3.</li>
+    <li><strong>Quando usar:</strong> expectativa de o ativo terminar em uma de duas regiões vizinhas, pagando pouco ou nada.</li>
+  </ul>
+  <div class="risco">Prejuízo máximo = o débito líquido (as asas externas e o vale em K3 não perdem mais que isso).</div>
   <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3>Filtros da busca</h3>
@@ -521,7 +535,8 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     26: [['C','P',98,1,0], ['V','P',94,1,0], ['V','P',90,1,0], ['C','C',102,1,0], ['V','C',106,1,0], ['V','C',110,1,0]],
     27: [['V','P',100,1,0], ['V','C',100,1,0], ['C','P',92,1,1], ['C','C',108,1,1]],
     28: [['C','C',104,1,0], ['V','P',98,1,0], ['C','P',92,1,0]],
-    29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]]
+    29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]],
+    30: [['C','P',88,1,0], ['V','P',92,2,0], ['C','P',96,2,0], ['V','P',100,2,0], ['C','P',104,1,0]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

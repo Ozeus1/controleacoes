@@ -37,6 +37,11 @@ COMBOS = {
     20: ('Strap / Strip + trava de crédito', 'Strap (+2 CALL +1 PUT) ou Strip (+1 CALL +2 PUT) no mesmo strike, financiado por trava(s) de crédito'),
     21: ('Strangle de cobertura + 1 ou 2 travas', '−CALL Kc −PUT Kp (Kc < Kp) + asa comprada + 1× ou 2× trava de alta ou de baixa'),
     22: ('Opção ITM comprada financiada por strangle/straddle vendido', '+CALL ITM (alta) ou +PUT ITM (baixa) + −PUT −CALL'),
+    23: ('Slide (CALL ou PUT) + strangle/straddle vendido', 'Slide de CALL (+K1 −K2 −K3) ou de PUT (+K3 −K2 −K1) + −PUT −CALL'),
+    24: ('Booster + Slide', 'Booster (+1 −2) de CALL ou de PUT + Slide de CALL ou de PUT'),
+    25: ('Booster + strangle/straddle vendido', 'Booster de CALL (+1 C K1 −2 C K2) ou de PUT (+1 P K2 −2 P K1) + −PUT −CALL'),
+    26: ('Slide de PUT + Slide de CALL', 'Slide de PUT abaixo (+K3 −K2 −K1) + Slide de CALL acima (+K1 −K2 −K3)'),
+    27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
 }
 
 # trava → (viés, nome)
@@ -764,6 +769,81 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 mo = dict(_mod([('C', o, 1)]), nome=tipo + ' ITM comprada')
                 for S_ in sv():
                     tenta(22, v, [mo, S_], ' (' + tipo + ' ITM)', sub=tipo + ' ITM comprada + ' + S_['nome'])
+
+    # ── 23–27: slides, boosters e strangle/straddle ──
+    def slides2():                              # slides de CALL e de PUT mais perto do spot (compartilhados por 23, 24 e 26)
+        if 'sl2' not in cache:
+            cache['sl2'] = {t: _pt(_slides(lst, t, wmax), spot, 20) for t, lst in (('CALL', calls), ('PUT', puts))}
+        return cache['sl2']
+
+    def boosters():                             # Booster = +1 na opção mais perto do dinheiro, −2 na mais longe
+        if 'bo' not in cache:
+            bc, bp = [], []
+            for i in range(len(calls)):
+                for j in range(i + 1, len(calls)):
+                    a, b = calls[i], calls[j]
+                    if b['strike'] - a['strike'] > wmax + 1e-9:
+                        break
+                    if a['ask'] and b['bid']:
+                        bc.append(dict(_mod([('C', a, 1), ('V', b, 2)]), nome='Booster de CALL'))
+            for i in range(len(puts)):
+                for j in range(i + 1, len(puts)):
+                    a, b = puts[i], puts[j]             # a < b: compra a PUT de strike maior (b), vende 2 da menor (a)
+                    if b['strike'] - a['strike'] > wmax + 1e-9:
+                        break
+                    if b['ask'] and a['bid']:
+                        bp.append(dict(_mod([('C', b, 1), ('V', a, 2)]), nome='Booster de PUT'))
+            cache['bo'] = {'CALL': _pt(bc, spot, 20), 'PUT': _pt(bp, spot, 20)}
+        return cache['bo']
+    vi = lambda t: 'alta' if t == 'CALL' else 'baixa'
+    # 23 · Slide (CALL ou PUT) + strangle/straddle vendido
+    if quer(23):
+        for tipo, sl in slides2().items():
+            for S_ in sl:
+                for T_ in sv():
+                    tenta(23, vi(tipo), [S_, T_], ' (' + S_['nome'] + ' + ' + T_['nome'] + ')', sub=S_['nome'] + ' + ' + T_['nome'])
+    # 24 · Booster (CALL ou PUT) + Slide (CALL ou PUT)
+    if quer(24):
+        for bt, bl in boosters().items():
+            for st, sl in slides2().items():
+                v = vi(bt) if bt == st else 'neutro'
+                for B in bl:
+                    for S_ in sl:
+                        tenta(24, v, [B, S_], ' (' + B['nome'] + ' + ' + S_['nome'] + ')', sub=B['nome'] + ' + ' + S_['nome'])
+    # 25 · Booster (CALL ou PUT) + strangle/straddle vendido
+    if quer(25):
+        for bt, bl in boosters().items():
+            for B in bl:
+                for T_ in sv():
+                    tenta(25, vi(bt), [B, T_], ' (' + B['nome'] + ' + ' + T_['nome'] + ')', sub=B['nome'] + ' + ' + T_['nome'])
+    # 26 · Slide de PUT (abaixo) + Slide de CALL (acima)
+    if quer(26):
+        sp_ = [m for m in _slides(puts, 'PUT', wmax) if livre or m['hi'] <= spot * 1.03]      # slide de PUT na metade de baixo
+        sc_ = [m for m in _slides(calls, 'CALL', wmax) if livre or m['lo'] >= spot * 0.97]    # slide de CALL na metade de cima
+        sp_ = _pd(sp_, spot, 25, hi_k)
+        sc_ = _pd(sc_, spot, 25, lo_k)
+        for P_ in sp_:
+            for C_ in sc_:
+                if P_['hi'] <= C_['lo'] + 1e-9:
+                    tenta(26, 'neutro', [P_, C_], '', sub='Slide de PUT + Slide de CALL')
+    # 27 · Straddle vendido (1º vencimento) financiando strangle comprado (2º vencimento)
+    if quer(27) and chain_back:
+        bp_ = [o for o in chain_back['PUT'] if o['ask']]
+        bc_ = [o for o in chain_back['CALL'] if o['ask']]
+        pk = {round(o['strike'], 2): o for o in puts if o['bid']}
+        sds = []
+        for c in calls:
+            p = pk.get(round(c['strike'], 2))
+            if c['bid'] and p and (livre or abs(c['strike'] / spot - 1) <= 0.06):
+                sds.append(dict(_mod([('V', p, 1), ('V', c, 1)]), nome='Straddle vendido (venc. curto)'))
+        for S_ in _pt(sds, spot, 8):
+            k = S_['lo']
+            dn = _pd([o for o in bp_ if k - 2 * wmax - 1e-9 <= o['strike'] < k - 1e-9], k, 12, lambda o: o['strike'])
+            up = _pd([o for o in bc_ if k + 1e-9 < o['strike'] <= k + 2 * wmax + 1e-9], k, 12, lambda o: o['strike'])
+            for pp in dn:
+                for cc in up:
+                    st = dict(_mod([('C', pp, 1), ('C', cc, 1)]), nome='Strangle comprado (venc. longo)')
+                    tenta(27, 'neutro', [S_, st], '', calendario=True, sub='Straddle vendido curto + strangle comprado longo')
 
     return rows, contagem
 

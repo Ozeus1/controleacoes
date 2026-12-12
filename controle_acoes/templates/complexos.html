@@ -100,7 +100,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   </div>
   <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .8rem;">
     Combina <strong>duas estruturas ao mesmo tempo</strong> (travas, compra a seco, ladder, seagull, borboleta, BWB, backspread,
-    booster, calendário, strangle/straddle, slide, strap/strip e strangle de cobertura) e mede o resultado <strong>conjunto</strong> no vencimento: custo, lucro e prejuízo máximos, breakevens,
+    booster, calendário, strangle/straddle, slide, strap/strip e strangle de cobertura, inclusive slide/booster combinados com strangle vendido) e mede o resultado <strong>conjunto</strong> no vencimento: custo, lucro e prejuízo máximos, breakevens,
     <strong>POP</strong> (lognormal com a VI ATM), <strong>valor esperado</strong> e margem (regra do SimFlex).
     Venda pelo bid, compra pelo ask; com o pregão fechado, pelo último negócio. Ordenado por POP e, no empate, pelo valor esperado —
     uma POP alta com valor esperado negativo significa ganhar pouco muitas vezes e perder muito poucas vezes.
@@ -118,7 +118,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     </label>
     <label class="cx-f" title="Vencimento das pernas (no calendário, o vencimento curto)">Vencimento
       <select id="cx-exp"><option value="">automático</option></select></label>
-    <label class="cx-f" title="Só para o #15 Calendário: vencimento da CALL comprada (longa)">2º vencimento (calendário)
+    <label class="cx-f" title="Só para o #15 Calendário (CALL longa) e o #27 (strangle comprado longo): vencimento das pernas longas">2º vencimento (calendário)
       <select id="cx-exp2"><option value="">automático</option></select></label>
     <label class="cx-f">Viés
       <select id="cx-vies"><option value="qualquer" selected>Qualquer</option><option value="alta">Alta</option>

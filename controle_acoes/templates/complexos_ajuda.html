@@ -66,7 +66,12 @@
     <a href="#c19">#19 Slide estrutural + trava</a><br>
     <a href="#c20">#20 Strap / Strip + trava de crédito</a><br>
     <a href="#c21">#21 Strangle de cobertura + 1 ou 2 travas</a><br>
-    <a href="#c22">#22 Opção ITM comprada financiada por strangle/straddle vendido</a>
+    <a href="#c22">#22 Opção ITM comprada financiada por strangle/straddle vendido</a><br>
+    <a href="#c23">#23 Slide (CALL ou PUT) + strangle/straddle vendido</a><br>
+    <a href="#c24">#24 Booster + Slide</a><br>
+    <a href="#c25">#25 Booster + strangle/straddle vendido</a><br>
+    <a href="#c26">#26 Slide de PUT + Slide de CALL</a><br>
+    <a href="#c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -382,10 +387,64 @@ Reverso:                VENDE CALL Kc · VENDE PUT Kp · COMPRA PUT abaixo de Kp
   </ul>
   <div class="risco">Do lado oposto à opção ITM fica uma opção vendida a descoberto (PUT na versão de alta, CALL na de baixa).</div>
 
+  <h3 id="c23">#23 Slide (CALL ou PUT) + strangle/straddle vendido <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="23"></div>
+  <span class="mont">Slide de CALL:  COMPRA CALL K1 · VENDE CALL K2 · VENDE CALL K3   (K1 &lt; K2 &lt; K3)      ou      Slide de PUT:  COMPRA PUT K3 · VENDE PUT K2 · VENDE PUT K1
++ VENDE PUT Kp · VENDE CALL Kc   (strangle, ou straddle se Kp = Kc)</span>
+  <p><strong>Ideia:</strong> o slide dá o viés (sobe até K2 e depois devolve) e o strangle vendido soma um crédito grande que alarga a faixa de lucro e desloca os breakevens.
+    Pode ser que strikes coincidam (a mesma série comprada em uma parte e vendida em outra): essas montagens são descartadas.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI alta, mercado que deve ficar numa faixa, com leve viés para o lado do slide.</li>
+  </ul>
+  <div class="risco">Com CALLs vendidas a mais do que compradas a perda é ilimitada na alta; com PUTs, é grande na queda. Use o filtro de prejuízo máximo.</div>
+
+  <h3 id="c24">#24 Booster + Slide <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag neutro">NEUTRO</span></h3>
+  <div class="cxa-ex" data-ex="24"></div>
+  <span class="mont">Booster de CALL:  COMPRA 1 CALL K1 · VENDE 2 CALLs K2      ou      Booster de PUT:  COMPRA 1 PUT K2 · VENDE 2 PUTs K1
++ Slide de CALL (+K1 −K2 −K3)  ou  Slide de PUT (+K3 −K2 −K1)</span>
+  <p><strong>Ideia:</strong> o booster (razão 1×2) ganha numa alta (CALL) ou queda (PUT) moderada e perde fora do alvo; o slide do mesmo lado reforça o viés, o do lado oposto
+    financia e protege. Booster de CALL + Slide de PUT é o clássico “viés de alta financiado”. Viés: o do booster quando o slide é do mesmo tipo; neutro quando são de tipos diferentes.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> alvo definido de preço, aceitando risco nas pontas.</li>
+  </ul>
+  <div class="risco">As duas partes têm pernas vendidas a descoberto: perda grande (ou ilimitada) nos extremos.</div>
+
+  <h3 id="c25">#25 Booster + strangle/straddle vendido <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="25"></div>
+  <span class="mont">Booster de CALL (+1 CALL K1 −2 CALL K2)  ou  Booster de PUT (+1 PUT K2 −2 PUT K1)
++ VENDE PUT Kp · VENDE CALL Kc</span>
+  <p><strong>Ideia:</strong> o crédito do strangle vendido paga o booster e ainda deixa sobra; o ganho máximo fica no alvo do booster, e o strangle acrescenta lucro por não haver movimento.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI alta, expectativa de alta (booster de CALL) ou queda (booster de PUT) moderada, dentro de uma faixa.</li>
+  </ul>
+  <div class="risco">Há pernas vendidas a descoberto nos dois lados. Confira a margem e o prejuízo máximo.</div>
+
+  <h3 id="c26">#26 Slide de PUT + Slide de CALL <span class="tag neutro">NEUTRO</span></h3>
+  <div class="cxa-ex" data-ex="26"></div>
+  <span class="mont">Slide de PUT (abaixo):  COMPRA PUT K3 · VENDE PUT K2 · VENDE PUT K1
+Slide de CALL (acima): COMPRA CALL K4 · VENDE CALL K5 · VENDE CALL K6   (K3 ≤ K4)</span>
+  <p><strong>Ideia:</strong> um “iron condor com asas deslizantes”: cada lado tem uma compra perto do dinheiro e duas vendas mais longe, dando lucro nos dois picos (K2 e K5) e
+    uma região central de perda pequena entre eles, com crédito alto. O slide de PUT fica na metade de baixo e o de CALL na de cima, sem sobreposição.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI alta e expectativa de que o ativo termine perto de um dos dois alvos, sem ir para os extremos.</li>
+  </ul>
+  <div class="risco">As duas pontas têm vendas a descoberto: perda grande na queda forte e ilimitada na alta forte.</div>
+
+  <h3 id="c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo) <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="27"></div>
+  <span class="mont">1º vencimento:  VENDE PUT K · VENDE CALL K   (straddle vendido)
+2º vencimento:  COMPRA PUT Kp (abaixo de K) · COMPRA CALL Kc (acima de K)   (strangle comprado)</span>
+  <p><strong>Ideia:</strong> o prêmio do straddle curto (alto e com decaimento rápido) paga o strangle longo, que fica comprado em volatilidade e protege as duas pontas.
+    No vencimento curto o strangle longo ainda vale algo (marcado por Black-Scholes), por isso a curva mostra um “vale” com proteção nas laterais. Exige o <strong>2º vencimento</strong> escolhido na busca.</p>
+  <ul>
+    <li><strong>Quando usar:</strong> VI curta alta e longa baixa (estrutura a termo invertida), esperando o ativo parado perto de K até o primeiro vencimento.</li>
+  </ul>
+  <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
+
   <h3>Filtros da busca</h3>
   <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
-    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
+    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa) e o #27 (strangle longo). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
     <tr><td>Incluir vencimentos semanais</td><td>Desmarcado (padrão): só os mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais.</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
     <tr><td>Volatilidade</td><td>Qualquer / Automática (IV Rank) / Alta — vender vol / Baixa — comprar vol (ver <a href="#vol">Volatilidade</a>).</td></tr>
@@ -426,7 +485,12 @@ Reverso:                VENDE CALL Kc · VENDE PUT Kp · COMPRA PUT abaixo de Kp
     19: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
     20: [['C','C',100,2,0], ['C','P',100,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
     21: [['V','C',98,1,0], ['V','P',102,1,0], ['C','C',102,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
-    22: [['C','C',94,1,0], ['V','P',96,1,0], ['V','C',104,1,0]]
+    22: [['C','C',94,1,0], ['V','P',96,1,0], ['V','C',104,1,0]],
+    23: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',94,1,0], ['V','C',114,1,0]],
+    24: [['C','C',100,1,0], ['V','C',106,2,0], ['C','P',96,1,0], ['V','P',92,1,0], ['V','P',88,1,0]],
+    25: [['C','C',100,1,0], ['V','C',106,2,0], ['V','P',94,1,0], ['V','C',112,1,0]],
+    26: [['C','P',98,1,0], ['V','P',94,1,0], ['V','P',90,1,0], ['C','C',102,1,0], ['V','C',106,1,0], ['V','C',110,1,0]],
+    27: [['V','P',100,1,0], ['V','C',100,1,0], ['C','P',92,1,1], ['C','C',108,1,1]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

@@ -106,6 +106,7 @@
   <h4>Editar o gráfico e a estrutura aberta</h4>
   <ul>
     <li><strong>Ocultar linhas das partes:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas) para ocultar/mostrar a linha fina dela no gráfico. A linha amarela da estrutura inteira nunca some.</li>
+    <li><strong>Editar as pernas direto na tabela (como no Simulador):</strong> cada linha tem C/V, tipo, quantidade, vencimento, strike (lista com os strikes da cadeia) e prêmio. Ao trocar vencimento, tipo ou strike, a série e o prêmio (bid/ask, ou último negócio com o pregão fechado; mid, se marcado) vêm da cadeia. O prêmio digitado à mão é mantido (“manual”). Use <strong>+ Call</strong> / <strong>+ Put</strong> para acrescentar pernas, ✕ para remover e <strong>↺ Restaurar original</strong> para voltar à estrutura da busca. O vencimento de referência do gráfico passa a ser o mais curto entre as pernas. <strong>⟳ Atualizar</strong> reprecifica as pernas pela cadeia.</li>
     <li><strong>Considerar ou não uma perna:</strong> na tabela de pernas, desmarque a caixa “Usar” de uma perna para tirá-la da estrutura. Gráfico, métricas (saldo, lucro/prejuízo, breakevens, POP, valor esperado, vega, margem, GM) e todos os botões (Simulador, Payoff, Cálculos, Pnt, Salvar…) passam a usar só as pernas marcadas. As métricas são recalculadas na tela com a VI ATM; o ajuste fino fica indisponível enquanto houver perna desmarcada.</li>
   </ul>
 

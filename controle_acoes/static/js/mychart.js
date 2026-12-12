@@ -890,6 +890,22 @@ function ensureModal() {
     // Eventos modal
     _modal.addEventListener('click', function(e) { if (e.target === _modal) MyChart._close(); });
     document.addEventListener('keydown', function(e) {
+        // Embutido na página (_host): só Del/Backspace/Esc sobre a linha selecionada, e nunca enquanto se digita num campo
+        if (_host && _card && _card.parentNode === _host) {
+            var tg = e.target, tn = tg && tg.tagName;
+            if (tn === 'INPUT' || tn === 'TEXTAREA' || tn === 'SELECT' || (tg && tg.isContentEditable)) return;
+            if (!_selLine || !_state) return;
+            if (e.key === 'Escape') { _selLine = null; _editDrag = null; _draw(); return; }
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                var lnE = _selLine.line, idxE = _selLine.idx;
+                _deleteLine(lnE);
+                var arrE = _lines[_state.ticker];
+                if (arrE) arrE.splice(idxE, 1);
+                _selLine = null; _editDrag = null; _draw();
+            }
+            return;
+        }
         if (_modal.style.display === 'none') return;
         if (e.key === 'Escape') {
             if (_selLine) { _selLine = null; _editDrag = null; _draw(); }

@@ -670,18 +670,44 @@ function salvar(t, como, cb) {
   var nome = t.name;
   if (como || !t.id) { nome = prompt('Nome da estratégia:', como ? t.name + ' (2)' : t.name); if (!nome || !nome.trim()) return; nome = nome.trim(); }
   if (!t.ativo) { alert('Informe o ativo.'); return; }
+  var btn = $('sf-salvar'), txt0 = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Salvando…'; }
+  var volta = function () { if (btn) { btn.disabled = false; btn.innerHTML = txt0; } };
   fetch('/api/simulacao/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload(t, nome, como)) })
-    .then(function (r) { return r.json(); })
-    .then(function (j) {
-      if (j.error) { alert(j.error); return; }
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }, function () { return { ok: false, j: { error: 'Resposta inválida do servidor (HTTP ' + r.status + ').' } }; }); })
+    .then(function (res) {
+      volta();
+      var j = res.j;
+      if (!res.ok || j.error) { sfAviso('⚠️ Não foi salvo: ' + (j.error || 'erro desconhecido'), false); return; }
       t.id = j.id; t.name = j.name; t.dirty = false; lembraAbas(); renderTabs();
-      if ($('sf-st')) $('sf-st').textContent = '✓ salvo às ' + new Date().toLocaleTimeString('pt-BR');
+      var hora = new Date().toLocaleTimeString('pt-BR');
+      if ($('sf-st')) $('sf-st').textContent = '✓ salvo às ' + hora;
+      if (!cb) sfAviso('✓ "' + j.name + '" salva às ' + hora, true);
       if (cb) cb();
-    });
+    })
+    .catch(function (e) { volta(); sfAviso('⚠️ Não foi salvo: falha na conexão (' + e + ')', false); });
+}
+// aviso flutuante (salvo / erro ao salvar)
+function sfAviso(msg, ok) {
+  var el = document.getElementById('sf-aviso');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'sf-aviso';
+    el.style.cssText = 'position:fixed;top:18px;right:18px;z-index:20000;padding:.65rem 1rem;border-radius:8px;font-size:.9rem;font-weight:600;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:pointer;max-width:min(92vw,480px);';
+    el.addEventListener('click', function () { el.style.display = 'none'; });
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.background = ok ? '#065f46' : '#7f1d1d';
+  el.style.color = '#fff';
+  el.style.border = '1px solid ' + (ok ? '#34d399' : '#f87171');
+  el.style.display = 'block';
+  clearTimeout(el._t); el._t = setTimeout(function () { el.style.display = 'none'; }, ok ? 3500 : 8000);
 }
 function salvarTudo() {
   var fila = TABS.filter(function (t) { return t.dirty && t.ativo; });
-  (function prox() { var t = fila.shift(); if (t) salvar(t, false, prox); else render(); })();
+  var n = fila.length;
+  if (!n) { sfAviso('Nada a salvar: todas as abas já estão salvas.', true); return; }
+  (function prox() { var t = fila.shift(); if (t) salvar(t, false, prox); else { render(); sfAviso('✓ ' + n + ' aba(s) salva(s) às ' + new Date().toLocaleTimeString('pt-BR'), true); } })();
 }
 
 // ── cálculos ─────────────────────────────────────────────────────────────

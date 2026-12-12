@@ -71,7 +71,9 @@
     <a href="#c24">#24 Booster + Slide</a><br>
     <a href="#c25">#25 Booster + strangle/straddle vendido</a><br>
     <a href="#c26">#26 Slide de PUT + Slide de CALL</a><br>
-    <a href="#c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)</a>
+    <a href="#c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)</a><br>
+    <a href="#c28">#28 CALL ou PUT comprada financiada por trava de crédito</a><br>
+    <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -105,6 +107,7 @@
   <p>O resultado substitui a tabela (faixa roxa no topo); o botão “← Voltar ao resultado da busca” restaura a busca anterior, com a estrutura que você ajustava aberta. Dá para refinar de novo a partir de uma variação.</p>
   <h4>Editar o gráfico e a estrutura aberta</h4>
   <ul>
+    <li><strong>Valores no gráfico:</strong> passe o mouse sobre o gráfico para ver o <strong>preço/strike</strong> e o <strong>resultado</strong> (R$ para o lote) naquele ponto; perto de um strike de perna ou de um breakeven o cursor “gruda” nele e mostra o nome do strike.</li>
     <li><strong>Ocultar linhas das partes:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas) para ocultar/mostrar a linha fina dela no gráfico. A linha amarela da estrutura inteira nunca some.</li>
     <li><strong>Editar as pernas direto na tabela (como no Simulador):</strong> cada linha tem C/V, tipo, quantidade, vencimento, strike (lista com os strikes da cadeia) e prêmio. Ao trocar vencimento, tipo ou strike, a série e o prêmio (bid/ask, ou último negócio com o pregão fechado; mid, se marcado) vêm da cadeia. O prêmio digitado à mão é mantido (“manual”). Use <strong>+ Call</strong> / <strong>+ Put</strong> para acrescentar pernas, ✕ para remover e <strong>↺ Restaurar original</strong> para voltar à estrutura da busca. O vencimento de referência do gráfico passa a ser o mais curto entre as pernas. <strong>⟳ Atualizar</strong> reprecifica as pernas pela cadeia.</li>
     <li><strong>Considerar ou não uma perna:</strong> na tabela de pernas, desmarque a caixa “Usar” de uma perna para tirá-la da estrutura. Gráfico, métricas (saldo, lucro/prejuízo, breakevens, POP, valor esperado, vega, margem, GM) e todos os botões (Simulador, Payoff, Cálculos, Pnt, Salvar…) passam a usar só as pernas marcadas. As métricas são recalculadas na tela com a VI ATM; o ajuste fino fica indisponível enquanto houver perna desmarcada.</li>
@@ -304,13 +307,14 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   <h3 id="c16">#16 Strangle/Straddle vendido + borboleta(s) <span class="tag neutro">NEUTRO</span><span class="tag cred">CRÉDITO</span><span class="tag vvol">VENDE VOL</span></h3>
   <div class="cxa-ex" data-ex="16"></div>
   <span class="mont">VENDE PUT Kp · VENDE CALL Kc   (Kp ≤ Kc; Kp = Kc é o straddle)
-+ borboleta de CALLs acima de Kc (COMPRA K1 · VENDE 2 K2 · COMPRA K3) e/ou borboleta de PUTs abaixo de Kp</span>
-  <p><strong>Ideia:</strong> o crédito do strangle <strong>paga as borboletas</strong>, montadas logo depois dos strikes vendidos, na sequência da curva de ganho.
-    Se o ativo andar até a borboleta, ela devolve parte do que o strangle perde ali — a faixa de lucro fica <strong>mais larga</strong> do lado escolhido
-    (ou dos dois lados, com duas borboletas).</p>
++ borboleta de CALLs com o corpo em Kc (COMPRA Kc−L · VENDE 2 Kc · COMPRA Kc+L) e/ou borboleta de PUTs com o corpo em Kp</span>
+  <p><strong>Ideia:</strong> o crédito do strangle <strong>paga as borboletas</strong>, e o <strong>corpo de cada borboleta coincide com o strike vendido do strangle</strong>
+    (a CALL vendida do strangle e o corpo da borboleta de CALLs ficam no mesmo strike; o mesmo vale para a PUT). Assim a borboleta devolve, bem em cima do strike vendido,
+    o que o strangle perde ali — a faixa de lucro fica <strong>mais larga</strong> do lado escolhido (ou dos dois lados, com duas borboletas).
+    Na tabela de pernas o strangle aparece sempre com a CALL e a PUT; o corpo da borboleta aparece numa linha própria, mesmo estando na mesma série.</p>
   <ul>
     <li><strong>Curva:</strong> tenda do strangle, com um “calombo” de ganho na região da borboleta.</li>
-    <li><strong>Variantes:</strong> borboleta só acima (viés de alta), só abaixo (de baixa) ou dos dois lados (neutro).</li>
+    <li><strong>Variantes:</strong> borboleta de CALLs (viés de alta), de PUTs (de baixa) ou as duas (neutro); a largura L das asas varia até a largura máxima.</li>
     <li><strong>Quando usar:</strong> VI alta e expectativa de lateralidade, aceitando um movimento moderado para um dos lados.</li>
   </ul>
   <div class="risco">Continua com PUT e CALL vendidas a descoberto: perda <strong>ilimitada</strong> na alta forte e grande na queda forte. Margem alta.</div>
@@ -440,6 +444,30 @@ Slide de CALL (acima): COMPRA CALL K4 · VENDE CALL K5 · VENDE CALL K6   (K3 �
   <ul>
     <li><strong>Quando usar:</strong> VI curta alta e longa baixa (estrutura a termo invertida), esperando o ativo parado perto de K até o primeiro vencimento.</li>
   </ul>
+
+  <h3 id="c28">#28 CALL ou PUT comprada financiada por trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="28"></div>
+  <span class="mont">COMPRA CALL K  +  trava de alta crédito de PUTs (VENDE PUT K2 · COMPRA PUT K1, K1 &lt; K2)
+ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA CALL K3, K3 &gt; K2)</span>
+  <p><strong>Ideia:</strong> o crédito de uma trava <strong>do lado favorável</strong> financia a opção comprada. É o “lado oposto” do #2 e do #3, que financiam a CALL com trava de CALLs
+    e a PUT com trava de PUTs: aqui a CALL comprada é paga por uma trava de alta de <em>PUTs</em>, e a PUT comprada por uma trava de baixa de <em>CALLs</em>.</p>
+  <ul>
+    <li><strong>Curva:</strong> sobe sem limite (CALL) ou até zero (PUT) na direção do viés, plano no meio e com perda limitada à largura da trava no lado contrário.</li>
+    <li><strong>Quando usar:</strong> viés direcional claro e VI alta, para montar quase de graça.</li>
+  </ul>
+  <div class="risco">No lado contrário ao viés você perde a largura da trava menos o crédito (limitado).</div>
+
+  <h3 id="c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag vvol">VENDE VOL</span></h3>
+  <div class="cxa-ex" data-ex="29"></div>
+  <span class="mont">VENDE PUT K · VENDE CALL K   (K = strike mais perto do spot — os 3 mais próximos são testados)
++ COMPRA CALL ou COMPRA PUT em qualquer outro strike</span>
+  <p><strong>Ideia:</strong> o prêmio alto do straddle ATM vendido paga a opção comprada (de qualquer strike, não só ITM como no #22). A CALL comprada acima de K limita o risco de alta;
+    a PUT comprada abaixo de K limita o de queda.</p>
+  <ul>
+    <li><strong>Curva:</strong> pico de lucro em K; a opção comprada trava um dos lados.</li>
+    <li><strong>Quando usar:</strong> VI alta e expectativa de o ativo ficar perto de K, com algum viés para o lado da opção comprada.</li>
+  </ul>
+  <div class="risco">O lado sem a opção comprada continua descoberto (perda grande/ilimitada). Margem alta.</div>
   <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3>Filtros da busca</h3>
@@ -480,7 +508,7 @@ Slide de CALL (acima): COMPRA CALL K4 · VENDE CALL K5 · VENDE CALL K6   (K3 �
     13: [['C','C',102,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['V','P',94,1,0], ['C','P',90,1,0]],
     14: [['C','C',100,1,0], ['V','C',106,2,0], ['V','P',96,1,0], ['C','P',92,1,0]],
     15: [['V','C',100,1,0], ['C','C',100,1,1], ['V','P',94,1,0], ['C','P',90,1,0]],
-    16: [['V','P',94,1,0], ['V','C',106,1,0], ['C','C',107,1,0], ['V','C',110,2,0], ['C','C',113,1,0]],
+    16: [['V','P',94,1,0], ['V','C',106,1,0], ['C','C',103,1,0], ['V','C',106,2,0], ['C','C',109,1,0]],
     17: [['V','P',94,1,0], ['V','C',106,1,0], ['C','C',100,1,0], ['V','C',104,1,0]],
     18: [['C','P',96,1,0], ['C','C',104,1,0], ['V','P',92,1,0], ['C','P',88,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
     19: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
@@ -491,7 +519,9 @@ Slide de CALL (acima): COMPRA CALL K4 · VENDE CALL K5 · VENDE CALL K6   (K3 �
     24: [['C','C',100,1,0], ['V','C',106,2,0], ['C','P',96,1,0], ['V','P',92,1,0], ['V','P',88,1,0]],
     25: [['C','C',100,1,0], ['V','C',106,2,0], ['V','P',94,1,0], ['V','C',112,1,0]],
     26: [['C','P',98,1,0], ['V','P',94,1,0], ['V','P',90,1,0], ['C','C',102,1,0], ['V','C',106,1,0], ['V','C',110,1,0]],
-    27: [['V','P',100,1,0], ['V','C',100,1,0], ['C','P',92,1,1], ['C','C',108,1,1]]
+    27: [['V','P',100,1,0], ['V','C',100,1,0], ['C','P',92,1,1], ['C','C',108,1,1]],
+    28: [['C','C',104,1,0], ['V','P',98,1,0], ['C','P',92,1,0]],
+    29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

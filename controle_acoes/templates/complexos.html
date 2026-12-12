@@ -658,7 +658,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       return t;
     };
   }
-  function desenha(r) {
+  var LASTR = null;
+  function desenha(r, hx) {
+    LASTR = r;
     var cv = $('cx-canvas'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     cv.width = W * dpr; cv.height = H * dpr; var g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
     var q = lote(), e0 = E0(r), f = payoffFn(r, e0), ks = r.legs.map(function(l) { return l.strike; }).concat([D.spot]);
@@ -690,7 +692,34 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     g.strokeStyle = '#60a5fa'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(D.spot), pt); g.lineTo(X(D.spot), pt + ch); g.stroke(); g.setLineDash([]);
     g.fillStyle = '#60a5fa'; g.fillText('spot ' + fmt(D.spot), X(D.spot) + 3, pt + 10);
     r.bes.forEach(function(b) { if (b < lo || b > hi) return; g.fillStyle = '#cbd5e1'; g.beginPath(); g.arc(X(b), Y(0), 3, 0, 7); g.fill(); g.fillText(fmt(b), X(b) - 12, Y(0) - 6); });
+    CGEO = {pl: pl, pr: pr, W: W, lo: lo, hi: hi, cw: cw};
+    if (hx != null && hx >= lo && hx <= hi) {                // cursor sobre o gráfico: preço/strike e resultado naquele ponto
+      var sn = null, snd = 7;                                // ímã: strike de perna ou breakeven a até 7 px do cursor
+      r.legs.forEach(function(l) { var d = Math.abs(X(l.strike) - X(hx)); if (d < snd) { snd = d; sn = {v: l.strike, t: 'Strike', sub: l.symbol}; } });
+      r.bes.forEach(function(b) { var d = Math.abs(X(b) - X(hx)); if (d < snd) { snd = d; sn = {v: b, t: 'Breakeven'}; } });
+      var hv = sn ? sn.v : hx, hy = f(hv) * q, px = X(hv), py = Y(hy);
+      g.save(); g.strokeStyle = 'rgba(226,232,240,.55)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(px, pt); g.lineTo(px, pt + ch); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#facc15'; g.strokeStyle = '#0f172a'; g.beginPath(); g.arc(px, py, 4, 0, 7); g.fill(); g.stroke();
+      var l1 = (sn ? sn.t : 'Preço/strike') + ' R$ ' + fmt(hv) + (sn && sn.sub ? ' · ' + sn.sub : ''), l2 = 'Resultado ' + brl(hy);
+      g.font = 'bold 11px sans-serif';
+      var tw = Math.max(g.measureText(l1).width, g.measureText(l2).width) + 16, th = 38;
+      var bx = (px + 12 + tw > W - 4) ? px - 12 - tw : px + 12, by = Math.max(pt + 2, Math.min(py - th / 2, pt + ch - th - 2));
+      g.fillStyle = 'rgba(15,23,42,.95)'; g.fillRect(bx, by, tw, th); g.strokeStyle = '#475569'; g.strokeRect(bx, by, tw, th);
+      g.fillStyle = '#e2e8f0'; g.fillText(l1, bx + 8, by + 15);
+      g.fillStyle = hy >= 0 ? '#34d399' : '#f87171'; g.fillText(l2, bx + 8, by + 30);
+      g.restore();
+    }
   }
+  var CGEO = null;
+  (function() {
+    var cv = $('cx-canvas');
+    cv.addEventListener('mousemove', function(ev) {
+      if (!LASTR || !CGEO) return;
+      var rc = cv.getBoundingClientRect(), mx = ev.clientX - rc.left;
+      desenha(LASTR, (mx < CGEO.pl || mx > CGEO.W - CGEO.pr) ? null : CGEO.lo + (mx - CGEO.pl) / CGEO.cw * (CGEO.hi - CGEO.lo));
+    });
+    cv.addEventListener('mouseleave', function() { if (LASTR) desenha(LASTR, null); });
+  })();
   // ── Estrutura com pernas desmarcadas: recalcula as métricas no navegador (mesma lógica do motor, VI ATM única) ──
   function LG(r0) { return r0._ed || r0.legs; }                 // pernas atuais (editadas, se houver edição)
   function ed(r0) { if (!r0._ed) r0._ed = r0.legs.map(function(l) { var c = {}, k; for (k in l) c[k] = l[k]; return c; }); return r0._ed; }

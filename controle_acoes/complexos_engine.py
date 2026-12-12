@@ -30,7 +30,7 @@ COMBOS = {
     13: ('Seagull de alta + trava de alta crédito', '+CALL K2 −CALL K3 −PUT K1 + trava de alta crédito (PUT)'),
     14: ('Booster (ratio 1×2) + trava de alta crédito', '+1 C K1 −2 C K2 + trava de alta crédito (PUT) abaixo'),
     15: ('Calendário + trava de crédito', 'vende CALL curta / compra CALL longa no mesmo strike + trava de crédito (2 vencimentos)'),
-    16: ('Strangle/Straddle vendido + borboleta(s)', '−PUT Kp −CALL Kc (Kp ≤ Kc); o crédito paga uma borboleta de CALLs acima e/ou de PUTs abaixo, na sequência da curva de ganho'),
+    16: ('Strangle/Straddle vendido + borboleta(s)', '−PUT Kp −CALL Kc (Kp ≤ Kc); o crédito paga uma borboleta de CALLs com o corpo em Kc e/ou de PUTs com o corpo em Kp'),
     17: ('Strangle/Straddle vendido + trava', '−PUT −CALL + trava de alta ou de baixa (crédito ou débito)'),
     18: ('Strangle/Straddle comprado financiado por travas de crédito', '+PUT +CALL + trava de alta crédito (PUTs) abaixo e/ou de baixa crédito (CALLs) acima'),
     19: ('Slide estrutural + trava', 'Slide de CALL (+K1 −K2 −K3) ou de PUT (+K3 −K2 −K1) + trava de alta ou de baixa (crédito ou débito)'),
@@ -42,6 +42,8 @@ COMBOS = {
     25: ('Booster + strangle/straddle vendido', 'Booster de CALL (+1 C K1 −2 C K2) ou de PUT (+1 P K2 −2 P K1) + −PUT −CALL'),
     26: ('Slide de PUT + Slide de CALL', 'Slide de PUT abaixo (+K3 −K2 −K1) + Slide de CALL acima (+K1 −K2 −K3)'),
     27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
+    28: ('CALL ou PUT comprada financiada por trava de crédito', '+CALL + trava de alta crédito (PUTs) · +PUT + trava de baixa crédito (CALLs) — o lado oposto do #2/#3'),
+    29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
 }
 
 # trava → (viés, nome)
@@ -285,7 +287,7 @@ def _borboletas(lst, wmax):
                 if w2 - w1 > 0.011:
                     break
                 if abs(w2 - w1) <= 0.011 and w1 <= wmax + 1e-9 and a['ask'] and c['ask'] and b['bid']:
-                    out.append(_mod([('C', a, 1), ('V', b, 2), ('C', c, 1)]))
+                    out.append(dict(_mod([('C', a, 1), ('V', b, 2), ('C', c, 1)]), corpo=b['strike']))
     return out
 
 
@@ -450,8 +452,11 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 if lim and not (lim[0] - 1e-9 <= b <= lim[1] + 1e-9):
                     return
         contagem[cid] = contagem.get(cid, 0) + 1
+        # pernas por parte, SEM juntar séries repetidas: o strangle vendido sempre aparece com a CALL e a PUT, mesmo quando
+        # uma delas cai na mesma série de uma perna de outra parte (a conta é a mesma; só a apresentação muda)
+        plegs = [(s_, o_, q_, i_) for i_, md in enumerate(mods) for s_, o_, q_ in md['legs']]
         rows.append({'cid': cid, 'nome': COMBOS[cid][0] + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
-                     'preco': preco, 'sub': sub, 'pmap': pmap, 'pnomes': [md.get('nome') for md in mods]})
+                     'preco': preco, 'sub': sub, 'pmap': pmap, 'plegs': plegs, 'pnomes': [md.get('nome') for md in mods]})
 
     def quer(cid):
         return cid in combos
@@ -671,17 +676,19 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     hi_k = lambda m: m['hi']
     # 16 · strangle/straddle vendido pagando borboleta(s) na sequência da curva de ganho
     if quer(16):
+        # o corpo (strike vendido ×2) de cada borboleta coincide com o strike do strangle: CALL fly em Kc, PUT fly em Kp
         bfc, bfp = _borboletas(calls, wmax), _borboletas(puts, wmax)
+        larg = lambda m: m['hi'] - m['lo']
         for S_ in sv():
-            up = _pd([b for b in bfc if b['lo'] > S_['kc'] + 1e-9], S_['kc'], 12, lo_k)
-            dn = _pd([b for b in bfp if b['hi'] < S_['kp'] - 1e-9], S_['kp'], 12, hi_k)
+            up = _pd([b for b in bfc if abs(b['corpo'] - S_['kc']) < 0.011], 0, 12, larg)
+            dn = _pd([b for b in bfp if abs(b['corpo'] - S_['kp']) < 0.011], 0, 12, larg)
             for b in up:
-                tenta(16, 'alta', [S_, b], ' (borboleta de CALLs acima)', sub=S_['nome'] + ' + borboleta de CALLs acima')
+                tenta(16, 'alta', [S_, b], ' (borboleta de CALLs no strike da CALL vendida)', sub=S_['nome'] + ' + borboleta de CALLs (corpo na CALL vendida)')
             for b in dn:
-                tenta(16, 'baixa', [S_, b], ' (borboleta de PUTs abaixo)', sub=S_['nome'] + ' + borboleta de PUTs abaixo')
+                tenta(16, 'baixa', [S_, b], ' (borboleta de PUTs no strike da PUT vendida)', sub=S_['nome'] + ' + borboleta de PUTs (corpo na PUT vendida)')
             for b in lim(up, 8):
                 for c in lim(dn, 8):
-                    tenta(16, 'neutro', [S_, b, c], ' (duas borboletas)', sub=S_['nome'] + ' + borboletas dos dois lados')
+                    tenta(16, 'neutro', [S_, b, c], ' (duas borboletas)', sub=S_['nome'] + ' + borboletas dos dois lados (corpos nos strikes vendidos)')
     # 17 · strangle/straddle vendido + trava (4 tipos)
     if quer(17):
         for S_ in sv():
@@ -844,6 +851,30 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for cc in up:
                     st = dict(_mod([('C', pp, 1), ('C', cc, 1)]), nome='Strangle comprado (venc. longo)')
                     tenta(27, 'neutro', [S_, st], '', calendario=True, sub='Straddle vendido curto + strangle comprado longo')
+    # 28 · CALL comprada + trava de alta crédito (PUTs) · PUT comprada + trava de baixa crédito (CALLs)  (o lado oposto do #2/#3)
+    if quer(28):
+        for tipo, lst, tt, v in (('CALL', calls, 'AC', 'alta'), ('PUT', puts, 'BC', 'baixa')):
+            tl = dict(trv(40))[tt]
+            nm = TRV[tt][1]
+            for o in _pd([o for o in lst if o['ask']], spot, 24, lambda q: q['strike']):
+                mo = dict(_mod([('C', o, 1)]), nome=tipo + ' a seco')
+                for x in tl:
+                    tenta(28, v, [mo, x], ' (' + tipo + ' + ' + nm + ')', sub=tipo + ' comprada + ' + nm)
+    # 29 · CALL ou PUT comprada financiada por straddle ATM vendido
+    if quer(29):
+        pk = {round(o['strike'], 2): o for o in puts if o['bid']}
+        sds = []
+        for c in calls:
+            p = pk.get(round(c['strike'], 2))
+            if c['bid'] and p:
+                sds.append(dict(_mod([('V', p, 1), ('V', c, 1)]), nome='Straddle ATM vendido'))
+        for S_ in _pt(sds, spot, 3):
+            K = S_['lo']
+            for tipo, lst, v in (('CALL', calls, 'alta'), ('PUT', puts, 'baixa')):
+                cand = [o for o in lst if o['ask'] and abs(o['strike'] - K) > 0.011 and (livre or abs(o['strike'] - K) <= 2 * wmax + 1e-9)]
+                for o in _pd(cand, K, 14, lambda q: q['strike']):
+                    mo = dict(_mod([('C', o, 1)]), nome=tipo + ' a seco')
+                    tenta(29, v, [mo, S_], ' (' + tipo + ' + straddle ATM vendido)', sub=tipo + ' comprada + straddle ATM vendido')
 
     return rows, contagem
 
@@ -854,11 +885,15 @@ def linha_json(row, spot):
     def r2(x):
         return None if x is None else round(x, 2)
     legs = sorted(row['legs'], key=lambda x: (x[1]['T'], x[1]['tipo'], x[1]['strike']))
+    if row.get('plegs'):                                # uma linha por perna de cada parte (sem juntar séries repetidas)
+        pl = sorted(row['plegs'], key=lambda x: (x[1]['T'], x[1]['tipo'], x[1]['strike'], x[3]))
+    else:
+        pl = [(s, o, q, (row.get('pmap') or {}).get(o['symbol'], 0)) for s, o, q in legs]
     return {
         'cid': row['cid'], 'nome': row['nome'], 'vies': row['vies'],
         'legs': [{'acao': s, 'tipo': o['tipo'], 'symbol': o['symbol'], 'strike': o['strike'],
                   'preco': round(o['ask'] if s == 'C' else o['bid'], 2), 'qty': q, 'exp': o['exp'],
-                  'src': o.get('src', ''), 'parte': (row.get('pmap') or {}).get(o['symbol'], 0)} for s, o, q in legs],
+                  'src': o.get('src', ''), 'parte': i} for s, o, q, i in pl],
         'preco': round(row['preco'], 2), 'is_credit': row['preco'] < 0,
         'lucro': r2(m['lucro']), 'perda': r2(m['perda']), 'ilim_g': m['ilim_g'], 'ilim_p': m['ilim_p'],
         'bes': m['bes'], 'pop': round(m['pop'] * 100, 1), 'ev': round(m['ev'], 3),

@@ -44,6 +44,7 @@ COMBOS = {
     27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
     28: ('CALL ou PUT comprada financiada por trava de crédito', '+CALL + trava de alta crédito (PUTs) · +PUT + trava de baixa crédito (CALLs) — o lado oposto do #2/#3'),
     29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
+    31: ('Escada zig zag de CALLs', 'três borboletas de CALLs encadeadas: +1 K1 −2 K2 +2 K3 −2 K4 +2 K5 −2 K6 +1 K7 (a curva sobe e desce em degraus)'),
     30: ('Borboletas encadeadas (breakevens coincidentes)', 'duas borboletas de PUTs (ou de CALLs) que dividem a asa do meio: +1 K1 −2 K2 +2 K3 −2 K4 +1 K5; os corpos vendidos K2 e K4 não coincidem'),
 }
 
@@ -133,9 +134,22 @@ def _lognorm_cdf(S, spot, mu, sd):
     return ncdf((math.log(S / spot) - mu) / sd)
 
 
-def avalia(legs, spot, r, sig, t_front, ev_pts, calendario=False):
+def vies_payoff(f, ks, spot):
+    """Viés pelo formato do payoff, comparando as duas pontas da curva (bem abaixo e bem acima do spot):
+    a ponta de cima melhor que a de baixo = ALTA (perde se cai); a de baixo melhor que a de cima = BAIXA (perde se sobe);
+    pontas parecidas (strangle, condor, borboleta…) = NEUTRO."""
+    a = f(min(spot / 1.5, ks[0]))
+    b = f(max(spot * 1.5, ks[-1]))
+    s = abs(a) + abs(b)
+    if s < 1e-9:
+        return 'neutro'
+    q = (b - a) / s
+    return 'alta' if q > 0.4 else ('baixa' if q < -0.4 else 'neutro')
+
+
+def avalia(legs, spot, r, sig, t_front, ev_pts, calendario=False, f=None):
     """Métricas da combinação. legs = [(lado 'C'|'V', opção, qtd)]."""
-    f = _payoff_fn(legs, spot, r, t_front, sig)
+    f = f or _payoff_fn(legs, spot, r, t_front, sig)
     ks = sorted({o['strike'] for _, o, _ in legs})
     if calendario:
         lo, hi = spot * 0.35, spot * 2.2
@@ -392,8 +406,6 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     def tenta(cid, vies, mods, extra=None, calendario=False, sub=None):
         if deadline and time.monotonic() > deadline:
             raise _Parar()
-        if vies_ok != 'qualquer' and vies != vies_ok:
-            return
         net = sum(m['net'] for m in mods)
         preco = -net
         if c_min is not None and preco < c_min - 1e-9:
@@ -428,7 +440,11 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
             return
         if vol_f == 'baixa' and vg < -vband:
             return
-        m = avalia(legs, spot, r, sig, t_front, ev_pts, calendario)
+        f_ = _payoff_fn(legs, spot, r, t_front, sig)
+        vies = vies_payoff(f_, sorted({o['strike'] for _, o, _ in legs}), spot)      # o viés vem do formato do payoff, não do nome da combinação
+        if vies_ok != 'qualquer' and vies != vies_ok and not ref:
+            return
+        m = avalia(legs, spot, r, sig, t_front, ev_pts, calendario, f_)
         m['vega'] = vg
         m['vtipo'] = 'vende' if vg < -vband else ('compra' if vg > vband else 'neutro')
         if perda_lim is not None and (m['perda'] is None or m['perda'] > perda_lim + 1e-9):
@@ -878,15 +894,30 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     #      corpos vendidos em strikes diferentes → +1 K1 −2 K2 +2 K3 −2 K4 +1 K5
     if quer(30):
         for tipo, lst in (('PUT', puts), ('CALL', calls)):
-            bfs = _pt(_borboletas(lst, wmax), spot, 60)
+            bfs = _pt(_borboletas(lst, wmax), spot, 400)
             por_lo = {}
             for b in bfs:
                 por_lo.setdefault(round(b['lo'], 2), []).append(b)
             for A in bfs:
                 for B in por_lo.get(round(A['hi'], 2), []):
+                    if not livre and B['hi'] - A['lo'] > 2 * wmax + 1e-9:
+                        continue
                     nA = dict(A, nome='Borboleta de ' + tipo + 's inferior')
                     nB = dict(B, nome='Borboleta de ' + tipo + 's superior')
                     tenta(30, 'neutro', [nA, nB], ' (' + tipo + 's)', sub='Borboletas de ' + tipo + 's encadeadas')
+    # 31 · Escada zig zag de CALLs: três borboletas de CALLs encadeadas (dividem as asas) → +1 −2 +2 −2 +2 −2 +1; a curva sobe e desce em zig zag
+    if quer(31):
+        bfs = _pt(_borboletas(calls, wmax), spot, 400)
+        por_lo = {}
+        for b in bfs:
+            por_lo.setdefault(round(b['lo'], 2), []).append(b)
+        for A in bfs:
+            for B in por_lo.get(round(A['hi'], 2), []):
+                for C in por_lo.get(round(B['hi'], 2), []):
+                    if not livre and C['hi'] - A['lo'] > 2 * wmax + 1e-9:
+                        continue
+                    tenta(31, 'neutro', [dict(A, nome='Zig zag · borboleta 1'), dict(B, nome='Zig zag · borboleta 2'), dict(C, nome='Zig zag · borboleta 3')],
+                          '', sub='Escada zig zag de CALLs')
 
     return rows, contagem
 

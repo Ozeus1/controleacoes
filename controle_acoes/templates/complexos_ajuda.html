@@ -74,7 +74,8 @@
     <a href="#c27">#27 Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)</a><br>
     <a href="#c28">#28 CALL ou PUT comprada financiada por trava de crédito</a><br>
     <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a><br>
-    <a href="#c30">#30 Borboletas encadeadas (breakevens coincidentes)</a>
+    <a href="#c30">#30 Borboletas encadeadas (breakevens coincidentes)</a><br>
+    <a href="#c31">#31 Escada zig zag de CALLs</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -112,6 +113,15 @@
     <li><strong>Ocultar linhas das partes:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas) para ocultar/mostrar a linha fina dela no gráfico. A linha amarela da estrutura inteira nunca some.</li>
     <li><strong>Editar as pernas direto na tabela (como no Simulador):</strong> cada linha tem C/V, tipo, quantidade, vencimento, strike (lista com os strikes da cadeia) e prêmio. Ao trocar vencimento, tipo ou strike, a série e o prêmio (bid/ask, ou último negócio com o pregão fechado; mid, se marcado) vêm da cadeia. O prêmio digitado à mão é mantido (“manual”). Use <strong>+ Call</strong> / <strong>+ Put</strong> para acrescentar pernas, ✕ para remover e <strong>↺ Restaurar original</strong> para voltar à estrutura da busca. O vencimento de referência do gráfico passa a ser o mais curto entre as pernas. <strong>⟳ Atualizar</strong> reprecifica as pernas pela cadeia.</li>
     <li><strong>Considerar ou não uma perna:</strong> na tabela de pernas, desmarque a caixa “Usar” de uma perna para tirá-la da estrutura. Gráfico, métricas (saldo, lucro/prejuízo, breakevens, POP, valor esperado, vega, margem, GM) e todos os botões (Simulador, Payoff, Cálculos, Pnt, Salvar…) passam a usar só as pernas marcadas. As métricas são recalculadas na tela com a VI ATM; o ajuste fino fica indisponível enquanto houver perna desmarcada.</li>
+  </ul>
+
+  <h3 id="vies">Como o viés (ALTA / BAIXA / NEUTRO) é definido</h3>
+  <ul>
+    <li>O viés <strong>não depende do nome da combinação</strong>: sai do formato do payoff de cada montagem, comparando as duas pontas da curva (bem abaixo e bem acima do spot).</li>
+    <li><strong>ALTA:</strong> a ponta de cima é bem melhor que a de baixo (perde se o ativo cai, ganha ou fica protegido se sobe) — ex.: slide de PUT com trava de alta, CALL comprada financiada por trava.</li>
+    <li><strong>BAIXA:</strong> a ponta de baixo é bem melhor que a de cima (perde se o ativo sobe, ex.: ladder de CALLs, slide de CALL, booster).</li>
+    <li><strong>NEUTRO:</strong> as duas pontas parecidas (strangle, condor, borboleta, straddle…).</li>
+    <li>O filtro “Viés” da busca usa essa mesma regra (no ajuste fino o filtro de viés é ignorado, porque o viés pode mudar com os strikes).</li>
   </ul>
 
   <h3 id="precos">Preços, último negócio e “arbitragem”</h3>
@@ -482,6 +492,18 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
     <li><strong>Quando usar:</strong> expectativa de o ativo terminar em uma de duas regiões vizinhas, pagando pouco ou nada.</li>
   </ul>
   <div class="risco">Prejuízo máximo = o débito líquido (as asas externas e o vale em K3 não perdem mais que isso).</div>
+
+  <h3 id="c31">#31 Escada zig zag de CALLs <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="31"></div>
+  <span class="mont">COMPRA K1 · VENDE 2 K2 · COMPRA 2 K3 · VENDE 2 K4 · COMPRA 2 K5 · VENDE 2 K6 · COMPRA K7   (CALLs, strikes crescentes)</span>
+  <p><strong>Ideia:</strong> uma “escada” de CALLs em que a posição alterna entre comprada e vendida a cada degrau, então a curva <strong>sobe e desce em zig zag</strong>:
+    três picos de lucro, um em cada strike vendido (K2, K4 e K6), com os vales nos strikes comprados do meio (K3 e K5). São três borboletas de CALLs encadeadas
+    (como no #30, que usa duas) — a ponta de cima de uma é a ponta de baixo da seguinte, então os toques com zero coincidem. Cada borboleta pode ter largura de asa diferente.</p>
+  <ul>
+    <li><strong>Curva:</strong> três “tendas” coladas; fora dos extremos (abaixo de K1 e acima de K7) o resultado é o débito pago.</li>
+    <li><strong>Quando usar:</strong> o ativo deve terminar em uma região bem definida, mas há incerteza sobre qual dos três alvos; custo baixo.</li>
+  </ul>
+  <div class="risco">Prejuízo máximo = o débito líquido. Várias pernas: confira liquidez e o spread bid/ask de cada série.</div>
   <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3>Filtros da busca</h3>
@@ -536,7 +558,8 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
     27: [['V','P',100,1,0], ['V','C',100,1,0], ['C','P',92,1,1], ['C','C',108,1,1]],
     28: [['C','C',104,1,0], ['V','P',98,1,0], ['C','P',92,1,0]],
     29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]],
-    30: [['C','P',88,1,0], ['V','P',92,2,0], ['C','P',96,2,0], ['V','P',100,2,0], ['C','P',104,1,0]]
+    30: [['C','P',88,1,0], ['V','P',92,2,0], ['C','P',96,2,0], ['V','P',100,2,0], ['C','P',104,1,0]],
+    31: [['C','C',88,1,0], ['V','C',92,2,0], ['C','C',96,2,0], ['V','C',100,2,0], ['C','C',104,2,0], ['V','C',108,2,0], ['C','C',112,1,0]]
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

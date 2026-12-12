@@ -86,6 +86,12 @@
             content: ' ▾';
         }
 
+        #btn-update-mini { display:none; background:transparent; border:1px solid var(--border-color);
+            color:var(--text-secondary); font-size:1.25rem; line-height:1; padding:.2rem .5rem;
+            border-radius:.375rem; cursor:pointer; opacity:.75; }
+        #btn-update-mini:active { opacity:1; color:var(--text-primary); }
+        #btn-update-mini:disabled { opacity:.35; }
+        @media (max-width: 768px) { #btn-update-mini { display:inline-flex; align-items:center; } }
         /* ── Mobile: fonte menor nas tabelas ───────────────────────────────── */
         @media (max-width: 768px) {
             table, table.dataTable {
@@ -159,6 +165,9 @@
                         <span style="color:var(--danger-color); font-weight:700;">My</span><span style="color:var(--nav-accent); font-weight:700;">Invest</span>
                     </h1>
                     <button class="menu-toggle" onclick="toggleMenu()">☰</button>
+                    {# Celular: atalho discreto de "Atualizar Cotações" (o botão completo fica dentro do menu ☰) #}
+                    <button type="button" id="btn-update-mini" data-update-btn onclick="startUpdateQuotes()"
+                            title="Atualizar Cotações" aria-label="Atualizar Cotações">⟳</button>
                 </div>
                 <div class="header-user">
                     <span class="welcome-text">Bem vindo, <strong>{{ current_user.username }}</strong></span>

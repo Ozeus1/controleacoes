@@ -50,6 +50,14 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 .cx-rsec{font-size:.72rem;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;margin-top:.5rem;display:flex;align-items:center;gap:.4rem;}
 .cx-rsec input{width:auto;margin:0;}
 #cx-ref-banner{display:none;background:rgba(167,139,250,.12);border:1px solid #a78bfa;color:#c4b5fd;border-radius:8px;padding:.5rem .8rem;font-size:.82rem;margin:.4rem 0;}
+.cx-g{border:1px solid var(--border-color);border-radius:8px;margin:.4rem 0;overflow:hidden;}
+.cx-gh{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.5rem .75rem;cursor:pointer;user-select:none;background:var(--hover-bg);font-size:.84rem;}
+.cx-gh:hover{background:rgba(124,58,237,.14);}
+.cx-gh .chev{display:inline-block;transition:transform .15s;font-size:.7rem;color:var(--text-secondary);}
+.cx-g.aberto .chev{transform:rotate(90deg);}
+.cx-gh .gn{font-weight:700;} .cx-gh .gc{color:var(--text-secondary);font-size:.72rem;margin-left:auto;display:flex;gap:.9rem;flex-wrap:wrap;}
+.cx-gb{display:none;} .cx-g.aberto .cx-gb{display:block;}
+.cx-gtools{font-size:.74rem;margin:.2rem 0;display:flex;gap:.8rem;align-items:center;}
 .cx-arb{display:inline-block;background:rgba(251,191,36,.15);color:#fbbf24;border-radius:4px;padding:0 .3rem;font-size:.66rem;font-weight:700;margin-left:.3rem;}
 </style>
 {% endblock %}
@@ -122,6 +130,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem;">
     <button class="btn btn-primary btn-sm" id="cx-buscar">🔍 Buscar complexos</button>
     <label class="cx-chk" title="Só com o pregão aberto: considera apenas séries com bid e ask, precificadas pelo meio da boca"><input type="checkbox" id="cx-mid"> mid</label>
+    <label class="cx-chk" title="Agrupa os resultados por subtipo (formato da curva); clique no grupo para abrir"><input type="checkbox" id="cx-agrupa" checked> agrupar por subtipo</label>
     <label class="cx-chk" title="Usa a BRAPI como fonte da cadeia (quando a OpLab está fora)"><input type="checkbox" id="cx-brapi"> usar BRAPI</label>
   </div>
 
@@ -220,7 +229,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
           if (res.j.expirations) vencs($('cx-exp'), res.j.expirations);
           $('cx-error').textContent = '⚠️ ' + (res.j.error || 'Erro na busca.'); $('cx-error').style.display = 'block'; return;
         }
-        D = res.j; D0 = null; filtroCid = null; sortKey = null; selIdx = null;
+        D = res.j; D0 = null; filtroCid = null; sortKey = null; selIdx = null; ABERTOS = {};
         vencs($('cx-exp'), D.expirations, D.exp); vencs($('cx-exp2'), D.expirations, D.exp2, D.exp);
         render();
       })
@@ -273,9 +282,17 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       return;
     }
     var q = lote();
-    var h = '<div class="cx-wrap"><table class="cx-tab no-datatable"><thead><tr>' + COLS.map(function(c) {
-      return '<th data-k="' + c[0] + '">' + c[1] + (sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
-    LISTA.forEach(function(r, i) {
+    var thead = '<thead><tr>' + COLS.map(function(c) {
+      return '<th data-k="' + c[0] + '">' + c[1] + (sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead>';
+    if ($('cx-agrupa').checked) { renderGrupos(thead, q); return; }
+    var h = '<div class="cx-wrap"><table class="cx-tab no-datatable">' + thead + '<tbody>' + linhas(LISTA.map(function(r, i) { return i; }), q) + '</tbody></table></div>';
+    $('cx-results').innerHTML = h;
+  }
+  // Cada resultado vira uma linha <tr data-i> (i = posição em LISTA, para o clique abrir o detalhe)
+  function linhas(idxs, q) {
+    var h = '';
+    idxs.forEach(function(i) {
+      var r = LISTA[i];
       h += '<tr data-i="' + i + '"' + (i === selIdx ? ' class="sel"' : '') + '><td>' + r.cid + '</td><td>' + r.nome + '</td><td class="pern">' + pernasTxt(r) + '</td>' +
         '<td><span class="cx-v ' + r.vies + '">' + r.vies.toUpperCase() + '</span></td>' +
         '<td>' + custoTxt(r, q) + (r.ultimo ? ' <span class="mut" style="font-size:.68rem;">últ.</span>' : '') +
@@ -287,8 +304,84 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         '<td>' + (r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') + '</td>' +
         '<td>' + (r.margem > 0 ? brl(r.margem * q) : '—') + '</td></tr>';
     });
-    $('cx-results').innerHTML = h + '</tbody></table></div>';
+    return h;
   }
+
+  // ── Subtipo: formato da curva, deduzido das pernas (strikes em ordem, quantidade com sinal: + compra, − venda) ──
+  function nomePadrao(tipo, ks, qs) {
+    var n = qs.length, sg = qs.map(function(x) { return x > 0 ? 1 : -1; }), ab = qs.map(Math.abs);
+    var pl = tipo === 'CALL' ? 'CALLs' : 'PUTs';
+    var sing = tipo === 'CALL' ? 'CALL' : 'PUT';
+    if (n === 1) return sg[0] > 0 ? sing + ' a seco' : sing + ' vendida';
+    if (n === 2) {
+      if (ab[0] === ab[1] && sg[0] !== sg[1]) {
+        if (tipo === 'CALL') return sg[0] > 0 ? 'Trava de alta débito (CALLs)' : 'Trava de baixa crédito (CALLs)';
+        return sg[0] > 0 ? 'Trava de alta crédito (PUTs)' : 'Trava de baixa débito (PUTs)';
+      }
+      if (sg[0] !== sg[1]) return (sg[0] > 0 ? 'Ratio de ' : 'Backspread de ') + pl + ' ' + ab[0] + '×' + ab[1];
+      return pl + ' ' + (sg[0] > 0 ? 'compradas' : 'vendidas');
+    }
+    if (n === 3) {
+      var p = sg.join(','), eq = Math.abs((ks[1] - ks[0]) - (ks[2] - ks[1])) < 0.011;
+      if (p === '1,-1,1' || p === '-1,1,-1') {
+        var comp = p === '1,-1,1';
+        return (comp ? 'Borboleta' : 'Borboleta vendida') + (eq ? '' : ' assimétrica (BWB)') + ' de ' + pl;
+      }
+      if (p === '1,-1,-1') return 'Ladder de ' + pl;
+      if (p === '-1,-1,1') return 'Ladder invertida de ' + pl;
+      if (p === '-1,1,1') return 'Backspread de ' + pl + ' (1×2)';
+      return pl + ' (' + qs.map(function(x) { return (x > 0 ? '+' : '−') + Math.abs(x); }).join(' ') + ')';
+    }
+    if (n === 4) {
+      var p4 = sg.join(',');
+      if (p4 === '1,-1,-1,1') return 'Condor de ' + pl;
+      if (p4 === '-1,1,1,-1') return 'Condor vendido de ' + pl;
+      if (p4 === '1,-1,1,-1' || p4 === '-1,1,-1,1') return 'Escada em zigue-zague de ' + pl;
+      if (p4 === '1,1,-1,-1' || p4 === '-1,-1,1,1') return 'Duas travas ' + (p4 === '1,1,-1,-1' ? 'de alta' : 'de baixa') + ' sobrepostas (' + pl + ')';
+    }
+    return pl + ' (' + qs.map(function(x) { return (x > 0 ? '+' : '−') + Math.abs(x); }).join(' ') + ')';
+  }
+  function subtipo(r) {
+    var front = r.legs.filter(function(l) { return l.exp === D.exp; });
+    var cal = r.legs.filter(function(l) { return l.exp !== D.exp; });
+    var prefixo = '';
+    if (cal.length) {                      // calendário: tira o par (curta + longa) do mesmo strike e classifica o resto
+      var ck = cal[0].strike, ct = cal[0].tipo;
+      front = front.filter(function(l) { return !(l.strike === ck && l.tipo === ct && l.acao === 'V'); });
+      prefixo = 'Calendário de ' + (ct === 'CALL' ? 'CALL' : 'PUT') + ' + ';
+    }
+    var partes = [];
+    ['CALL', 'PUT'].forEach(function(tp) {
+      var m = {};
+      front.filter(function(l) { return l.tipo === tp; }).forEach(function(l) { m[l.strike] = (m[l.strike] || 0) + (l.acao === 'C' ? 1 : -1) * l.qty; });
+      var ks = Object.keys(m).map(Number).sort(function(a, b) { return a - b; });
+      if (ks.length) partes.push(nomePadrao(tp, ks, ks.map(function(k) { return m[k]; })));
+    });
+    return prefixo + (partes.length ? partes.join(' + ') : r.nome);
+  }
+
+  var ABERTOS = {};
+  function renderGrupos(thead, q) {
+    var grupos = {}, ordem = [];
+    LISTA.forEach(function(r, i) {
+      var chave = r.cid + '|' + subtipo(r);
+      if (!grupos[chave]) { grupos[chave] = {cid: r.cid, nome: r.nome, sub: subtipo(r), idx: [], pop: 0, ev: -1e12}; ordem.push(chave); }
+      var g = grupos[chave]; g.idx.push(i); g.pop = Math.max(g.pop, r.pop); g.ev = Math.max(g.ev, r.ev);
+    });
+    ordem.sort(function(a, b) { var A = grupos[a], B = grupos[b]; return A.cid - B.cid || B.pop - A.pop; });
+    var h = '<div class="cx-gtools"><a href="#" id="cx-g-abre">abrir todos</a><a href="#" id="cx-g-fecha">fechar todos</a><span class="mut">' + ordem.length + ' subtipo(s) — clique para abrir</span></div>';
+    ordem.forEach(function(k) {
+      var g = grupos[k], aberto = !!ABERTOS[k] || (selIdx != null && g.idx.indexOf(selIdx) >= 0);
+      h += '<div class="cx-g' + (aberto ? ' aberto' : '') + '" data-k="' + k.replace(/"/g, '&quot;') + '"><div class="cx-gh"><span class="chev">▶</span>' +
+        '<span class="gn">' + g.sub + '</span><span class="mut">#' + g.cid + ' ' + g.nome + '</span>' +
+        '<span class="gc"><span>' + g.idx.length + ' resultado(s)</span><span>POP até ' + fmt(g.pop, 1) + '%</span><span>EV até ' + brl(g.ev * q) + '</span></span></div>' +
+        '<div class="cx-gb"><div class="cx-wrap"><table class="cx-tab no-datatable">' + thead + '<tbody>' + (aberto ? linhas(g.idx, q) : '') + '</tbody></table></div></div></div>';
+    });
+    GRUPOS = grupos;
+    $('cx-results').innerHTML = h;
+  }
+  var GRUPOS = {};
+  $('cx-agrupa').addEventListener('change', function() { selIdx = null; if (D) render(); });
   function sortVal(r, k) {
     if (k === 'lucro') return r.ilim_g ? 1e12 : r.lucro;
     if (k === 'perda') return r.ilim_p ? -1e12 : -r.perda;
@@ -298,6 +391,16 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     return r[k];
   }
   $('cx-results').addEventListener('click', function(ev) {
+    var ab = ev.target.closest('#cx-g-abre'), fe = ev.target.closest('#cx-g-fecha');
+    if (ab || fe) { ev.preventDefault(); Object.keys(GRUPOS).forEach(function(k) { ABERTOS[k] = !!ab; }); selIdx = null; render(); return; }
+    var gh = ev.target.closest('.cx-gh');
+    if (gh) {                                           // abre/fecha o subtipo (as linhas são montadas só na 1ª abertura)
+      var box = gh.parentNode, k = box.dataset.k, abrir = !box.classList.contains('aberto');
+      ABERTOS[k] = abrir; box.classList.toggle('aberto', abrir);
+      var tb = box.querySelector('tbody');
+      if (abrir && GRUPOS[k] && !tb.children.length) tb.innerHTML = linhas(GRUPOS[k].idx, lote());
+      return;
+    }
     var th = ev.target.closest('th[data-k]');
     if (th) {
       var k = th.dataset.k;
@@ -450,7 +553,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         if (!res.ok || res.j.error) { alert(res.j.error || 'Erro no ajuste fino.'); return; }
         if (!D.refino) D0 = D;                        // guarda a busca completa para voltar
         REF_TIT = '#' + r.cid + ' ' + r.nome + ' (' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')';
-        D = res.j; filtroCid = null; sortKey = null; selIdx = null; $('cx-det').style.display = 'none';
+        D = res.j; filtroCid = null; sortKey = null; selIdx = null; ABERTOS = {}; $('cx-det').style.display = 'none';
         render();
         $('cx-ref-banner').scrollIntoView({behavior: 'smooth', block: 'nearest'});
       })

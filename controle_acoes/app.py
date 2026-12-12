@@ -19024,6 +19024,208 @@ def api_fyt_ratio_call(ticker):
                     'rows': rows, 'total': total})
 
 
+@app.route('/api/fyt-risco-retorno/<ticker>')
+@login_required
+def api_fyt_risco_retorno(ticker):
+    """Busca Risco/Retorno: o usuário informa o ALVO (preço em que o lucro é máximo) e o STOP (preço em que o
+    prejuízo é máximo). alvo > stop → travas de ALTA; alvo < stop → travas de BAIXA. Procura as travas verticais
+    (1×1, mesmo vencimento) cujos strikes ficam entre o stop e o alvo: assim o lucro máximo já é atingido no alvo
+    e o prejuízo máximo só no stop.
+      Alta  débito  = compra CALL K1 (ask) + vende CALL K2 (bid)   · crédito = vende PUT K2 (bid) + compra PUT K1 (ask)
+      Baixa débito  = compra PUT K2 (ask) + vende PUT K1 (bid)     · crédito = vende CALL K1 (bid) + compra CALL K2 (ask)
+    Parâmetros: alvo, stop (R$) · tipo = todos|credito|debito · exp = vencimento (AAAA-MM-DD) ·
+    p_min/p_max = preço líquido por ação (positivo = débito, negativo = crédito) ·
+    rr_min = retorno/risco mínimo (lucro máx. ÷ prejuízo máx.; 0 = sem filtro)."""
+    ticker = ticker.strip().upper()
+    usar_brapi = request.args.get('source') == 'brapi'
+    token = None
+    if not usar_brapi:
+        token = Settings.get_value('oplab_token', user_id=current_user.id)
+        if not token:
+            return jsonify({'error': 'Token OpLab não configurado'}), 400
+
+    def _num(name, default):
+        v = request.args.get(name)
+        if v in (None, ''):
+            return default
+        try:
+            return float(str(v).replace(',', '.'))
+        except (TypeError, ValueError):
+            return default
+
+    alvo, stop = _num('alvo', None), _num('stop', None)
+    if not alvo or not stop or alvo <= 0 or stop <= 0:
+        return jsonify({'error': 'Informe o alvo e o stop (preços do ativo).'}), 400
+    if abs(alvo - stop) < 0.01:
+        return jsonify({'error': 'Alvo e stop não podem ser iguais.'}), 400
+    alta = alvo > stop
+    lo_k, hi_k = (stop, alvo) if alta else (alvo, stop)
+    tipo = (request.args.get('tipo') or 'todos').strip().lower()
+    if tipo not in ('todos', 'credito', 'debito'):
+        tipo = 'todos'
+    p_min, p_max = _num('p_min', -1e9), _num('p_max', 1e9)
+    if p_max < p_min:
+        p_min, p_max = p_max, p_min
+    rr_min = max(0.0, _num('rr_min', 0.0) or 0.0)
+
+    spot, spot_change = _spot_fyt(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+
+    if usar_brapi:
+        try:
+            opt_list = _brapi_opt_list_raw(ticker, current_user.id)
+        except OplabApiError as e:
+            return jsonify({'error': str(e)}), 502
+        except Exception:
+            app.logger.exception('api_fyt_risco_retorno (brapi) error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia via BRAPI.'}), 500
+    else:
+        try:
+            data = _oplab_get_json(f'/market/options/{ticker}', token, timeout=20)
+        except OplabApiError as e:
+            return jsonify({'error': str(e), 'status': e.status_code}), 503
+        except Exception:
+            app.logger.exception('api_fyt_risco_retorno error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia de opções.'}), 500
+        opt_list = data if isinstance(data, list) else (
+            data.get('options') or data.get('calls', []) + data.get('puts', []) or [])
+
+    from datetime import date as _date
+    today = _date.today()
+    by_exp = {}                                   # exp -> {'CALL': [...], 'PUT': [...]}
+    for o in opt_list:
+        cat = str(o.get('category') or o.get('type') or '').upper()
+        tp = 'PUT' if ('PUT' in cat or cat == 'P') else 'CALL'
+        strike = float(o.get('strike') or 0)
+        due = str(o.get('due_date') or o.get('expiration_date') or '')
+        if 'T' in due:
+            due = due.split('T')[0]
+        sym = str(o.get('symbol') or o.get('ticker') or '').upper()
+        if not due or strike <= 0 or not sym:
+            continue
+        try:
+            if _date.fromisoformat(due) <= today:
+                continue
+        except ValueError:
+            continue
+        by_exp.setdefault(due, {'CALL': [], 'PUT': []})[tp].append({
+            'symbol': sym, 'strike': round(strike, 2),
+            'bid': round(float(o.get('bid') or 0), 2), 'ask': round(float(o.get('ask') or 0), 2),
+            'close': round(float(o.get('close') or 0), 2),
+            'vol_fin': round(float(o.get('financial_volume') or o.get('volume_financial') or 0), 2)})
+    if not by_exp:
+        return jsonify({'error': f'Nenhuma opção não vencida para {ticker}.'}), 404
+    exps = sorted(by_exp)
+    exps_out = [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days} for e in exps[:16]]
+
+    req_exp = (request.args.get('exp') or '').strip()
+    exp = None
+    if req_exp:
+        try:
+            alvo_d = _date.fromisoformat(req_exp)
+            exp = min(exps, key=lambda e: abs((_date.fromisoformat(e) - alvo_d).days))
+            if abs((_date.fromisoformat(exp) - alvo_d).days) > 4:
+                return jsonify({'error': f'Sem opções de {ticker} perto de {req_exp}. Escolha outro vencimento.',
+                                'expirations': exps_out}), 404
+        except ValueError:
+            exp = None
+    if exp is None:
+        exp = exps[0]
+    dc = max((_date.fromisoformat(exp) - today).days, 1)
+
+    market_open = _b3_pregao_aberto()
+
+    def _eff(rw):
+        bid, ask, last = rw['bid'], rw['ask'], rw['close']
+        last_ok = last if last >= 0.05 else None
+        if not market_open:
+            return last_ok, last_ok, 'ultimo'
+        has_book = bid >= 0.03 and ask >= 0.03
+        b = bid if bid >= 0.03 else last_ok
+        a = ask if ask >= 0.03 else last_ok
+        return b, a, ('book' if has_book else 'ultimo')
+
+    def _faixa(tp):
+        out = []
+        for rw in sorted(by_exp[exp][tp], key=lambda r: r['strike']):
+            if lo_k - 0.004 <= rw['strike'] <= hi_k + 0.004:
+                b, a, src = _eff(rw)
+                out.append((rw, b, a, src))
+        return out
+
+    calls, puts = _faixa('CALL'), _faixa('PUT')
+    rows = []
+
+    def _add(estr, credito, opt_tipo, k1, k2, compra, venda, net):
+        # net > 0 = crédito; < 0 = débito (por ação)
+        w = k2['strike'] - k1['strike']
+        if credito:
+            ganho, perda = net, w - net
+        else:
+            ganho, perda = w + net, -net
+        if ganho <= 0.004 or perda <= 0.004:
+            return
+        preco = -net
+        if not (p_min - 0.004 <= preco <= p_max + 0.004):
+            return
+        rr = ganho / perda
+        if rr + 1e-9 < rr_min:
+            return
+        if alta:
+            be = (k2['strike'] - net) if credito else (k1['strike'] - net)
+        else:
+            be = (k1['strike'] + net) if credito else (k2['strike'] + net)
+        rows.append({
+            'estrutura': estr, 'is_credit': credito, 'opt_type': opt_tipo,
+            'buy_symbol': compra[0]['symbol'], 'buy_strike': compra[0]['strike'], 'buy_ask': round(compra[1], 2),
+            'sell_symbol': venda[0]['symbol'], 'sell_strike': venda[0]['strike'], 'sell_bid': round(venda[1], 2),
+            'src': 'ultimo' if 'ultimo' in (compra[2], venda[2]) else 'book',
+            'k1': k1['strike'], 'k2': k2['strike'], 'asa': round(w, 2),
+            'net': round(net, 2), 'preco': round(preco, 2),
+            'ganho': round(ganho, 2), 'perda': round(perda, 2), 'rr': round(rr, 2),
+            'be': round(be, 2), 'be_dist': round((be - spot) / spot * 100, 2),
+            # quanto do caminho até o alvo/stop os strikes "cobrem" (1 = strikes exatamente no stop e no alvo)
+            'folga_alvo': round(abs(alvo - (k2['strike'] if alta else k1['strike'])), 2),
+            'folga_stop': round(abs((k1['strike'] if alta else k2['strike']) - stop), 2),
+            'vol_fin': round(compra[0]['vol_fin'] + venda[0]['vol_fin'], 2),
+        })
+
+    def _pares(lst):
+        for i in range(len(lst)):
+            for j in range(i + 1, len(lst)):
+                if lst[j][0]['strike'] - lst[i][0]['strike'] >= 0.01:
+                    yield lst[i], lst[j]
+
+    if alta:
+        if tipo in ('todos', 'debito'):        # trava de alta com CALL: compra K1, vende K2
+            for a1, a2 in _pares(calls):
+                if a1[2] and a2[1]:
+                    _add('Trava de alta com CALL', False, 'CALL', a1[0], a2[0], (a1[0], a1[2], a1[3]), (a2[0], a2[1], a2[3]), a2[1] - a1[2])
+        if tipo in ('todos', 'credito'):       # trava de alta com PUT: vende K2, compra K1
+            for a1, a2 in _pares(puts):
+                if a1[2] and a2[1]:
+                    _add('Trava de alta com PUT', True, 'PUT', a1[0], a2[0], (a1[0], a1[2], a1[3]), (a2[0], a2[1], a2[3]), a2[1] - a1[2])
+    else:
+        if tipo in ('todos', 'debito'):        # trava de baixa com PUT: compra K2, vende K1
+            for a1, a2 in _pares(puts):
+                if a2[2] and a1[1]:
+                    _add('Trava de baixa com PUT', False, 'PUT', a1[0], a2[0], (a2[0], a2[2], a2[3]), (a1[0], a1[1], a1[3]), a1[1] - a2[2])
+        if tipo in ('todos', 'credito'):       # trava de baixa com CALL: vende K1, compra K2
+            for a1, a2 in _pares(calls):
+                if a2[2] and a1[1]:
+                    _add('Trava de baixa com CALL', True, 'CALL', a1[0], a2[0], (a2[0], a2[2], a2[3]), (a1[0], a1[1], a1[3]), a1[1] - a2[2])
+
+    rows.sort(key=lambda x: (-x['rr'], x['folga_alvo'] + x['folga_stop'], -x['ganho']))
+    total = len(rows)
+    rows = rows[:200]
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
+                    'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc,
+                    'expirations': exps_out, 'market_open': market_open,
+                    'alvo': alvo, 'stop': stop, 'direcao': 'alta' if alta else 'baixa', 'tipo': tipo,
+                    'rows': rows, 'total': total})
+
+
 @app.route('/api/fyt-venda-coberta/<ticker>')
 @login_required
 def api_fyt_venda_coberta(ticker):

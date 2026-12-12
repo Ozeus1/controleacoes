@@ -21,6 +21,11 @@
 .cxa table{border-collapse:collapse;font-size:.84rem;margin:.4rem 0;width:100%;}
 .cxa th,.cxa td{border:1px solid var(--border-color);padding:.3rem .5rem;text-align:left;vertical-align:top;}
 .cxa th{background:var(--hover-bg);}
+.cxa .cxa-ex{border:1px solid var(--border-color);border-radius:8px;padding:.5rem .7rem;margin:.5rem 0;background:var(--card-bg);}
+.cxa .cxa-ex svg{width:100%;height:auto;display:block;}
+.cxa .cxa-ex .cap{font-size:.74rem;color:var(--text-secondary);margin-top:.2rem;}
+.cxa .cxa-ex .pernas{font-size:.78rem;margin:.1rem 0 .3rem;}
+.cxa .cxa-ex .pernas .c{color:#34d399;font-weight:700;} .cxa .cxa-ex .pernas .v{color:#f87171;font-weight:700;}
 @media (max-width:700px){.cxa .idx{columns:1;}}
 </style>
 {% endblock %}
@@ -56,7 +61,7 @@
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
-  <table>
+  <table class="no-datatable">
     <tr><th style="width:22%;">Coluna</th><th>O que é</th></tr>
     <tr><td>Custo / Crédito</td><td>Fluxo de caixa da montagem: vendas pelo <strong>bid</strong>, compras pelo <strong>ask</strong>. Crédito = você recebe; débito = você paga. Nos filtros, o custo é por ação com <strong>positivo = débito</strong> e <strong>negativo = crédito</strong>.</td></tr>
     <tr><td>Lucro máx. / Prejuízo máx.</td><td>Maior ganho e maior perda no vencimento, em qualquer preço do ativo. “Ilimitado” quando a curva continua subindo (ou caindo) sem limite na alta.</td></tr>
@@ -93,6 +98,7 @@
   </ul>
 
   <h3 id="c1">#1 Trava de alta crédito + Trava de baixa débito <span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO ≈ 0</span></h3>
+  <div class="cxa-ex" data-ex="1"></div>
   <span class="mont">Trava de alta crédito (PUTs): VENDE PUT K_alto · COMPRA PUT K_baixo
 Trava de baixa débito (PUTs): COMPRA PUT K_alto' · VENDE PUT K_baixo'</span>
   <p><strong>Ideia:</strong> o crédito da trava de alta paga a trava de baixa. Conforme a posição relativa dos strikes, o resultado vira uma <strong>borboleta de PUTs</strong>
@@ -106,6 +112,7 @@ Trava de baixa débito (PUTs): COMPRA PUT K_alto' · VENDE PUT K_baixo'</span>
   <div class="dica"><strong>Ajuste fino:</strong> os pontos de inflexão definem onde fica o vale (ou o pico). Afaste o vale do preço atual e limite os dois breakevens para escolher a faixa de risco.</div>
 
   <h3 id="c2">#2 CALL a seco financiada por trava de baixa crédito <span class="tag alta">ALTA</span></h3>
+  <div class="cxa-ex" data-ex="2"></div>
   <span class="mont">COMPRA CALL K1
 VENDE CALL K2 · COMPRA CALL K3     (K1 &lt; K2 &lt; K3; trava de baixa no crédito)</span>
   <p><strong>Ideia:</strong> a trava de baixa vendida acima de K1 paga parte (ou tudo) da CALL comprada. Entre K1 e K2 você ganha como na CALL; entre K2 e K3 o ganho fica travado
@@ -119,6 +126,7 @@ VENDE CALL K2 · COMPRA CALL K3     (K1 &lt; K2 &lt; K3; trava de baixa no créd
   <div class="dica"><strong>Ajuste fino:</strong> ponto 1 = início da subida (K1); pontos 2–3 = o “patamar” da trava. Aproxime K2 de K1 para financiar mais; afaste K3 para alongar o patamar.</div>
 
   <h3 id="c3">#3 PUT a seco financiada por trava de alta crédito <span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="3"></div>
   <span class="mont">COMPRA PUT K1
 VENDE PUT K2 · COMPRA PUT K3       (K3 &lt; K2 &lt; K1; trava de alta no crédito)</span>
   <p>Espelho do #2 para a queda: a trava de alta com PUTs abaixo de K1 financia a PUT comprada. Ganha na queda até K2, fica estável entre K2 e K3, volta a ganhar abaixo de K3.</p>
@@ -129,6 +137,7 @@ VENDE PUT K2 · COMPRA PUT K3       (K3 &lt; K2 &lt; K1; trava de alta no crédi
   <div class="dica"><strong>Ajuste fino:</strong> ponto mais alto = início do ganho na queda; os dois mais baixos = patamar da trava.</div>
 
   <h3 id="c4">#4 Ladder de CALLs + trava de baixa crédito <span class="tag alta">ALTA MODERADA</span></h3>
+  <div class="cxa-ex" data-ex="4"></div>
   <span class="mont">Ladder: COMPRA CALL K1 · VENDE CALL K2 · VENDE CALL K3
 Trava de baixa crédito acima de K2: VENDE CALL Ka · COMPRA CALL Kb</span>
   <p><strong>Ideia:</strong> a escada (ladder) ganha numa subida moderada até K2–K3 e é financiada pelas vendas; a trava de baixa no crédito acrescenta crédito e,
@@ -141,6 +150,7 @@ Trava de baixa crédito acima de K2: VENDE CALL Ka · COMPRA CALL Kb</span>
   <div class="dica"><strong>Ajuste fino:</strong> limite o último ponto (onde a curva começa a cair) acima do seu alvo e o breakeven superior longe do preço.</div>
 
   <h3 id="c5">#5 Seagull de baixa + trava de baixa <span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="5"></div>
   <span class="mont">Seagull de baixa: COMPRA PUT K2 · VENDE PUT K1 · VENDE CALL K3   (K1 &lt; K2 &lt; K3)
 + Trava de baixa (crédito com CALLs ou débito com PUTs)</span>
   <p><strong>Ideia:</strong> a gaivota de baixa ganha na queda entre K2 e K1, financiada pela CALL vendida em K3. A trava extra aumenta o ganho na queda (débito) ou o crédito (crédito).</p>
@@ -151,6 +161,7 @@ Trava de baixa crédito acima de K2: VENDE CALL Ka · COMPRA CALL Kb</span>
   <div class="dica"><strong>Ajuste fino:</strong> o ponto da CALL vendida é o “teto”; os pontos das PUTs definem a faixa de ganho na queda.</div>
 
   <h3 id="c6">#6 Iron Condor (assimétrico) <span class="tag neutro">NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <div class="cxa-ex" data-ex="6"></div>
   <span class="mont">Trava de alta crédito (PUTs) abaixo: VENDE PUT Kp2 · COMPRA PUT Kp1
 Trava de baixa crédito (CALLs) acima: VENDE CALL Kc1 · COMPRA CALL Kc2     (Kp2 &lt; Kc1)</span>
   <p><strong>Ideia:</strong> duas travas de crédito, uma de cada lado; ganha o crédito total se o ativo ficar entre Kp2 e Kc1. Com larguras e distâncias diferentes, a estrutura
@@ -163,6 +174,7 @@ Trava de baixa crédito (CALLs) acima: VENDE CALL Kc1 · COMPRA CALL Kc2     (Kp
   <div class="dica"><strong>Ajuste fino:</strong> os 2 pontos centrais definem o platô (onde se ganha); os 2 externos, até onde vai a perda. Limite os breakevens para escolher a faixa de lucro.</div>
 
   <h3 id="c7">#7 Jade Lizard <span class="tag alta">ALTA / NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <div class="cxa-ex" data-ex="7"></div>
   <span class="mont">VENDE PUT Kp (abaixo/perto do preço)
 VENDE CALL Kc1 · COMPRA CALL Kc2     (trava de baixa crédito acima)</span>
   <p><strong>Ideia:</strong> venda de PUT + trava de baixa no crédito. Se o crédito total ≥ largura da trava de CALLs, <strong>não há risco na alta</strong>; o risco fica só na queda (como a PUT vendida).</p>
@@ -173,12 +185,14 @@ VENDE CALL Kc1 · COMPRA CALL Kc2     (trava de baixa crédito acima)</span>
   <div class="dica"><strong>Ajuste fino:</strong> ponto 1 = PUT vendida (onde começa a perda na queda); pontos 2–3 = trava de CALLs (faixa de ganho na alta).</div>
 
   <h3 id="c8">#8 Jade Lizard invertido <span class="tag baixa">BAIXA / NEUTRO</span><span class="tag cred">CRÉDITO</span></h3>
+  <div class="cxa-ex" data-ex="8"></div>
   <span class="mont">VENDE CALL Kc (acima/perto do preço)
 VENDE PUT Kp2 · COMPRA PUT Kp1       (trava de alta crédito abaixo)</span>
   <p>Espelho do #7: CALL vendida + trava de alta com PUTs no crédito. Se o crédito ≥ largura da trava de PUTs, não há risco na queda; o risco fica na alta (CALL vendida).</p>
   <div class="risco">Risco <strong>ilimitado na alta</strong>. Indicado para quem já tem a ação (a CALL vira coberta) ou com stop definido.</div>
 
   <h3 id="c9">#9 Borboleta financiada <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="9"></div>
   <span class="mont">Borboleta de CALLs: COMPRA K1 · VENDE 2× K2 · COMPRA K3   (asas iguais)
 + trava de crédito do lado do viés:
   corpo acima do preço → trava de alta crédito (PUTs) abaixo de K1
@@ -192,6 +206,7 @@ VENDE PUT Kp2 · COMPRA PUT Kp1       (trava de alta crédito abaixo)</span>
   <div class="dica"><strong>Ajuste fino:</strong> o ponto do corpo é o alvo — limite-o perto do preço que você espera. A “largura total” controla a abertura das asas.</div>
 
   <h3 id="c10">#10 BWB + trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="10"></div>
   <span class="mont">BWB de CALLs (asa superior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K3−K2 &gt; K2−K1) + trava de alta crédito (PUTs) abaixo
 BWB de PUTs  (asa inferior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K2−K1 &gt; K3−K2) + trava de baixa crédito (CALLs) acima</span>
   <p><strong>Ideia:</strong> a Broken Wing Butterfly costuma sair no crédito, mas tem prejuízo do lado da asa quebrada. A trava de crédito do outro lado soma crédito, que compensa
@@ -200,6 +215,7 @@ BWB de PUTs  (asa inferior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K2�
   <div class="dica"><strong>Ajuste fino:</strong> o ponto mais distante da asa larga é onde a perda estabiliza; limite-o para controlar o tamanho do prejuízo.</div>
 
   <h3 id="c11">#11 Backspread de CALL + trava de alta crédito <span class="tag alta">ALTA EXPLOSIVA</span></h3>
+  <div class="cxa-ex" data-ex="11"></div>
   <span class="mont">VENDE 1 CALL K1 · COMPRA 2 CALL K2   (K1 &lt; K2)
 + trava de alta crédito (PUTs) abaixo de K1</span>
   <p><strong>Ideia:</strong> o backspread (Ratio CALL) ganha sem limite numa alta forte; a perda máxima fica em K2. A trava de alta no crédito recebe prêmio e ganha na queda moderada/estabilidade.</p>
@@ -211,6 +227,7 @@ BWB de PUTs  (asa inferior larga): COMPRA K1 · VENDE 2× K2 · COMPRA K3  (K2�
   <div class="dica"><strong>Ajuste fino:</strong> o ponto K2 é o fundo do vale; limite o breakeven superior para escolher a partir de onde o lucro é ilimitado (equivale à busca Ratio CALL do Trade).</div>
 
   <h3 id="c12">#12 Escada de travas <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="12"></div>
   <span class="mont">De alta:  trava de alta débito (COMPRA CALL Ka · VENDE CALL Kb) + trava de alta crédito (VENDE PUT Kd · COMPRA PUT Kc), com Kd ≤ Ka
 De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa crédito (VENDE CALL · COMPRA CALL) acima</span>
   <p><strong>Ideia:</strong> duas travas no mesmo sentido em degraus: a de crédito paga a de débito. A curva sobe em <strong>dois degraus</strong> — o primeiro já dá lucro
@@ -223,12 +240,14 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   <div class="dica"><strong>Ajuste fino:</strong> pontos 1–2 = primeira subida; pontos 3–4 = segunda subida. Escolha as faixas de cada subida (é exatamente o “subida e descida da curva”).</div>
 
   <h3 id="c13">#13 Seagull de alta + trava de alta crédito <span class="tag alta">ALTA</span></h3>
+  <div class="cxa-ex" data-ex="13"></div>
   <span class="mont">Seagull de alta: COMPRA CALL K2 · VENDE CALL K3 · VENDE PUT K1   (K1 &lt; K2 &lt; K3)
 + trava de alta crédito (PUTs) abaixo</span>
   <p>Espelho do #5: a trava de alta com CALLs é financiada pela PUT vendida; a trava de crédito extra aumenta o crédito.</p>
   <div class="risco">PUTs vendidas a mais = risco grande na queda forte. Controle com prejuízo máximo.</div>
 
   <h3 id="c14">#14 Booster (ratio 1×2) + trava de alta crédito <span class="tag alta">ALTA MODERADA</span></h3>
+  <div class="cxa-ex" data-ex="14"></div>
   <span class="mont">COMPRA 1 CALL K1 · VENDE 2 CALL K2   (K1 &lt; K2)
 + trava de alta crédito (PUTs) abaixo de K1</span>
   <p><strong>Ideia:</strong> o ratio 1×2 tem lucro máximo exatamente em K2 (a “assunção” do Booster); a trava de crédito zera o custo e acrescenta ganho na estabilidade.</p>
@@ -236,6 +255,7 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   <div class="dica"><strong>Ajuste fino:</strong> o ponto K2 é o alvo (pico); limite o breakeven superior para ter folga na alta.</div>
 
   <h3 id="c15">#15 Calendário + trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span></h3>
+  <div class="cxa-ex" data-ex="15"></div>
   <span class="mont">VENDE CALL K (vencimento curto) · COMPRA CALL K (vencimento longo)   — o “THL”
 + trava de alta crédito (PUTs) abaixo de K, ou trava de baixa crédito (CALLs) acima de K</span>
   <p><strong>Ideia:</strong> o calendário ganha com a passagem do tempo se o ativo ficar perto de K no primeiro vencimento; a trava de crédito põe um <strong>viés</strong> e paga parte do débito.</p>
@@ -247,7 +267,7 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   <div class="dica"><strong>Ajuste fino:</strong> o ponto K é o centro do calendário; os da trava definem o lado do viés.</div>
 
   <h3>Filtros da busca</h3>
-  <table>
+  <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
     <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa).</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
@@ -259,4 +279,76 @@ De baixa: trava de baixa débito (COMPRA PUT · VENDE PUT) + trava de baixa cré
   </table>
   <p style="color:var(--text-secondary);font-size:.82rem;margin-top:1rem;">Material de apoio ao estudo — não é recomendação de investimento. Custos, impostos e margem real da corretora não estão incluídos.</p>
 </div>
+
+<script>
+(function() {
+  // Exemplos ilustrativos: ativo = 100, VI 25% (igual em todos os strikes), juros 13,75% a.a., vencimento em 34 d.c. (calendário: 2º vencimento em 62 d.c.).
+  // [lado, tipo, strike, qtd, vencimento (0 = curto, 1 = longo)] — preços teóricos de Black-Scholes, sem boca de bid/ask.
+  var S0 = 100, VOL = 0.25, R = Math.log(1.1375), T0 = 34 / 365, T1 = 62 / 365;
+  var EX = {
+    1:  [['C','P',92,1,0], ['V','P',96,1,0], ['V','P',98,1,0], ['C','P',100,1,0]],
+    2:  [['C','C',100,1,0], ['V','C',106,1,0], ['C','C',110,1,0]],
+    3:  [['C','P',100,1,0], ['V','P',94,1,0], ['C','P',90,1,0]],
+    4:  [['C','C',98,1,0], ['V','C',102,1,0], ['V','C',106,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
+    5:  [['C','P',100,1,0], ['V','P',95,1,0], ['C','P',92,1,0], ['V','P',88,1,0], ['V','C',106,1,0]],
+    6:  [['C','P',90,1,0], ['V','P',94,1,0], ['V','C',106,1,0], ['C','C',110,1,0]],
+    7:  [['V','P',94,1,0], ['V','C',104,1,0], ['C','C',108,1,0]],
+    8:  [['V','C',106,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    9:  [['C','C',100,1,0], ['V','C',106,2,0], ['C','C',112,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    10: [['C','C',100,1,0], ['V','C',104,2,0], ['C','C',112,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    11: [['V','C',100,1,0], ['C','C',106,2,0], ['V','P',94,1,0], ['C','P',90,1,0]],
+    12: [['V','P',98,1,0], ['C','P',94,1,0], ['C','C',100,1,0], ['V','C',106,1,0]],
+    13: [['C','C',102,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['V','P',94,1,0], ['C','P',90,1,0]],
+    14: [['C','C',100,1,0], ['V','C',106,2,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    15: [['V','C',100,1,0], ['C','C',100,1,1], ['V','P',94,1,0], ['C','P',90,1,0]]
+  };
+  function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
+    var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
+  function bs(S, K, T, call) {
+    if (T <= 0) return Math.max(0, call ? S - K : K - S);
+    var sq = VOL * Math.sqrt(T), d1 = (Math.log(S / K) + (R + VOL * VOL / 2) * T) / sq, d2 = d1 - sq;
+    return call ? S * N(d1) - K * Math.exp(-R * T) * N(d2) : K * Math.exp(-R * T) * N(-d2) - S * N(-d1);
+  }
+  function fmt(v, d) { return Number(v).toLocaleString('pt-BR', {minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d}); }
+  function monta(box, legs) {
+    var L = legs.map(function(l) {
+      var call = l[1] === 'C', T = l[4] ? T1 : T0;
+      return {sg: l[0] === 'C' ? 1 : -1, call: call, K: l[2], q: l[3], long: !!l[4], px: bs(S0, l[2], T, call)};
+    });
+    var credito = L.reduce(function(a, l) { return a - l.sg * l.q * l.px; }, 0);        // + crédito, − débito
+    function f(S) { var t = 0; L.forEach(function(l) { var v = l.long ? bs(S, l.K, T1 - T0, l.call) : (l.call ? Math.max(0, S - l.K) : Math.max(0, l.K - S)); t += l.sg * l.q * (v - l.px); }); return t; }
+    var lo = 74, hi = 128, NP = 216, xs = [], ys = [];
+    for (var i = 0; i <= NP; i++) { var x = lo + (hi - lo) * i / NP; xs.push(x); ys.push(f(x)); }
+    var y0 = Math.min.apply(null, ys.concat([0])), y1 = Math.max.apply(null, ys.concat([0])), pad = (y1 - y0) * 0.12 || 1; y0 -= pad; y1 += pad;
+    var W = 640, H = 230, pl = 54, pr = 14, pt = 14, pb = 26, cw = W - pl - pr, ch = H - pt - pb;
+    var X = function(x) { return pl + (x - lo) / (hi - lo) * cw; }, Y = function(y) { return pt + (y1 - y) / (y1 - y0) * ch; };
+    var pts = xs.map(function(x, i) { return X(x).toFixed(1) + ',' + Y(ys[i]).toFixed(1); }).join(' ');
+    var id = 'g' + Math.random().toString(36).slice(2, 8), zy = Y(0).toFixed(1);
+    var be = []; for (var j = 1; j <= NP; j++) if ((ys[j - 1] < 0) !== (ys[j] < 0)) be.push(xs[j - 1] + (xs[j] - xs[j - 1]) * (0 - ys[j - 1]) / (ys[j] - ys[j - 1]));
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Payoff estimado">' +
+      '<defs><clipPath id="' + id + 'p"><rect x="' + pl + '" y="' + pt + '" width="' + cw + '" height="' + Math.max(0, Y(0) - pt).toFixed(1) + '"/></clipPath>' +
+      '<clipPath id="' + id + 'n"><rect x="' + pl + '" y="' + zy + '" width="' + cw + '" height="' + Math.max(0, pt + ch - Y(0)).toFixed(1) + '"/></clipPath></defs>';
+    for (var k = 0; k <= 4; k++) { var yv = y0 + (y1 - y0) * k / 4, yy = Y(yv).toFixed(1);
+      svg += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="rgba(148,163,184,.15)"/><text x="' + (pl - 5) + '" y="' + (+yy + 3) + '" fill="#94a3b8" font-size="10" text-anchor="end">' + fmt(yv, 1) + '</text>'; }
+    for (var m = 0; m <= 6; m++) { var xv = lo + (hi - lo) * m / 6; svg += '<text x="' + X(xv).toFixed(1) + '" y="' + (H - 8) + '" fill="#94a3b8" font-size="10" text-anchor="middle">' + fmt(xv, 0) + '</text>'; }
+    var area = X(xs[0]).toFixed(1) + ',' + zy + ' ' + pts + ' ' + X(xs[NP]).toFixed(1) + ',' + zy;
+    svg += '<polygon points="' + area + '" fill="rgba(52,211,153,.22)" clip-path="url(#' + id + 'p)"/>' +
+      '<polygon points="' + area + '" fill="rgba(248,113,113,.25)" clip-path="url(#' + id + 'n)"/>' +
+      '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + zy + '" y2="' + zy + '" stroke="#64748b"/>' +
+      '<line x1="' + X(S0).toFixed(1) + '" x2="' + X(S0).toFixed(1) + '" y1="' + pt + '" y2="' + (pt + ch) + '" stroke="#60a5fa" stroke-dasharray="4 3"/>' +
+      '<text x="' + (X(S0) + 4).toFixed(1) + '" y="' + (pt + 10) + '" fill="#60a5fa" font-size="10">ativo 100</text>' +
+      '<polyline points="' + pts + '" fill="none" stroke="#facc15" stroke-width="2"/>';
+    be.forEach(function(b) { svg += '<circle cx="' + X(b).toFixed(1) + '" cy="' + zy + '" r="3.5" fill="#e2e8f0"/><text x="' + X(b).toFixed(1) + '" y="' + (+zy - 7) + '" fill="#e2e8f0" font-size="10" text-anchor="middle">BE ' + fmt(b, 1) + '</text>'; });
+    svg += '</svg>';
+    var mx = Math.max.apply(null, ys), mn = Math.min.apply(null, ys), sl = ys[NP] - ys[NP - 1];
+    var pernas = legs.map(function(l) { return '<span class="' + (l[0] === 'C' ? 'c' : 'v') + '">' + (l[0] === 'C' ? '+' : '−') + l[3] + '</span> ' + (l[1] === 'C' ? 'CALL' : 'PUT') + ' ' + l[2] + (l[4] ? ' (venc. longo)' : ''); }).join(' · ');
+    box.innerHTML = '<div class="pernas">Exemplo: ' + pernas + '</div>' + svg +
+      '<div class="cap">Payoff <strong>estimado</strong> no vencimento (por ação): ' + (credito >= 0 ? 'crédito' : 'débito') + ' <strong>' + fmt(Math.abs(credito)) + '</strong> · lucro máx. <strong>' +
+      (sl > 0.02 ? 'ilimitado' : fmt(mx)) + '</strong> · prejuízo máx. <strong>' + (sl < -0.02 ? 'ilimitado' : fmt(Math.abs(Math.min(mn, 0)))) + '</strong>' +
+      (be.length ? ' · breakeven ' + be.map(function(b) { return fmt(b, 1); }).join(' / ') : '') +
+      '. Ilustração com ativo = 100, VI 25%, 34 d.c., juros 13,75% (sem boca; ' + (legs.some(function(l) { return l[4]; }) ? 'a CALL longa é marcada por Black-Scholes; ' : '') + 'os preços e strikes reais dependem da cadeia).</div>';
+  }
+  document.querySelectorAll('.cxa-ex').forEach(function(box) { var l = EX[+box.dataset.ex]; if (l) monta(box, l); });
+})();
+</script>
 {% endblock %}

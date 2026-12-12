@@ -168,6 +168,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <label class="cx-chk" title="Só com o pregão aberto: considera apenas séries com bid e ask, precificadas pelo meio da boca"><input type="checkbox" id="cx-mid"> mid</label>
     <label class="cx-chk" title="Agrupa os resultados por subtipo (formato da curva); clique no grupo para abrir"><input type="checkbox" id="cx-agrupa" checked> agrupar por subtipo</label>
     <label class="cx-chk" title="Usa a BRAPI como fonte da cadeia (quando a OpLab está fora)"><input type="checkbox" id="cx-brapi"> usar BRAPI</label>
+    <label class="cx-chk" title="Desmarcado: só os vencimentos mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais (W)"><input type="checkbox" id="cx-sem"> incluir vencimentos semanais</label>
   </div>
 
   <div id="cx-loading">⏳ Varrendo a cadeia e combinando as estruturas…</div>
@@ -207,6 +208,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       <div class="cx-rg" id="cx-ref-bes"></div>
       <div class="cx-rsec">Outros limites</div>
       <div class="cx-rg">
+        <div class="cx-rp"><b>Vencimento</b><span class="mut">busca as séries nos strikes próximos dos atuais (faixas acima), no vencimento escolhido, se existirem</span>
+          <select id="cx-ref-exp" style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:4px;padding:.15rem .3rem;font-size:.78rem;margin:0;max-width:100%;"></select></div>
         <div class="cx-rp"><b>Largura total</b><span class="mut">distância entre o 1º e o último ponto (atual <span id="cx-ref-larg-at"></span>)</span>
           de <input type="number" step="0.01" id="cx-ref-larg-a"> a <input type="number" step="0.01" id="cx-ref-larg-b"></div>
         <div class="cx-rp"><b>Custo (R$/ação)</b><span class="mut">positivo = débito, negativo = crédito</span>
@@ -306,10 +309,19 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   $('cx-todas').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = true; }); contaComb(); });
   $('cx-nenhuma').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = false; }); contaComb(); });
 
+  // "18/12/2026 (M) - L/X" (mensal; letras = série da CALL/PUT do mês) ou "23/12/2026 (W)" (semanal) — igual ao FYT
+  function rotuloVenc(e) {
+    var m = parseInt(e.exp.split('-')[1], 10) - 1;
+    return dateBR(e.exp) + (e.mensal ? ' (M) - ' + 'ABCDEFGHIJKL'.charAt(m) + '/' + 'MNOPQRSTUVWX'.charAt(m) : ' (W)');
+  }
+  function vencTxt(iso) {
+    var e = ((D && D.expirations) || []).filter(function(x) { return x.exp === iso; })[0];
+    return e ? rotuloVenc(e) : dateBR(iso);
+  }
   function vencs(sel, lista, escolhido, depoisDe) {
     var atual = escolhido || sel.value;
     sel.innerHTML = '<option value="">automático</option>' + lista.filter(function(e) { return !depoisDe || e.exp > depoisDe; }).map(function(e) {
-      return '<option value="' + e.exp + '">' + dateBR(e.exp) + ' · ' + e.dc + 'd</option>'; }).join('');
+      return '<option value="' + e.exp + '">' + rotuloVenc(e) + ' · ' + e.dc + 'd</option>'; }).join('');
     if ([].some.call(sel.options, function(o) { return o.value === atual; })) sel.value = atual;
   }
 
@@ -328,6 +340,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (rp < P_MAX) q.set('perda_pct', rp);
     if ($('cx-brapi').checked) q.set('source', 'brapi');
     if ($('cx-mid').checked) q.set('mid', '1');
+    if ($('cx-sem').checked) q.set('semanais', '1');
     $('cx-loading').style.display = 'block'; $('cx-error').style.display = 'none';
     $('cx-results').innerHTML = ''; $('cx-resumo').innerHTML = ''; $('cx-info').innerHTML = ''; $('cx-det').style.display = 'none';
     fetch('/api/complexos/' + encodeURIComponent(tk) + '?' + q.toString())
@@ -346,6 +359,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       .catch(function(e) { $('cx-loading').style.display = 'none'; $('cx-error').textContent = '⚠️ Falha na requisição: ' + e; $('cx-error').style.display = 'block'; });
   }
   $('cx-buscar').addEventListener('click', buscar);
+  $('cx-sem').addEventListener('change', function() { if (D && !D0 && !D.refino) buscar(); });   // refaz a busca para trocar a lista de vencimentos
 
   function pernasTxt(r) {
     var last = -1, h = '';
@@ -395,7 +409,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function render() {
     spotHead(D.ticker, D.spot, D.spot_change, D.source);
     var vf = {alta: 'só montagens que vendem volatilidade', baixa: 'só montagens que compram volatilidade'}[D.vol_f];
-    $('cx-info').innerHTML = '📆 <strong>' + dateBR(D.exp) + '</strong> (' + D.dc + 'd)' + (D.exp2 ? ' · calendário até ' + dateBR(D.exp2) : '') +
+    $('cx-info').innerHTML = '📆 <strong>' + vencTxt(D.exp) + '</strong> (' + D.dc + 'd)' + (D.exp2 ? ' · calendário até ' + vencTxt(D.exp2) : '') +
       ' · VI ATM ' + fmt(D.sig, 1) + '% · Selic do prazo ' + fmt(selicPer(), 2) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
       (vf ? ' · 🌡 ' + vf + (D.vol_req === 'auto' ? ' (automático pelo IV Rank)' : '') : '') +
       ' · custo ' + (D.c_min == null ? 'sem mín.' : brl(D.c_min)) + ' a ' + (D.c_max == null ? 'sem máx.' : brl(D.c_max)) +
@@ -405,9 +419,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var bn = $('cx-ref-banner');
     if (D.refino && D0) {
       bn.style.display = 'block';
-      bn.innerHTML = '🎯 <strong>Ajuste fino</strong> de ' + REF_TIT + ' — <strong>' + D.total + '</strong> variação(ões) com o mesmo formato. ' +
-        '<a href="#" id="cx-ref-volta" style="color:#c4b5fd;font-weight:700;">← voltar à busca completa</a>';
-      $('cx-ref-volta').onclick = function(e) { e.preventDefault(); D = D0; D0 = null; filtroCid = null; sortKey = null; selIdx = null; $('cx-det').style.display = 'none'; render(); };
+      bn.innerHTML = '<button class="btn btn-sm btn-primary" id="cx-ref-volta" style="margin-right:.6rem;" title="Volta ao resultado da busca anterior, com a estrutura que você estava ajustando aberta">← Voltar ao resultado da busca</button>' +
+        '🎯 <strong>Ajuste fino</strong> de ' + REF_TIT + ' — <strong>' + D.total + '</strong> variação(ões) com o mesmo formato.';
+      $('cx-ref-volta').onclick = voltaBusca;
     } else bn.style.display = 'none';
     var cont = D.contagem || {}, ks = Object.keys(cont).sort(function(a, b) { return a - b; });
     $('cx-resumo').innerHTML = ks.length ? '<span data-c="" class="' + (filtroCid == null ? 'on' : '') + '">Todas</span>' + ks.map(function(k) {
@@ -418,8 +432,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir;
     });
     if (!LISTA.length) {
-      $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma combinação atende aos filtros. ' +
-        'Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.</div>';
+      $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">' + (D.refino && D0 ?
+        'Nenhuma variação atende às faixas do ajuste fino. Amplie as faixas de strikes ou o custo, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca” para escolher outra estrutura.' :
+        'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.') + '</div>';
       return;
     }
     var q = lote();
@@ -767,7 +782,16 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       .catch(function(e) { b.disabled = false; b.textContent = '⟳ Atualizar'; msg('⚠ Falha na requisição: ' + e, true); });
   });
   // ── Ajuste fino ──
-  var D0 = null, REF_TIT = '';
+  var D0 = null, D0S = null, REF_TIT = '';
+  function voltaBusca() {
+    if (!D0) return;
+    var S = D0S || {};
+    D = D0; D0 = null; filtroCid = S.filtroCid == null ? null : S.filtroCid; sortKey = S.sortKey || null; sortDir = S.sortDir || 1;
+    ABERTOS = S.ABERTOS || {}; selIdx = null; $('cx-det').style.display = 'none'; CUR = null;
+    render();
+    if (S.cur && LISTA.indexOf(S.cur) >= 0) { selIdx = LISTA.indexOf(S.cur); render(); detalhe(S.cur); }   // reabre a estrutura que estava sendo ajustada
+    else if (window.scrollTo) window.scrollTo(0, S.y || 0);
+  }
   function n2(v) { return Math.round(v * 100) / 100; }
   function preencheRefino(r) {
     var passo = Math.max(0.5, n2(D.spot * 0.02));
@@ -782,6 +806,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         'de <input type="number" step="0.01" class="cx-rb-a" value="' + n2(b - passo) + '"> a <input type="number" step="0.01" class="cx-rb-b" value="' + n2(b + passo) + '"></div>';
     }).join('') : '<div class="mut" style="font-size:.75rem;">Esta estrutura não cruza o zero (não tem breakeven).</div>';
     $('cx-ref-usabe').checked = false; $('cx-ref-usabe').disabled = !r.bes.length;
+    $('cx-ref-exp').innerHTML = (D.expirations || []).filter(function(e) { return e.exp < (D.exp2 && r.legs.some(function(l) { return l.exp > D.exp; }) ? D.exp2 : '9999'); })
+      .map(function(e) { return '<option value="' + e.exp + '"' + (e.exp === D.exp ? ' selected' : '') + '>' + rotuloVenc(e) + ' · ' + e.dc + 'd' + (e.exp === D.exp ? ' (atual)' : '') + '</option>'; }).join('');
     $('cx-ref-larg-at').textContent = fmt(r.ks[r.ks.length - 1] - r.ks[0]);
     $('cx-ref-larg-a').value = ''; $('cx-ref-larg-b').value = '';
     var lim = limitesRS();
@@ -797,19 +823,23 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var r = CUR; if (!r || !D) return;
     var ref = {cid: r.cid, sig: r.sig, ks: pares('cx-rk-a', 'cx-rk-b'), bes: $('cx-ref-usabe').checked ? pares('cx-rb-a', 'cx-rb-b') : null,
                larg: [$('cx-ref-larg-a').value, $('cx-ref-larg-b').value]};
-    var q = new URLSearchParams({exp: D.exp, exp2: D.exp2 || '', vies: r.vies, c_min: $('cx-ref-cmin').value, c_max: $('cx-ref-cmax').value,
+    var novoExp = $('cx-ref-exp').value || D.exp, exp2r = D.exp2 && D.exp2 > novoExp ? D.exp2 : '';
+    var q = new URLSearchParams({exp: novoExp, exp2: exp2r, vies: r.vies, c_min: $('cx-ref-cmin').value, c_max: $('cx-ref-cmax').value,
       perda_max: $('cx-ref-perda').value, pop_min: $('cx-ref-pop').value || '0', rr_min: '0', vol: D.vol_f || 'qualquer',
       faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10', refino: JSON.stringify(ref)});
     if ($('cx-brapi').checked) q.set('source', 'brapi');
     if ($('cx-mid').checked) q.set('mid', '1');
+    if ($('cx-sem').checked) q.set('semanais', '1');
     var b = this; b.disabled = true; b.textContent = '⏳ Buscando…';
     fetch('/api/complexos/' + encodeURIComponent(D.ticker) + '?' + q.toString())
       .then(function(x) { return x.json().then(function(j) { return {ok: x.ok, j: j}; }); })
       .then(function(res) {
         b.disabled = false; b.textContent = '🎯 Buscar variações';
         if (!res.ok || res.j.error) { alert(res.j.error || 'Erro no ajuste fino.'); return; }
-        if (!D.refino) D0 = D;                        // guarda a busca completa para voltar
-        REF_TIT = '#' + r.cid + ' ' + r.nome + ' (' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')';
+        if (!D0) {                                    // guarda a busca completa (e o estado da tela) para o botão Voltar
+          D0 = D; D0S = {filtroCid: filtroCid, sortKey: sortKey, sortDir: sortDir, ABERTOS: ABERTOS, cur: CUR, y: window.pageYOffset || 0};
+        }
+        REF_TIT = '#' + r.cid + ' ' + r.nome + ' (' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')' + (novoExp !== D.exp ? ' → vencimento ' + dateBR(novoExp) : '');
         D = res.j; filtroCid = null; sortKey = null; selIdx = null; ABERTOS = {}; $('cx-det').style.display = 'none';
         render();
         $('cx-ref-banner').scrollIntoView({behavior: 'smooth', block: 'nearest'});

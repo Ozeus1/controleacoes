@@ -95,8 +95,9 @@
     <li><strong>Breakevens:</strong> opcional — a faixa em que a curva deve cruzar o zero (o número de breakevens precisa ser o mesmo).</li>
     <li><strong>Largura total:</strong> distância entre o primeiro e o último ponto (ex.: a abertura das asas de uma borboleta).</li>
     <li><strong>Custo, POP mínima e prejuízo máximo</strong> próprios do ajuste fino.</li>
+    <li><strong>Vencimento:</strong> escolha outro vencimento para procurar a mesma estrutura nele — as séries são buscadas nos strikes próximos dos atuais (dentro das faixas dos pontos), se existirem naquele vencimento.</li>
   </ul>
-  <p>O resultado substitui a tabela (faixa roxa no topo); “← voltar à busca completa” restaura a busca anterior. Dá para refinar de novo a partir de uma variação.</p>
+  <p>O resultado substitui a tabela (faixa roxa no topo); o botão “← Voltar ao resultado da busca” restaura a busca anterior, com a estrutura que você ajustava aberta. Dá para refinar de novo a partir de uma variação.</p>
 
   <h3 id="precos">Preços, último negócio e “arbitragem”</h3>
   <ul>
@@ -379,7 +380,8 @@ Reverso:                VENDE CALL Kc · VENDE PUT Kp · COMPRA PUT abaixo de Kp
   <h3>Filtros da busca</h3>
   <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
-    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa).</td></tr>
+    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
+    <tr><td>Incluir vencimentos semanais</td><td>Desmarcado (padrão): só os mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais.</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
     <tr><td>Volatilidade</td><td>Qualquer / Automática (IV Rank) / Alta — vender vol / Baixa — comprar vol (ver <a href="#vol">Volatilidade</a>).</td></tr>
     <tr><td>Custo / crédito</td><td>Controle deslizante em <strong>% do preço do ativo</strong>, com o valor em R$ ao lado (positivo = débito, negativo = crédito).

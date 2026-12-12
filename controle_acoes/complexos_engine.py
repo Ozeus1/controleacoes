@@ -338,11 +338,16 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     ref = params.get('refino')          # ajuste fino: mesma assinatura + limites nos pontos de inflexão/BEs
     livre = bool(ref)                   # no refino, os limites do usuário mandam (sem as travas de distância ao spot)
     calls, puts = chain_front['CALL'], chain_front['PUT']
+    BIG = 10 ** 6                       # no ajuste fino (livre) não há corte por proximidade do spot: o usuário já delimitou os strikes
+    cp = lambda n: BIG if livre else n
+    lim = (lambda l, n: l) if livre else (lambda l, n: l[:n])
+    _pt = (lambda m, s_, n: m) if livre else _perto
+    _pd = (lambda m, x, n, key=None: sorted(m, key=key or (lambda q: (q['lo'] + q['hi']) / 2))) if livre else _perto_de
     T = max(t_front, 1 / 365)
     ev_pts = [spot * math.exp((r - sig * sig / 2) * T + sig * math.sqrt(T) * _ND.inv_cdf((i + 0.5) / 120))
               for i in range(120)]
 
-    CAP = 140
+    CAP = BIG if livre else 140
     AC = _travas(puts, 'AC', wmax, spot, CAP)
     BD = _travas(puts, 'BD', wmax, spot, CAP)
     AD = _travas(calls, 'AD', wmax, spot, CAP)
@@ -448,7 +453,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                         break
                     if a['ask'] and b['bid'] and c['bid']:
                         lad.append(_mod([('C', a, 1), ('V', b, 1), ('V', c, 1)]))
-        for L in _perto(lad, spot, 70):
+        for L in _pt(lad, spot, 70):
             k2 = sorted(o['strike'] for _, o, _ in L['legs'])[1]
             for b in BC:
                 if b['lo'] >= k2 - 1e-9:
@@ -464,7 +469,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for c in calls:
                     if c['strike'] > p2['strike'] + 1e-9 and c['bid'] and c['strike'] - p2['strike'] <= 2 * wmax + 1e-9:
                         sgb.append(dict(_mod([('C', p2, 1), ('V', p1, 1), ('V', c, 1)]), nome='Seagull de baixa'))
-        for S_ in _perto(sgb, spot, 80):
+        for S_ in _pt(sgb, spot, 80):
             for b in BC:
                 tenta(5, 'baixa', [S_, b], ' (trava crédito)')
             for b in BD:
@@ -506,7 +511,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                         break
                     if abs(w2 - w1) <= 0.011 and w1 <= wmax + 1e-9 and a['ask'] and c['ask'] and b['bid']:
                         bfs.append(_mod([('C', a, 1), ('V', b, 2), ('C', c, 1)]))
-        for B in _perto(bfs, spot, 70):
+        for B in _pt(bfs, spot, 70):
             corpo = sorted(o['strike'] for _, o, _ in B['legs'])[1]
             if corpo >= spot:
                 for a in AC:
@@ -531,11 +536,11 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                         quebra = (w2 > w1 + 0.011) if tipo == 'CALL' else (w1 > w2 + 0.011)
                         if quebra and a['ask'] and c['ask'] and b['bid']:
                             out.append(_mod([('C', a, 1), ('V', b, 2), ('C', c, 1)]))
-        for B in _perto(bw_c, spot, 60):        # CALL: asa larga acima → risco na alta
+        for B in _pt(bw_c, spot, 60):        # CALL: asa larga acima → risco na alta
             for a in AC:
                 if a['hi'] <= B['lo'] + 1e-9:
                     tenta(10, 'alta', [B, a], ' (BWB de CALL + trava de alta crédito)')
-        for B in _perto(bw_p, spot, 60):        # PUT: asa larga abaixo → risco na queda
+        for B in _pt(bw_p, spot, 60):        # PUT: asa larga abaixo → risco na queda
             for b in BC:
                 if b['lo'] >= B['hi'] - 1e-9:
                     tenta(10, 'baixa', [B, b], ' (BWB de PUT + trava de baixa crédito)')
@@ -549,7 +554,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     break
                 if a['bid'] and b['ask']:
                     bks.append(_mod([('V', a, 1), ('C', b, 2)]))
-        for K_ in _perto(bks, spot, 70):
+        for K_ in _pt(bks, spot, 70):
             for a in AC:
                 if a['hi'] <= K_['lo'] + 1e-9:
                     tenta(11, 'alta', [K_, a])
@@ -574,7 +579,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for p in puts:
                     if p['strike'] < c2['strike'] - 1e-9 and p['bid'] and c2['strike'] - p['strike'] <= 2 * wmax + 1e-9:
                         sga.append(dict(_mod([('C', c2, 1), ('V', c3, 1), ('V', p, 1)]), nome='Seagull de alta'))
-        for S_ in _perto(sga, spot, 80):
+        for S_ in _pt(sga, spot, 80):
             k1 = min(o['strike'] for _, o, _ in S_['legs'] if o['tipo'] == 'PUT')
             for a in AC:
                 if a['hi'] <= k1 + 1e-9:
@@ -589,7 +594,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     break
                 if a['ask'] and b['bid']:
                     bos.append(_mod([('C', a, 1), ('V', b, 2)]))
-        for B in _perto(bos, spot, 70):
+        for B in _pt(bos, spot, 70):
             for a in AC:
                 if a['hi'] <= B['lo'] + 1e-9:
                     tenta(14, 'alta', [B, a])
@@ -601,7 +606,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
             ob = back.get(round(o['strike'], 2))
             if ob and o['bid'] and (livre or abs(o['strike'] / spot - 1) <= 0.06):
                 cals.append(dict(_mod([('V', o, 1), ('C', ob, 1)]), nome='Calendário de CALL'))
-        for C_ in _perto(cals, spot, 40 if livre else 8):
+        for C_ in _pt(cals, spot, 40 if livre else 8):
             k = C_['lo']
             for a in AC:
                 if a['hi'] <= k + 1e-9:
@@ -615,13 +620,13 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
 
     def sv():                                   # strangles/straddles vendidos (compartilhados por 16, 17 e 22)
         if 'sv' not in cache:
-            cache['sv'] = _strangles(puts, calls, spot, wmax, True, livre, 30)
+            cache['sv'] = _strangles(puts, calls, spot, wmax, True, livre, cp(30))
         return cache['sv']
 
     def trv(cap):                               # as 4 travas, só as mais perto do spot
         k = 'tr%d' % cap
         if k not in cache:
-            cache[k] = [(t, _perto(lst, spot, cap)) for t, lst in (('AC', AC), ('AD', AD), ('BC', BC), ('BD', BD))]
+            cache[k] = [(t, _pt(lst, spot, cap)) for t, lst in (('AC', AC), ('AD', AD), ('BC', BC), ('BD', BD))]
         return cache[k]
 
     lo_k = lambda m: m['lo']
@@ -630,14 +635,14 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     if quer(16):
         bfc, bfp = _borboletas(calls, wmax), _borboletas(puts, wmax)
         for S_ in sv():
-            up = _perto_de([b for b in bfc if b['lo'] > S_['kc'] + 1e-9], S_['kc'], 12, lo_k)
-            dn = _perto_de([b for b in bfp if b['hi'] < S_['kp'] - 1e-9], S_['kp'], 12, hi_k)
+            up = _pd([b for b in bfc if b['lo'] > S_['kc'] + 1e-9], S_['kc'], 12, lo_k)
+            dn = _pd([b for b in bfp if b['hi'] < S_['kp'] - 1e-9], S_['kp'], 12, hi_k)
             for b in up:
                 tenta(16, 'alta', [S_, b], ' (borboleta de CALLs acima)', sub=S_['nome'] + ' + borboleta de CALLs acima')
             for b in dn:
                 tenta(16, 'baixa', [S_, b], ' (borboleta de PUTs abaixo)', sub=S_['nome'] + ' + borboleta de PUTs abaixo')
-            for b in up[:8]:
-                for c in dn[:8]:
+            for b in lim(up, 8):
+                for c in lim(dn, 8):
                     tenta(16, 'neutro', [S_, b, c], ' (duas borboletas)', sub=S_['nome'] + ' + borboletas dos dois lados')
     # 17 · strangle/straddle vendido + trava (4 tipos)
     if quer(17):
@@ -648,20 +653,20 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     tenta(17, v, [S_, x], ' (' + nm + ')', sub=S_['nome'] + ' + ' + nm)
     # 18 · strangle/straddle comprado financiado por travas de crédito
     if quer(18):
-        for S_ in _strangles(puts, calls, spot, wmax, False, livre, 30):
-            ab = _perto_de([a for a in AC if a['hi'] <= S_['kp'] + 1e-9], S_['kp'], 15, hi_k)
-            ac = _perto_de([b for b in BC if b['lo'] >= S_['kc'] - 1e-9], S_['kc'], 15, lo_k)
+        for S_ in _strangles(puts, calls, spot, wmax, False, livre, cp(30)):
+            ab = _pd([a for a in AC if a['hi'] <= S_['kp'] + 1e-9], S_['kp'], 15, hi_k)
+            ac = _pd([b for b in BC if b['lo'] >= S_['kc'] - 1e-9], S_['kc'], 15, lo_k)
             for a in ab:
                 tenta(18, 'alta', [S_, a], ' (trava de alta crédito abaixo)', sub=S_['nome'] + ' + trava de alta crédito abaixo')
             for b in ac:
                 tenta(18, 'baixa', [S_, b], ' (trava de baixa crédito acima)', sub=S_['nome'] + ' + trava de baixa crédito acima')
-            for a in ab[:10]:
-                for b in ac[:10]:
+            for a in lim(ab, 10):
+                for b in lim(ac, 10):
                     tenta(18, 'neutro', [S_, a, b], ' (duas travas de crédito)', sub=S_['nome'] + ' + travas de crédito dos dois lados')
     # 19 · Slide estrutural (CALL ou PUT) + trava
     if quer(19):
         for tipo, lst, v0 in (('CALL', calls, 'alta'), ('PUT', puts, 'baixa')):
-            for S_ in _perto(_slides(lst, tipo, wmax), spot, 30):
+            for S_ in _pt(_slides(lst, tipo, wmax), spot, 30):
                 for t, tl in trv(35):
                     nm = TRV[t][1]
                     for x in tl:
@@ -678,15 +683,15 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 m = _mod([('C', c, qc), ('C', p, qp)])
                 m['k'], m['nome'], m['vies'] = c['strike'], nm, v
                 sts.append(m)
-        for S_ in _perto(sts, spot, 16):
-            ab = _perto_de([a for a in AC if a['hi'] <= S_['k'] + 1e-9], S_['k'], 25, hi_k)
-            ac = _perto_de([b for b in BC if b['lo'] >= S_['k'] - 1e-9], S_['k'], 25, lo_k)
+        for S_ in _pt(sts, spot, 16):
+            ab = _pd([a for a in AC if a['hi'] <= S_['k'] + 1e-9], S_['k'], 25, hi_k)
+            ac = _pd([b for b in BC if b['lo'] >= S_['k'] - 1e-9], S_['k'], 25, lo_k)
             for a in ab:
                 tenta(20, S_['vies'], [S_, a], ' (' + S_['nome'] + ' + trava de alta crédito)', sub=S_['nome'] + ' + trava de alta crédito abaixo')
             for b in ac:
                 tenta(20, S_['vies'], [S_, b], ' (' + S_['nome'] + ' + trava de baixa crédito)', sub=S_['nome'] + ' + trava de baixa crédito acima')
-            for a in ab[:8]:
-                for b in ac[:8]:
+            for a in lim(ab, 8):
+                for b in lim(ac, 8):
                     tenta(20, S_['vies'], [S_, a, b], ' (' + S_['nome'] + ' + duas travas de crédito)', sub=S_['nome'] + ' + travas de crédito dos dois lados')
     # 21 · Strangle de cobertura (−CALL Kc −PUT Kp, Kc < Kp, + asa) + 1× ou 2× trava
     if quer(21):
@@ -709,7 +714,7 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                         m = _mod([('V', c, 1), ('V', p, 1), ('C', w, 1)])
                         m['nome'] = 'Strangle de cobertura reverso (asa PUT)'
                         scs.append(m)
-        for S_ in _perto(scs, spot, 30):
+        for S_ in _pt(scs, spot, 30):
             for t, tl in trv(30):
                 v, nm = TRV[t]
                 for x in tl:

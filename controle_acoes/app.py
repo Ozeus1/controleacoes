@@ -9587,7 +9587,7 @@ def api_complexos(ticker):
     com ≥ 20 d.c. de diferença) · combos = ids separados por vírgula (vazio = todos) · vies = qualquer|alta|baixa|neutro ·
     c_min/c_max = preço por ação (positivo = débito, negativo = crédito; vazio = sem limite) · perda_max (R$/ação) ·
     pop_min (%) · rr_min (lucro máx. ÷ prejuízo máx.) · faixa (% do spot para os strikes) · larg (% do spot,
-    largura máxima das travas) · source=brapi · mid=1 · c_min_pct/c_max_pct/perda_pct = os mesmos limites em % do spot
+    largura máxima das travas) · semanais=1 (inclui vencimentos semanais na lista e na escolha automática) · source=brapi · mid=1 · c_min_pct/c_max_pct/perda_pct = os mesmos limites em % do spot
     (usados quando c_min/c_max/perda_max não vêm) · vol = qualquer|alta|baixa|auto (alta = só montagens que vendem
     volatilidade; baixa = só as que compram; auto = pelo IV Rank do ativo)."""
     import complexos_engine as _cx
@@ -9708,7 +9708,10 @@ def api_complexos(ticker):
     if not by_exp:
         return jsonify({'error': f'Nenhuma opção com preço para {ticker}.'}), 404
     exps = sorted(by_exp)
-    exps_out = [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days} for e in exps[:16]]
+    semanais = request.args.get('semanais') == '1'
+    # lista exibida/automática: só os mensais (3ª sexta); com semanais=1 inclui os semanais. Um vencimento pedido
+    # explicitamente (ex.: no ajuste fino) vale mesmo sendo semanal.
+    exps_vis = [e for e in exps if semanais or _is_monthly_exp(e)] or exps
 
     def _perto_de(req, lista):
         try:
@@ -9720,12 +9723,15 @@ def api_complexos(ticker):
 
     exp = _perto_de((request.args.get('exp') or '').strip(), exps) if request.args.get('exp') else None
     if exp is None:
-        exp = next((e for e in exps if (_date.fromisoformat(e) - today).days >= 5), exps[0])
+        exp = next((e for e in exps_vis if (_date.fromisoformat(e) - today).days >= 5), exps_vis[0])
     dc = max((_date.fromisoformat(exp) - today).days, 1)
     later = [e for e in exps if e > exp]
+    later_vis = [e for e in exps_vis if e > exp] or later
     exp2 = _perto_de((request.args.get('exp2') or '').strip(), later) if (request.args.get('exp2') and later) else None
-    if exp2 is None and later:
-        exp2 = next((e for e in later if (_date.fromisoformat(e) - _date.fromisoformat(exp)).days >= 20), later[-1])
+    if exp2 is None and later_vis:
+        exp2 = next((e for e in later_vis if (_date.fromisoformat(e) - _date.fromisoformat(exp)).days >= 20), later_vis[-1])
+    exps_out = [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days, 'mensal': _is_monthly_exp(e)}
+                for e in sorted(set(exps_vis[:16]) | {exp} | ({exp2} if exp2 else set()))]
 
     def _no_refino(k):
         if not refino or not all(refino['ks']):

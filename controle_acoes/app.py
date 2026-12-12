@@ -9502,7 +9502,8 @@ def _mid_gate():
         return None
     p = request.path
     if not (p.startswith('/api/fyt') or p.startswith('/api/busca-operacoes')
-            or p.startswith('/api/manejo-put/') or p.startswith('/api/venda-put/')):
+            or p.startswith('/api/manejo-put/') or p.startswith('/api/venda-put/')
+            or p.startswith('/api/complexos/')):
         return None
     if request.args.get('source') == 'brapi':
         return jsonify({'error': 'O modo mid usa o book (bid e ask) da OpLab — desmarque "usar BRAPI".'}), 400
@@ -9511,6 +9512,184 @@ def _mid_gate():
                         'fechado': True}), 409
     g.fyt_mid = True
     return None
+
+
+@app.route('/complexos')
+@login_required
+def complexos():
+    """Busca › Complexos: duas estruturas combinadas ao mesmo tempo (ver complexos_engine.COMBOS)."""
+    import complexos_engine as _cx
+    ranking_vol = _ranking_dropdown_rows(current_user.id)
+    combos = [{'id': k, 'nome': v[0], 'desc': v[1]} for k, v in sorted(_cx.COMBOS.items())]
+    return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos)
+
+
+@app.route('/api/complexos/<ticker>')
+@login_required
+def api_complexos(ticker):
+    """Combinações de estruturas (complexos_engine). Parâmetros:
+    exp (AAAA-MM-DD; padrão = 1º vencimento com ≥ 5 d.c.) · exp2 (2º vencimento do calendário; padrão = o seguinte
+    com ≥ 20 d.c. de diferença) · combos = ids separados por vírgula (vazio = todos) · vies = qualquer|alta|baixa|neutro ·
+    c_min/c_max = preço por ação (positivo = débito, negativo = crédito; vazio = sem limite) · perda_max (R$/ação) ·
+    pop_min (%) · rr_min (lucro máx. ÷ prejuízo máx.) · faixa (% do spot para os strikes) · larg (% do spot,
+    largura máxima das travas) · source=brapi · mid=1."""
+    import complexos_engine as _cx
+    ticker = ticker.strip().upper()
+    usar_brapi = request.args.get('source') == 'brapi'
+    token = None
+    if not usar_brapi:
+        token = Settings.get_value('oplab_token', user_id=current_user.id)
+        if not token:
+            return jsonify({'error': 'Token OpLab não configurado'}), 400
+
+    def _num(name, default):
+        v = request.args.get(name)
+        if v in (None, ''):
+            return default
+        try:
+            return float(str(v).replace(',', '.'))
+        except (TypeError, ValueError):
+            return default
+
+    spot, spot_change = _spot_fyt(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+
+    if usar_brapi:
+        try:
+            opt_list = _brapi_opt_list_raw(ticker, current_user.id)
+        except OplabApiError as e:
+            return jsonify({'error': str(e)}), 502
+        except Exception:
+            app.logger.exception('api_complexos (brapi) error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia via BRAPI.'}), 500
+    else:
+        try:
+            data = _oplab_get_json(f'/market/options/{ticker}', token, timeout=20)
+        except OplabApiError as e:
+            return jsonify({'error': str(e), 'status': e.status_code}), 503
+        except Exception:
+            app.logger.exception('api_complexos error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia de opções.'}), 500
+        opt_list = data if isinstance(data, list) else (
+            data.get('options') or data.get('calls', []) + data.get('puts', []) or [])
+
+    faixa = min(max(_num('faixa', 15.0), 2.0), 40.0) / 100
+    larg = min(max(_num('larg', 10.0), 0.5), 30.0) / 100
+    k_lo, k_hi = spot * (1 - faixa), spot * (1 + faixa)
+    market_open = _b3_pregao_aberto()
+
+    def _eff(bid, ask, last):
+        last_ok = last if last >= 0.05 else None
+        if not market_open:
+            return last_ok, last_ok, 'ultimo'
+        b = bid if bid >= 0.03 else last_ok
+        a = ask if ask >= 0.03 else last_ok
+        return b, a, ('book' if (bid >= 0.03 and ask >= 0.03) else 'ultimo')
+
+    from datetime import date as _date
+    today = _date.today()
+    by_exp = {}
+    for o in opt_list:
+        cat = str(o.get('category') or o.get('type') or '').upper()
+        tp = 'PUT' if ('PUT' in cat or cat == 'P') else 'CALL'
+        strike = float(o.get('strike') or 0)
+        due = str(o.get('due_date') or o.get('expiration_date') or '')
+        if 'T' in due:
+            due = due.split('T')[0]
+        sym = str(o.get('symbol') or o.get('ticker') or '').upper()
+        if not due or strike <= 0 or not sym:
+            continue
+        try:
+            dd = _date.fromisoformat(due)
+        except ValueError:
+            continue
+        if dd <= today:
+            continue
+        b, a, src = _eff(float(o.get('bid') or 0), float(o.get('ask') or 0), float(o.get('close') or 0))
+        if not b and not a:
+            continue
+        by_exp.setdefault(due, {'CALL': [], 'PUT': []})[tp].append({
+            'symbol': sym, 'strike': round(strike, 2), 'bid': round(b, 2) if b else None,
+            'ask': round(a, 2) if a else None, 'tipo': tp, 'exp': due,
+            'T': max((dd - today).days, 1) / 365.0, 'src': src,
+            'vol_fin': float(o.get('financial_volume') or o.get('volume_financial') or 0)})
+    if not by_exp:
+        return jsonify({'error': f'Nenhuma opção com preço para {ticker}.'}), 404
+    exps = sorted(by_exp)
+    exps_out = [{'exp': e, 'dc': (_date.fromisoformat(e) - today).days} for e in exps[:16]]
+
+    def _perto_de(req, lista):
+        try:
+            alvo = _date.fromisoformat(req)
+        except ValueError:
+            return None
+        e = min(lista, key=lambda x: abs((_date.fromisoformat(x) - alvo).days))
+        return e if abs((_date.fromisoformat(e) - alvo).days) <= 4 else None
+
+    exp = _perto_de((request.args.get('exp') or '').strip(), exps) if request.args.get('exp') else None
+    if exp is None:
+        exp = next((e for e in exps if (_date.fromisoformat(e) - today).days >= 5), exps[0])
+    dc = max((_date.fromisoformat(exp) - today).days, 1)
+    later = [e for e in exps if e > exp]
+    exp2 = _perto_de((request.args.get('exp2') or '').strip(), later) if (request.args.get('exp2') and later) else None
+    if exp2 is None and later:
+        exp2 = next((e for e in later if (_date.fromisoformat(e) - _date.fromisoformat(exp)).days >= 20), later[-1])
+
+    def _corta(lst):
+        lst = [o for o in lst if k_lo - 0.004 <= o['strike'] <= k_hi + 0.004]
+        if len(lst) > 40:                                   # limita a varredura aos 40 strikes mais perto do spot
+            lst = sorted(lst, key=lambda o: abs(o['strike'] - spot))[:40]
+        return sorted(lst, key=lambda o: o['strike'])
+
+    front = {tp: _corta(by_exp[exp][tp]) for tp in ('CALL', 'PUT')}
+    back = {tp: _corta(by_exp[exp2][tp]) for tp in ('CALL', 'PUT')} if exp2 else None
+
+    r = math.log(1 + _selic() / 100)
+    t_front = dc / 365.0
+    sig = None
+    for o in sorted(front['CALL'] + front['PUT'], key=lambda o: abs(o['strike'] - spot))[:4]:
+        px = ((o['bid'] + o['ask']) / 2) if (o['bid'] and o['ask']) else (o['ask'] or o['bid'])
+        sig = _cx.iv(spot, o['strike'], t_front, r, px, o['tipo'] == 'CALL')
+        if sig:
+            break
+    sig = sig or 0.30
+
+    ids = set()
+    for x in (request.args.get('combos') or '').split(','):
+        if x.strip().isdigit() and int(x) in _cx.COMBOS:
+            ids.add(int(x))
+    vies = (request.args.get('vies') or 'qualquer').strip().lower()
+    if vies not in ('qualquer', 'alta', 'baixa', 'neutro'):
+        vies = 'qualquer'
+    c_min, c_max = _num('c_min', None), _num('c_max', None)
+    if c_min is not None and c_max is not None and c_max < c_min:
+        c_min, c_max = c_max, c_min
+    params = {'sig': sig, 'wmax': spot * larg, 'combos': ids or set(_cx.COMBOS), 'vies': vies,
+              'c_min': c_min, 'c_max': c_max, 'perda_max': _num('perda_max', None),
+              'pop_min': _num('pop_min', 0.0) or 0.0, 'rr_min': _num('rr_min', 0.0) or 0.0}
+    try:
+        rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
+                                   (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)
+    except Exception:
+        app.logger.exception('api_complexos motor error for %s', ticker)
+        return jsonify({'error': 'Erro ao combinar as estruturas.'}), 500
+
+    rows.sort(key=lambda x: (-x['m']['pop'], -x['m']['ev']))
+    por_combo, saida = {}, []
+    for x in rows:                                          # diversidade: no máximo 60 por combinação
+        n = por_combo.get(x['cid'], 0)
+        if n >= 60:
+            continue
+        por_combo[x['cid']] = n + 1
+        saida.append(x)
+        if len(saida) >= 300:
+            break
+    return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
+                    'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc, 'exp2': exp2,
+                    'expirations': exps_out, 'market_open': market_open, 'sig': round(sig * 100, 1),
+                    'total': len(rows), 'contagem': {str(k): v for k, v in contagem.items()},
+                    'rows': [_cx.linha_json(x, spot) for x in saida]})
 
 
 @app.route('/booking')

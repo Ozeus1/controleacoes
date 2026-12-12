@@ -1,0 +1,371 @@
+{% extends "base.html" %}
+{% block title %}Complexos{% endblock %}
+{% block extra_scripts %}
+<style>
+#cx-spot{font-size:1rem;font-weight:700;color:var(--text-primary);display:inline-flex;gap:.5rem;align-items:baseline;}
+#cx-spot .chg-pos{color:#34d399;font-size:.85rem;} #cx-spot .chg-neg{color:#f87171;font-size:.85rem;}
+#cx-loading{display:none;padding:2rem;text-align:center;color:var(--text-secondary);}
+#cx-error{display:none;color:#f87171;padding:1rem;}
+.cx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.55rem .8rem;margin-bottom:.7rem;align-items:end;}
+.cx-f{display:flex;flex-direction:column;gap:.2rem;font-size:.74rem;color:var(--text-secondary);}
+.cx-f input,.cx-f select{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:5px;padding:.3rem .45rem;font-size:.82rem;margin:0;width:100%;box-sizing:border-box;}
+.cx-chk{font-size:.8rem;color:var(--text-secondary);display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;white-space:nowrap;}
+.cx-chk input{width:auto;margin:0;}
+.cx-combos{border:1px solid var(--border-color);border-radius:8px;padding:.55rem .7rem;margin-bottom:.7rem;}
+.cx-combos summary{cursor:pointer;font-size:.8rem;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;}
+.cx-clist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:.3rem .9rem;margin-top:.5rem;}
+.cx-clist label{display:flex;gap:.4rem;align-items:flex-start;font-size:.8rem;cursor:pointer;line-height:1.25;}
+.cx-clist label input{width:auto;margin:.15rem 0 0;}
+.cx-clist small{display:block;color:var(--text-secondary);font-size:.7rem;}
+.cx-wrap{overflow-x:auto;}
+table.cx-tab{width:100%;border-collapse:collapse;font-size:.78rem;}
+table.cx-tab th{padding:.35rem .45rem;text-align:right;white-space:nowrap;background:var(--card-bg);color:var(--text-secondary);font-weight:600;border-bottom:1px solid var(--border-color);cursor:pointer;user-select:none;}
+table.cx-tab td{padding:.32rem .45rem;text-align:right;white-space:nowrap;color:var(--text-primary);border-bottom:1px solid rgba(255,255,255,.04);vertical-align:top;}
+table.cx-tab th:nth-child(-n+3),table.cx-tab td:nth-child(-n+3){text-align:left;}
+table.cx-tab td.pern{white-space:normal;min-width:230px;font-size:.72rem;}
+table.cx-tab tbody tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
+table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
+.pos{color:#34d399;} .neg{color:#f87171;} .mut{color:var(--text-secondary);}
+.cx-v{display:inline-block;padding:.05rem .35rem;border-radius:4px;font-size:.68rem;font-weight:700;}
+.cx-v.alta{background:rgba(52,211,153,.15);color:#34d399;} .cx-v.baixa{background:rgba(248,113,113,.15);color:#f87171;}
+.cx-v.neutro{background:rgba(96,165,250,.15);color:#93c5fd;}
+.cx-lc{color:#34d399;font-weight:700;} .cx-lv{color:#f87171;font-weight:700;}
+#cx-resumo{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 .7rem;font-size:.74rem;}
+#cx-resumo span{background:var(--hover-bg);border:1px solid var(--border-color);border-radius:999px;padding:.1rem .55rem;cursor:pointer;}
+#cx-resumo span.on{border-color:#a78bfa;color:#c4b5fd;}
+#cx-det{display:none;border:1px solid #7c3aed;border-radius:10px;padding:.9rem 1rem;margin:.8rem 0;background:var(--hover-bg);}
+#cx-det h3{margin:0 0 .5rem;font-size:1rem;}
+.cx-mets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.5rem;margin:.5rem 0;}
+.cx-mets div{background:var(--card-bg);border:1px solid var(--border-color);border-radius:8px;padding:.45rem .6rem;}
+.cx-mets span{display:block;font-size:.68rem;color:var(--text-secondary);}
+.cx-mets b{font-size:.92rem;}
+#cx-canvas{width:100%;height:280px;display:block;background:var(--card-bg);border:1px solid var(--border-color);border-radius:8px;}
+.cx-btns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="padding:1.2rem 1.4rem;">
+  <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem;">
+    <h2 style="margin:0;">🧩 Complexos</h2>
+    <div id="cx-spot"></div>
+  </div>
+  <p style="color:var(--text-secondary);font-size:.85rem;margin:.2rem 0 .8rem;">
+    Combina <strong>duas estruturas ao mesmo tempo</strong> (travas, compra a seco, ladder, seagull, borboleta, BWB, backspread,
+    booster e calendário) e mede o resultado <strong>conjunto</strong> no vencimento: custo, lucro e prejuízo máximos, breakevens,
+    <strong>POP</strong> (lognormal com a VI ATM), <strong>valor esperado</strong> e margem (regra do SimFlex).
+    Venda pelo bid, compra pelo ask; com o pregão fechado, pelo último negócio. Ordenado por POP e, no empate, pelo valor esperado —
+    uma POP alta com valor esperado negativo significa ganhar pouco muitas vezes e perder muito poucas vezes.
+  </p>
+
+  <div class="cx-grid">
+    <label class="cx-f">Ativo
+      <select id="cx-ativo">
+        {% for t in (['BOVA11'] + (ranking_vol|map(attribute='ticker')|list))|unique %}
+        <option value="{{ t }}">{{ t }}</option>
+        {% endfor %}
+        <option value="__outro__">— outro ativo… —</option>
+      </select>
+      <input id="cx-ativo-l" type="text" placeholder="Ticker" maxlength="10" style="display:none;text-transform:uppercase;">
+    </label>
+    <label class="cx-f" title="Vencimento das pernas (no calendário, o vencimento curto)">Vencimento
+      <select id="cx-exp"><option value="">automático</option></select></label>
+    <label class="cx-f" title="Só para o #15 Calendário: vencimento da CALL comprada (longa)">2º vencimento (calendário)
+      <select id="cx-exp2"><option value="">automático</option></select></label>
+    <label class="cx-f">Viés
+      <select id="cx-vies"><option value="qualquer" selected>Qualquer</option><option value="alta">Alta</option>
+        <option value="baixa">Baixa</option><option value="neutro">Neutro</option></select></label>
+    <label class="cx-f" title="Preço da montagem por ação: positivo = débito, negativo = crédito. Vazio = sem limite">Custo mín. (R$/ação)
+      <input id="cx-cmin" type="number" step="0.01" value="-0.10"></label>
+    <label class="cx-f" title="Preço da montagem por ação: positivo = débito, negativo = crédito. Vazio = sem limite">Custo máx. (R$/ação)
+      <input id="cx-cmax" type="number" step="0.01" value="0.10"></label>
+    <label class="cx-f" title="Prejuízo máximo por ação no vencimento. Vazio = sem limite (inclui perda ilimitada)">Prejuízo máx. (R$/ação)
+      <input id="cx-perda" type="number" step="0.05" min="0" placeholder="sem limite"></label>
+    <label class="cx-f" title="Probabilidade de terminar com lucro no vencimento (lognormal, VI ATM)">POP mínima (%)
+      <input id="cx-pop" type="number" step="1" min="0" max="100" value="50"></label>
+    <label class="cx-f" title="Lucro máximo ÷ prejuízo máximo (0 = sem filtro)">Retorno/risco mín.
+      <select id="cx-rr"><option value="0" selected>Qualquer</option><option value="0.25">≥ 1:0,25</option><option value="0.5">≥ 1:0,5</option>
+        <option value="1">≥ 1:1</option><option value="1.5">≥ 1:1,5</option><option value="2">≥ 1:2</option><option value="3">≥ 1:3</option></select></label>
+    <label class="cx-f" title="Só strikes dentro desta distância do preço do ativo">Faixa de strikes (±%)
+      <input id="cx-faixa" type="number" step="1" min="2" max="40" value="15"></label>
+    <label class="cx-f" title="Largura máxima de cada trava, em % do preço do ativo">Largura máx. trava (%)
+      <input id="cx-larg" type="number" step="0.5" min="0.5" max="30" value="10"></label>
+    <label class="cx-f" title="Quantidade por unidade (as pernas 2× usam o dobro)">Lote
+      <input id="cx-lote" type="number" step="100" min="1" value="100"></label>
+  </div>
+
+  <details class="cx-combos" id="cx-combos-box">
+    <summary>Combinações (<span id="cx-ncomb">todas</span>)</summary>
+    <div style="margin-top:.4rem;display:flex;gap:.6rem;">
+      <a href="#" id="cx-todas" style="font-size:.75rem;">marcar todas</a>
+      <a href="#" id="cx-nenhuma" style="font-size:.75rem;">desmarcar todas</a>
+    </div>
+    <div class="cx-clist">
+      {% for c in combos %}
+      <label><input type="checkbox" class="cx-cb" value="{{ c.id }}" checked>
+        <span><b>#{{ c.id }} {{ c.nome }}</b><small>{{ c.desc }}</small></span></label>
+      {% endfor %}
+    </div>
+  </details>
+
+  <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem;">
+    <button class="btn btn-primary btn-sm" id="cx-buscar">🔍 Buscar complexos</button>
+    <label class="cx-chk" title="Só com o pregão aberto: considera apenas séries com bid e ask, precificadas pelo meio da boca"><input type="checkbox" id="cx-mid"> mid</label>
+    <label class="cx-chk" title="Usa a BRAPI como fonte da cadeia (quando a OpLab está fora)"><input type="checkbox" id="cx-brapi"> usar BRAPI</label>
+  </div>
+
+  <div id="cx-loading">⏳ Varrendo a cadeia e combinando as estruturas…</div>
+  <div id="cx-error"></div>
+  <div id="cx-info" style="font-size:.8rem;color:var(--text-secondary);"></div>
+  <div id="cx-resumo"></div>
+  <div id="cx-det">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;">
+      <h3 id="cx-det-tit"></h3><button class="btn btn-sm btn-secondary" id="cx-det-fechar">✕ Fechar</button>
+    </div>
+    <div class="cx-wrap"><table class="cx-tab" id="cx-det-legs"></table></div>
+    <div class="cx-mets" id="cx-det-mets"></div>
+    <canvas id="cx-canvas"></canvas>
+    <div style="font-size:.7rem;color:var(--text-secondary);margin-top:.25rem;" id="cx-det-nota"></div>
+    <div class="cx-btns">
+      <button class="btn btn-sm btn-primary" id="cx-sf">🧩 Abrir no SimFlex</button>
+      <a class="btn btn-sm btn-secondary" id="cx-cadeia" target="_blank">🔗 Editar na Cadeia de Opções</a>
+      <button class="btn btn-sm btn-secondary" id="cx-pnt">📋 Exportar Pnt</button>
+    </div>
+  </div>
+  <div id="cx-results"></div>
+</div>
+
+<script>
+(function() {
+  var $ = function(id) { return document.getElementById(id); };
+  var D = null, LISTA = [], sortKey = null, sortDir = 1, filtroCid = null, selIdx = null;
+  var SELIC = {{ selic|float }} / 100, R = Math.log(1 + SELIC);
+  var NOMES = {}; {% for c in combos %}NOMES[{{ c.id }}] = {{ c.nome|tojson }};{% endfor %}
+
+  function fmt(v, d) { d = d == null ? 2 : d; return (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d}); }
+  function brl(v) { return v == null ? '—' : 'R$ ' + fmt(v); }
+  function dateBR(iso) { var p = (iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
+  function lote() { return Math.max(1, parseInt($('cx-lote').value, 10) || 100); }
+  function ticker() { return $('cx-ativo').value === '__outro__' ? ($('cx-ativo-l').value || '').trim().toUpperCase() : $('cx-ativo').value; }
+
+  $('cx-ativo').addEventListener('change', function() {
+    var o = this.value === '__outro__'; $('cx-ativo-l').style.display = o ? '' : 'none';
+    $('cx-exp').innerHTML = '<option value="">automático</option>'; $('cx-exp2').innerHTML = '<option value="">automático</option>';
+  });
+  $('cx-ativo-l').addEventListener('keydown', function(e) { if (e.key === 'Enter') buscar(); });
+  function contaComb() {
+    var cbs = [].slice.call(document.querySelectorAll('.cx-cb')), n = cbs.filter(function(c) { return c.checked; }).length;
+    $('cx-ncomb').textContent = n === cbs.length ? 'todas' : n + ' de ' + cbs.length;
+  }
+  document.querySelectorAll('.cx-cb').forEach(function(c) { c.addEventListener('change', contaComb); });
+  $('cx-todas').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = true; }); contaComb(); });
+  $('cx-nenhuma').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = false; }); contaComb(); });
+
+  function vencs(sel, lista, escolhido, depoisDe) {
+    var atual = escolhido || sel.value;
+    sel.innerHTML = '<option value="">automático</option>' + lista.filter(function(e) { return !depoisDe || e.exp > depoisDe; }).map(function(e) {
+      return '<option value="' + e.exp + '">' + dateBR(e.exp) + ' · ' + e.dc + 'd</option>'; }).join('');
+    if ([].some.call(sel.options, function(o) { return o.value === atual; })) sel.value = atual;
+  }
+
+  function buscar() {
+    var tk = ticker();
+    if (!tk) { $('cx-error').textContent = '⚠️ Escolha um ativo.'; $('cx-error').style.display = 'block'; return; }
+    var ids = [].slice.call(document.querySelectorAll('.cx-cb')).filter(function(c) { return c.checked; }).map(function(c) { return c.value; });
+    if (!ids.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma combinação.'; $('cx-error').style.display = 'block'; return; }
+    var q = new URLSearchParams({exp: $('cx-exp').value, exp2: $('cx-exp2').value, vies: $('cx-vies').value,
+      combos: ids.length === document.querySelectorAll('.cx-cb').length ? '' : ids.join(','),
+      c_min: $('cx-cmin').value, c_max: $('cx-cmax').value, perda_max: $('cx-perda').value,
+      pop_min: $('cx-pop').value || '0', rr_min: $('cx-rr').value, faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10'});
+    if ($('cx-brapi').checked) q.set('source', 'brapi');
+    if ($('cx-mid').checked) q.set('mid', '1');
+    $('cx-loading').style.display = 'block'; $('cx-error').style.display = 'none';
+    $('cx-results').innerHTML = ''; $('cx-resumo').innerHTML = ''; $('cx-info').innerHTML = ''; $('cx-det').style.display = 'none';
+    fetch('/api/complexos/' + encodeURIComponent(tk) + '?' + q.toString())
+      .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
+      .then(function(res) {
+        $('cx-loading').style.display = 'none';
+        if (!res.ok || res.j.error) {
+          if (res.j.expirations) vencs($('cx-exp'), res.j.expirations);
+          $('cx-error').textContent = '⚠️ ' + (res.j.error || 'Erro na busca.'); $('cx-error').style.display = 'block'; return;
+        }
+        D = res.j; filtroCid = null; sortKey = null; selIdx = null;
+        vencs($('cx-exp'), D.expirations, D.exp); vencs($('cx-exp2'), D.expirations, D.exp2, D.exp);
+        render();
+      })
+      .catch(function(e) { $('cx-loading').style.display = 'none'; $('cx-error').textContent = '⚠️ Falha na requisição: ' + e; $('cx-error').style.display = 'block'; });
+  }
+  $('cx-buscar').addEventListener('click', buscar);
+
+  function pernasTxt(r) {
+    return r.legs.map(function(l) {
+      return '<span class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? '+' : '−') + l.qty + '</span> ' +
+        l.symbol + ' <span class="mut">' + (l.tipo === 'CALL' ? 'C' : 'P') + ' ' + fmt(l.strike) + (l.exp !== D.exp ? ' · ' + dateBR(l.exp).slice(0, 5) : '') + '</span>';
+    }).join('<br>');
+  }
+  function custoTxt(r, q) {
+    var v = Math.abs(r.preco) * q;
+    return '<span class="' + (r.preco <= 0 ? 'pos' : 'neg') + '">' + brl(v) + ' ' + (r.preco < 0 ? 'créd.' : (r.preco > 0 ? 'déb.' : '')) + '</span>';
+  }
+  function rrTxt(r) { return r.rr == null ? (r.perda != null && r.perda <= 0.005 ? 'sem perda' : '—') : (r.rr >= 999 ? '∞' : '1:' + fmt(r.rr)); }
+
+  var COLS = [
+    ['cid', '#'], ['nome', 'Combinação'], ['pern', 'Pernas'], ['vies', 'Viés'], ['preco', 'Custo / Crédito'], ['lucro', 'Lucro máx.'],
+    ['perda', 'Prejuízo máx.'], ['rr', 'Risco:Retorno'], ['pop', 'POP'], ['ev', 'Valor esperado'], ['bes', 'Breakeven(s)'], ['margem', 'Margem']];
+
+  function render() {
+    var chg = D.spot_change;
+    $('cx-spot').innerHTML = D.ticker + ' ' + brl(D.spot) + (chg != null ? ' <span class="' + (chg >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (chg >= 0 ? '+' : '') + fmt(chg) + '%</span>' : '') +
+      (D.source === 'brapi' ? ' <span style="color:#fbbf24;font-size:.8rem;">🅱 BRAPI</span>' : '');
+    $('cx-info').innerHTML = '📆 <strong>' + dateBR(D.exp) + '</strong> (' + D.dc + 'd)' + (D.exp2 ? ' · calendário até ' + dateBR(D.exp2) : '') +
+      ' · VI ATM ' + fmt(D.sig, 1) + '%' + (D.market_open === false ? ' · 🕐 pregão fechado: preços pelo último negócio' : ' · compra pelo ask, venda pelo bid') +
+      ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
+      ' · valores para lote de ' + lote();
+    var cont = D.contagem || {}, ks = Object.keys(cont).sort(function(a, b) { return a - b; });
+    $('cx-resumo').innerHTML = ks.length ? '<span data-c="" class="' + (filtroCid == null ? 'on' : '') + '">Todas</span>' + ks.map(function(k) {
+      return '<span data-c="' + k + '" class="' + (String(filtroCid) === k ? 'on' : '') + '">#' + k + ' ' + NOMES[k] + ' · ' + cont[k] + '</span>'; }).join('') : '';
+    LISTA = D.rows.filter(function(r) { return filtroCid == null || r.cid === filtroCid; });
+    if (sortKey) LISTA.sort(function(a, b) {
+      var va = sortVal(a, sortKey), vb = sortVal(b, sortKey);
+      return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir;
+    });
+    if (!LISTA.length) {
+      $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma combinação atende aos filtros. ' +
+        'Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.</div>';
+      return;
+    }
+    var q = lote();
+    var h = '<div class="cx-wrap"><table class="cx-tab no-datatable"><thead><tr>' + COLS.map(function(c) {
+      return '<th data-k="' + c[0] + '">' + c[1] + (sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
+    LISTA.forEach(function(r, i) {
+      h += '<tr data-i="' + i + '"' + (i === selIdx ? ' class="sel"' : '') + '><td>' + r.cid + '</td><td>' + r.nome + '</td><td class="pern">' + pernasTxt(r) + '</td>' +
+        '<td><span class="cx-v ' + r.vies + '">' + r.vies.toUpperCase() + '</span></td>' +
+        '<td>' + custoTxt(r, q) + (r.ultimo ? ' <span class="mut" style="font-size:.68rem;">últ.</span>' : '') + '</td>' +
+        '<td class="pos">' + (r.ilim_g ? 'ilimitado' : brl(r.lucro * q)) + '</td>' +
+        '<td class="neg">' + (r.ilim_p ? 'ilimitado' : brl(-r.perda * q)) + '</td>' +
+        '<td>' + rrTxt(r) + '</td><td><strong>' + fmt(r.pop, 1) + '%</strong></td>' +
+        '<td class="' + (r.ev >= 0 ? 'pos' : 'neg') + '">' + brl(r.ev * q) + '</td>' +
+        '<td>' + (r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') + '</td>' +
+        '<td>' + (r.margem > 0 ? brl(r.margem * q) : '—') + '</td></tr>';
+    });
+    $('cx-results').innerHTML = h + '</tbody></table></div>';
+  }
+  function sortVal(r, k) {
+    if (k === 'lucro') return r.ilim_g ? 1e12 : r.lucro;
+    if (k === 'perda') return r.ilim_p ? -1e12 : -r.perda;
+    if (k === 'rr') return r.rr == null ? 1e12 : r.rr;
+    if (k === 'bes') return r.bes.length ? r.bes[0] : 0;
+    if (k === 'pern') return r.legs.length;
+    return r[k];
+  }
+  $('cx-results').addEventListener('click', function(ev) {
+    var th = ev.target.closest('th[data-k]');
+    if (th) {
+      var k = th.dataset.k;
+      if (sortKey !== k) { sortKey = k; sortDir = 1; } else if (sortDir === 1) sortDir = -1; else sortKey = null;   // 3º clique volta à ordem original
+      selIdx = null; render(); return;
+    }
+    var tr = ev.target.closest('tr[data-i]'); if (!tr) return;
+    selIdx = +tr.dataset.i; render(); detalhe(LISTA[selIdx]);
+  });
+  $('cx-resumo').addEventListener('click', function(ev) {
+    var s = ev.target.closest('span[data-c]'); if (!s) return;
+    filtroCid = s.dataset.c ? +s.dataset.c : null; selIdx = null; render();
+  });
+  $('cx-lote').addEventListener('change', function() { if (D) render(); if (CUR) detalhe(CUR); });
+  $('cx-det-fechar').addEventListener('click', function() { $('cx-det').style.display = 'none'; CUR = null; });
+
+  // ── Detalhe: pernas, métricas, payoff e exportação ──
+  function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
+    var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
+  function bs(S, K, T, v, call) { if (T <= 0 || v <= 0) return Math.max(0, call ? S - K : K - S);
+    var sq = v * Math.sqrt(T), d1 = (Math.log(S / K) + (R + v * v / 2) * T) / sq, d2 = d1 - sq;
+    return call ? S * N(d1) - K * Math.exp(-R * T) * N(d2) : K * Math.exp(-R * T) * N(-d2) - S * N(-d1); }
+  function dias(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+  var CUR = null;
+  function payoffFn(r) {
+    var sig = (D.sig || 30) / 100;
+    return function(S) {
+      var t = 0;
+      r.legs.forEach(function(l) {
+        var sg = l.acao === 'C' ? 1 : -1, call = l.tipo === 'CALL';
+        var rem = l.exp > D.exp ? dias(D.exp, l.exp) / 365 : 0;
+        var v = rem > 0 ? bs(S, l.strike, rem, sig, call) : Math.max(0, call ? S - l.strike : l.strike - S);
+        t += sg * l.qty * (v - l.preco);
+      });
+      return t;
+    };
+  }
+  function desenha(r) {
+    var cv = $('cx-canvas'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; var g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+    var q = lote(), f = payoffFn(r), ks = r.legs.map(function(l) { return l.strike; }).concat([D.spot]);
+    var lo = Math.min.apply(null, ks) * 0.9, hi = Math.max.apply(null, ks) * 1.1, NP = 240, xs = [], ys = [];
+    for (var i = 0; i <= NP; i++) { var x = lo + (hi - lo) * i / NP; xs.push(x); ys.push(f(x) * q); }
+    var y0 = Math.min.apply(null, ys.concat([0])), y1 = Math.max.apply(null, ys.concat([0])); if (y1 - y0 < 1) { y0 -= 1; y1 += 1; }
+    var pl = 64, pr = 12, pt = 12, pb = 24, cw = W - pl - pr, ch = H - pt - pb;
+    var X = function(x) { return pl + (x - lo) / (hi - lo) * cw; }, Y = function(y) { return pt + (y1 - y) / (y1 - y0) * ch; };
+    g.font = '10px sans-serif'; g.fillStyle = '#94a3b8'; g.strokeStyle = 'rgba(148,163,184,.15)';
+    for (var k = 0; k <= 4; k++) { var yv = y0 + (y1 - y0) * k / 4; g.beginPath(); g.moveTo(pl, Y(yv)); g.lineTo(W - pr, Y(yv)); g.stroke(); g.fillText(brl(yv).replace('R$ ', ''), 4, Y(yv) + 3); }
+    for (var k2 = 0; k2 <= 6; k2++) { var xv = lo + (hi - lo) * k2 / 6; g.fillText(fmt(xv), X(xv) - 12, H - 6); }
+    g.save(); g.beginPath(); g.moveTo(X(xs[0]), Y(0));
+    xs.forEach(function(x, i) { g.lineTo(X(x), Y(ys[i])); }); g.lineTo(X(xs[NP]), Y(0)); g.closePath();
+    g.clip(); g.fillStyle = 'rgba(52,211,153,.18)'; g.fillRect(pl, pt, cw, Y(0) - pt); g.fillStyle = 'rgba(248,113,113,.2)'; g.fillRect(pl, Y(0), cw, pt + ch - Y(0)); g.restore();
+    g.strokeStyle = '#64748b'; g.beginPath(); g.moveTo(pl, Y(0)); g.lineTo(W - pr, Y(0)); g.stroke();
+    g.strokeStyle = '#facc15'; g.lineWidth = 2; g.beginPath(); xs.forEach(function(x, i) { if (i) g.lineTo(X(x), Y(ys[i])); else g.moveTo(X(x), Y(ys[i])); }); g.stroke(); g.lineWidth = 1;
+    g.strokeStyle = '#60a5fa'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(D.spot), pt); g.lineTo(X(D.spot), pt + ch); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#60a5fa'; g.fillText('spot ' + fmt(D.spot), X(D.spot) + 3, pt + 10);
+    r.bes.forEach(function(b) { if (b < lo || b > hi) return; g.fillStyle = '#cbd5e1'; g.beginPath(); g.arc(X(b), Y(0), 3, 0, 7); g.fill(); g.fillText(fmt(b), X(b) - 12, Y(0) - 6); });
+  }
+  function pernasL(r) {
+    var q = lote();
+    return r.legs.map(function(l) { return {ticker: l.symbol, side: l.acao === 'C' ? 'BUY' : 'SELL', opt_type: l.tipo, quantity: l.qty * q,
+      strike: l.strike, entry_price: l.preco, expiration_date: l.exp}; });
+  }
+  function detalhe(r) {
+    CUR = r; var q = lote();
+    $('cx-det').style.display = 'block';
+    $('cx-det-tit').textContent = '#' + r.cid + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(D.exp);
+    $('cx-det-legs').innerHTML = '<thead><tr><th>Ação</th><th>Série</th><th>Tipo</th><th>Strike</th><th>Qtd.</th><th>Preço</th><th>Vencimento</th><th>Total</th></tr></thead><tbody>' +
+      r.legs.map(function(l) {
+        return '<tr><td class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? 'COMPRA' : 'VENDE') + '</td><td>' + l.symbol + '</td><td>' + l.tipo + '</td><td>' + fmt(l.strike) +
+          '</td><td>' + (l.qty * q) + '</td><td>' + fmt(l.preco) + ' <span class="mut">(' + (l.acao === 'C' ? 'ask' : 'bid') + ')</span></td><td>' + dateBR(l.exp) +
+          '</td><td class="' + (l.acao === 'C' ? 'neg' : 'pos') + '">' + brl(l.preco * l.qty * q) + '</td></tr>';
+      }).join('') + '</tbody>';
+    var box = function(l, v, c) { return '<div><span>' + l + '</span><b class="' + (c || '') + '">' + v + '</b></div>'; };
+    $('cx-det-mets').innerHTML =
+      box(r.preco < 0 ? 'Crédito' : 'Débito', brl(Math.abs(r.preco) * q), r.preco <= 0 ? 'pos' : 'neg') +
+      box('Lucro máximo', r.ilim_g ? 'Ilimitado' : brl(r.lucro * q), 'pos') +
+      box('Prejuízo máximo', r.ilim_p ? 'Ilimitado' : brl(r.perda * q), 'neg') +
+      box('Risco : Retorno', rrTxt(r)) + box('POP', fmt(r.pop, 1) + '%') +
+      box('Valor esperado', brl(r.ev * q), r.ev >= 0 ? 'pos' : 'neg') +
+      box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
+      box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +
+      box('Prazo', D.dc + ' d.c.');
+    $('cx-det-nota').textContent = 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
+      (r.legs.some(function(l) { return l.exp > D.exp; }) ? ' · a perna de vencimento mais longo é marcada por Black-Scholes com a VI ATM (' + fmt(D.sig, 1) + '%)' : '') +
+      ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
+    desenha(r);
+    var L = pernasL(r), nome = '#' + r.cid + ' ' + r.nome + ' ' + D.ticker;
+    var qs = new URLSearchParams({sim: '1', ativo: D.ticker, nome: nome,
+      legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')});
+    $('cx-cadeia').href = '/cadeia-opcoes?' + qs.toString();
+    $('cx-sf').onclick = function() {
+      try { localStorage.setItem('simflex_import', JSON.stringify({origem: '', name: nome, ativo: D.ticker, novo: true, legs: L})); }
+      catch (e) { alert('Não foi possível preparar o SimFlex: ' + e); return; }
+      window.open('/simflex?importar=1', '_blank');
+    };
+    $('cx-pnt').onclick = function() {
+      var T = String.fromCharCode(9), b = $('cx-pnt');
+      var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
+        .concat(L.map(function(l) { return l.quantity; })).concat([r.preco.toFixed(2).replace('.', ',')]).join(T);
+      var ok = function() { b.textContent = '✓ Copiado!'; setTimeout(function() { b.textContent = '📋 Exportar Pnt'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
+      else prompt('Copie (Pnt):', linha);
+    };
+    $('cx-det').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  }
+  contaComb();
+})();
+</script>
+{% endblock %}

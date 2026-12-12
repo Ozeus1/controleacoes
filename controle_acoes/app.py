@@ -9667,8 +9667,13 @@ def api_complexos(ticker):
         if lims and all(refino['ks']):
             k_lo = min(x[0] for x in lims)
             k_hi = max(x[1] for x in lims)
-        else:
-            k_lo, k_hi = spot * 0.6, spot * 1.4
+        else:                                               # strikes livres: faixa em torno do spot, ampliada p/ cobrir os limites dados
+            k_lo, k_hi = spot * (1 - faixa), spot * (1 + faixa)
+            for x in lims + [y for y in (refino['bes'] or []) if y]:
+                if x[0] > -1e8:
+                    k_lo = min(k_lo, x[0] * 0.97)
+                if x[1] < 1e8:
+                    k_hi = max(k_hi, x[1] * 1.03)
 
     def _eff(bid, ask, last):
         last_ok = last if last >= 0.05 else None
@@ -9789,6 +9794,7 @@ def api_complexos(ticker):
         ids = {cid_ref}
         wmax = max(wmax, k_hi - k_lo)
     params = {'sig': sig, 'wmax': wmax, 'combos': ids or set(_cx.COMBOS), 'vies': vies, 'refino': refino,
+              'deadline': (time.monotonic() + 45) if refino else None,
               'c_min': c_min, 'c_max': c_max, 'perda_max': perda_max, 'vol': vol_f,
               'pop_min': _num('pop_min', 0.0) or 0.0, 'rr_min': _num('rr_min', 0.0) or 0.0}
     try:
@@ -9814,6 +9820,9 @@ def api_complexos(ticker):
                     'total': len(rows), 'contagem': {str(k): v for k, v in contagem.items()},
                     'vol_reg': vol_reg, 'vol_req': vol_req, 'vol_f': vol_f, 'c_min': c_min, 'c_max': c_max,
                     'perda_max': perda_max,
+                    'truncado': bool(params['_info'].get('truncado')),
+                    'bes_seen': [{'n': int(k), 'cont': v['n'], 'rng': [[round(a, 2), round(b, 2)] for a, b in v['rng']]}
+                                 for k, v in (params['_info'].get('bes_seen') or {}).items()],
                     'rows': [_cx.linha_json(x, spot) for x in saida]})
 
 

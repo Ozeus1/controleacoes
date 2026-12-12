@@ -42,7 +42,7 @@
   <div class="idx">
     <a href="#metricas">Como ler as métricas</a><br>
     <a href="#pop-ev">POP alta × valor esperado</a><br>
-    <a href="#ajuste">Ajuste fino (pontos de inflexão)</a><br>
+    <a href="#ajuste">Ajuste fino (pontos do gráfico) e edição da estrutura</a><br>
     <a href="#precos">Preços, último negócio e “arbitragem”</a><br>
     <a href="#vol">Volatilidade: quando vender e quando comprar</a><br>
     <a href="#c1">#1 Trava de alta crédito + Trava de baixa débito</a><br>
@@ -86,18 +86,23 @@
     Por isso uma POP de 85–90% costuma vir com <strong>EV perto de zero ou negativo</strong>: ganha pouco muitas vezes e perde muito poucas vezes.</p>
   <div class="dica">Use os dois juntos: procure POP alta <strong>e</strong> EV ≥ 0. Clique no cabeçalho “Valor esperado” para ordenar por ele. Desconfie de EV muito alto com preços de “últ.” (último negócio).</div>
 
-  <h3 id="ajuste">Ajuste fino (pontos de inflexão)</h3>
+  <h3 id="ajuste">Ajuste fino (pontos do gráfico) e edição da estrutura</h3>
   <p>Ao clicar numa linha, o detalhe mostra o painel <strong>🎯 Ajuste fino</strong>. Ele procura <strong>variações da mesma estrutura</strong>:</p>
   <ul>
-    <li><strong>Mesmo formato:</strong> mesmas pernas (tipo, compra/venda, quantidade) na mesma ordem de strikes — a curva tem a mesma “cara”.</li>
-    <li><strong>Pontos de inflexão:</strong> cada strike distinto é um ponto onde a curva dobra (sobe, desce ou fica plana). Você define a faixa aceita para cada um.
-      Ex.: numa Escada de travas de alta, os pontos 1–2 são a <em>primeira subida</em> e os pontos 3–4 a <em>segunda</em>; limitar essas faixas escolhe onde a curva sobe.</li>
-    <li><strong>Breakevens:</strong> opcional — a faixa em que a curva deve cruzar o zero (o número de breakevens precisa ser o mesmo).</li>
+    <li><strong>Mesmo formato:</strong> mesmas pernas (tipo, compra/venda, quantidade) — a curva tem a mesma “cara”. Os <em>strikes das pernas ficam livres</em>: você não escolhe strikes, escolhe <strong>pontos do gráfico</strong>.</li>
+    <li><strong>Breakevens:</strong> a faixa em que a curva deve cruzar o zero. Ex.: o breakeven está em 180,10 e você quer saber se existe alguma montagem com ele entre 165 e 170 — digite 165 e 170 e busque. Se não houver, o sistema diz até onde ele consegue ir com aquele formato e os filtros atuais.</li>
+    <li><strong>Pontos de virada:</strong> onde a curva muda de direção (cada card informa “antes ela sobe, depois fica plana” etc.). Ex.: o ponto onde o gráfico começa a subir está em 160 e você quer ele entre 161 e 165 — preencha a faixa desse ponto. Numa Escada de travas de alta, os pontos 1–2 são a <em>primeira subida</em> e os pontos 3–4 a <em>segunda</em>.</li>
+    <li><strong>Campo vazio = sem limite.</strong> Preencha só o que importa; combine breakeven e pontos de virada à vontade. A varredura tem limite de tempo; se interrompida, avisa e mostra o resultado parcial (estreite as faixas).</li>
     <li><strong>Largura total:</strong> distância entre o primeiro e o último ponto (ex.: a abertura das asas de uma borboleta).</li>
     <li><strong>Custo, POP mínima e prejuízo máximo</strong> próprios do ajuste fino.</li>
-    <li><strong>Vencimento:</strong> escolha outro vencimento para procurar a mesma estrutura nele — as séries são buscadas nos strikes próximos dos atuais (dentro das faixas dos pontos), se existirem naquele vencimento.</li>
+    <li><strong>Vencimento:</strong> escolha outro vencimento para procurar a mesma estrutura nele — as séries são buscadas em volta do spot (faixa de strikes da busca), se existirem naquele vencimento.</li>
   </ul>
   <p>O resultado substitui a tabela (faixa roxa no topo); o botão “← Voltar ao resultado da busca” restaura a busca anterior, com a estrutura que você ajustava aberta. Dá para refinar de novo a partir de uma variação.</p>
+  <h4>Editar o gráfico e a estrutura aberta</h4>
+  <ul>
+    <li><strong>Ocultar linhas das partes:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas) para ocultar/mostrar a linha fina dela no gráfico. A linha amarela da estrutura inteira nunca some.</li>
+    <li><strong>Considerar ou não uma perna:</strong> na tabela de pernas, desmarque a caixa “Usar” de uma perna para tirá-la da estrutura. Gráfico, métricas (saldo, lucro/prejuízo, breakevens, POP, valor esperado, vega, margem, GM) e todos os botões (Simulador, Payoff, Cálculos, Pnt, Salvar…) passam a usar só as pernas marcadas. As métricas são recalculadas na tela com a VI ATM; o ajuste fino fica indisponível enquanto houver perna desmarcada.</li>
+  </ul>
 
   <h3 id="precos">Preços, último negócio e “arbitragem”</h3>
   <ul>

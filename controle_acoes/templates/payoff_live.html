@@ -805,6 +805,9 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var mC = 0, mP = 0;
     ls.forEach(function(l) { if (l.type !== 'STOCK' && l.side === 'SELL') { var m = l.qty * (0.15 * S.spot + l.price); if (l.type === 'CALL') mC += m; else mP += m; } });
     var margem = ilimP ? Math.max(mC, mP) : (cred > 0 ? Math.max(0, -mn) + cred : 0);
+    // GM = lucro máximo ÷ margem (sem margem, ÷ débito pago); "vs Selic" = GM − Selic do prazo (dias corridos), em p.p.
+    var gmBase = margem > 0 ? margem : (cred < 0 ? -cred : 0), gm = (!ilimG && gmBase > 0) ? mx / gmBase * 100 : null;
+    var selicPer = (Math.pow(1 + SELIC, Math.max(dte, 1) / 365) - 1) * 100, gmSel = gm == null ? null : gm - selicPer;
     var custoSaida = 0; ls.forEach(function(l) { if (l.type !== 'STOCK' && l.side === 'BUY') custoSaida += l.price * l.qty; });
     var lucroPct = (custoSaida > 0 && !ilimG) ? mx / custoSaida * 100 : null;
     var box = function(l, v, c, tip) { return '<div' + (tip ? ' title="' + tip + '"' : '') + '><span>' + l + '</span><b class="' + (c || '') + '">' + v + '</b></div>'; };
@@ -814,7 +817,9 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       box('Break-even', bes.length ? bes.map(function(b) { return fmt(b); }).join(' · ') : '—', '') +
       box('Spot', fmt(S.spot)) + box('σ ATM', fmt(sig * 100, 1) + '%') + box('±1σ', fmt(s1[0]) + ' – ' + fmt(s1[1])) +
       box('Forward', fmt(S.spot * Math.exp(R * T))) + box('DTE', dte + 'd') +
-      box('Margem aprox.', margem > 0 ? brl(margem) : 'R$ 0,00', margem > 0 ? 'neg' : '', 'Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máxima + crédito; débito = sem margem');
+      box('Margem aprox.', margem > 0 ? brl(margem) : 'R$ 0,00', margem > 0 ? 'neg' : '', 'Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máxima + crédito; débito = sem margem') +
+      box('GM — ganho/margem', ilimG ? '∞' : (gm == null ? '—' : fmt(gm, 1) + '%'), gm != null ? 'pos' : '', 'Lucro máximo ÷ margem aproximada (sem margem, ÷ débito pago)') +
+      box('GM vs Selic', gmSel == null ? '—' : (gmSel >= 0 ? '+' : '') + fmt(gmSel, 1) + ' p.p.', gmSel == null ? '' : (gmSel >= 0 ? 'pos' : 'neg'), 'GM menos a Selic do prazo (' + fmt(selicPer, 2) + '% em ' + dte + ' d.c.)');
   }
 
   // ── Controles ──

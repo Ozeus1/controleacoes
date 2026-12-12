@@ -820,6 +820,7 @@ function calcula() {
   var base = custoEnt > 0 ? custoEnt : (margem + custoEnt > 0 ? margem + custoEnt : Math.abs(custoEnt)) || 1;
   var cdi = Math.pow(1 + t.juros / 100, Math.max(duE, 1) / 252) - 1;
   var resAtual = tot.res + ((t.hist && t.useCarry) ? t.carry : 0);
+  var gmBase = margem > 0 ? margem : (custoEnt > 0 ? custoEnt : 0), gmV = (!gainUnl && gmBase > 0) ? maxG / gmBase * 100 : null;
   CALC = { legs: legs, dE: dE, duE: duE, S: S, sig: sig, Ty: Ty, mu: mu, sd: sd, base: base, resAtual: resAtual, bes: bes, maxG: maxG, minG: minG, gainUnl: gainUnl, lossUnl: lossUnl };
   var pill = function (v, txt) { return '<span class="sf-pill ' + (v >= 0 ? 'g' : 'r') + '">' + txt + '</span>'; };
   var h = '<div class="r"><span>Vencimento</span><span>' + brD(isoD(dE)) + ' (' + duE + ' d.u.)</span></div>' +
@@ -828,6 +829,8 @@ function calcula() {
     '<div class="r"><span>Max. Perda</span><span>' + (lossUnl ? pill(-1, 'Ilimitado') : (minG >= 0 ? '<span style="color:var(--sf-mut);">sem perda</span>' : '<span class="neg">' + fmt(minG) + '</span> ' + pill(-1, fmt(minG / base * 100) + '%'))) + '</span></div>' +
     '<div class="r sep"><span>Prob. de lucro</span><span>' + pill(pLucro >= 0.5 ? 1 : -1, fmt(pLucro * 100) + '%') + '</span></div>' +
     '<div class="r"><span>Margem aprox.</span><span class="' + (margem > 0 ? 'neg' : '') + '">' + fmt(margem ? -margem : 0) + '</span></div>' +
+    '<div class="r" title="Lucro máximo ÷ margem aproximada (sem margem, ÷ débito pago)"><span>GM — ganho/margem</span><span>' + (gmV == null ? (gainUnl ? '∞' : '—') : '<span class="pos">' + fmt(gmV) + '%</span>') + '</span></div>' +
+    '<div class="r" title="GM menos a Selic do prazo (' + fmt(cdi * 100) + '%)"><span>GM vs Selic</span><span>' + (gmV == null ? '—' : '<span class="' + (gmV - cdi * 100 >= 0 ? 'pos' : 'neg') + '">' + (gmV - cdi * 100 >= 0 ? '+' : '') + fmt(gmV - cdi * 100) + ' p.p.</span>') + '</span></div>' +
     '<div class="r"><span>Break even</span><span>' + (bes.length ? bes.map(function (b) { return fmt(b); }).join(' | ') : '—') + '</span></div>' +
     '<div class="r sep"><span>Custo entrada</span><span class="' + (custoEnt > 0 ? 'neg' : 'pos') + '">' + (custoEnt > 0 ? 'Db ' : 'Cr ') + fmt(Math.abs(custoEnt)) + '</span></div>' +
     '<div class="r"><span>Custo saída</span><span class="' + (custoSai < 0 ? 'neg' : 'pos') + '">' + (custoSai < 0 ? 'Db ' : 'Cr ') + fmt(Math.abs(custoSai)) + '</span></div>' +

@@ -82,6 +82,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 #cx-det-partes{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 .5rem;}
 .cx-chip{border:1px solid;border-radius:999px;padding:.1rem .6rem;font-size:.76rem;font-weight:700;background:var(--card-bg);}
 .cx-chip small{font-weight:400;color:var(--text-secondary);margin-left:.3rem;}
+.cx-chip{cursor:pointer;user-select:none;} .cx-chip.off{opacity:.4;text-decoration:line-through;}
+#cx-det-legs tr.legoff{opacity:.45;} #cx-det-legs tr.legoff td{text-decoration:line-through;} #cx-det-legs input.cx-legon{width:auto;margin:0;cursor:pointer;}
+.cx-kink{display:block;margin:.1rem 0 .3rem;line-height:1.35;} .cx-kink i{font-style:normal;font-weight:700;color:var(--text-primary);}
+#cx-ref-dica,#cx-ref-aviso{font-size:.74rem;color:var(--text-secondary);margin:.3rem 0;}
 #cx-msg{font-size:.78rem;color:var(--text-secondary);align-self:center;}
 .cx-arb{display:inline-block;background:rgba(251,191,36,.15);color:#fbbf24;border-radius:4px;padding:0 .3rem;font-size:.66rem;font-weight:700;margin-left:.3rem;}
 </style>
@@ -200,15 +204,17 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     </div>
     <div id="cx-ref">
       <h4>🎯 Ajuste fino — variações desta estrutura</h4>
-      <div style="font-size:.76rem;color:var(--text-secondary);">Mantém o <strong>mesmo formato</strong> da curva (mesmas pernas, tipos, lados e quantidades, na mesma ordem de strikes)
-        e procura outras montagens com os <strong>pontos de inflexão</strong> (strikes onde a curva dobra) dentro das faixas abaixo. Deixe um campo vazio para não limitar.</div>
-      <div class="cx-rsec">Pontos de inflexão (strikes)</div>
-      <div class="cx-rg" id="cx-ref-ks"></div>
-      <div class="cx-rsec"><label style="display:inline-flex;gap:.35rem;align-items:center;cursor:pointer;"><input type="checkbox" id="cx-ref-usabe"> Limitar os breakevens (onde a curva cruza o zero)</label></div>
+      <div style="font-size:.76rem;color:var(--text-secondary);">Mantém o <strong>mesmo formato</strong> do gráfico (mesmos tipos de perna, lados e quantidades) e procura outras montagens em que os
+        <strong>pontos importantes da curva</strong> caiam nas faixas que você definir. Os strikes das pernas ficam livres — o motor testa as séries disponíveis.
+        <strong>Campo vazio = sem limite</strong>; preencha só o que lhe interessa.</div>
+      <div class="cx-rsec">Breakevens — onde a curva cruza o zero</div>
       <div class="cx-rg" id="cx-ref-bes"></div>
+      <div class="cx-rsec">Pontos de virada — onde a curva muda de direção (subida, queda ou patamar)</div>
+      <div class="cx-rg" id="cx-ref-ks"></div>
+      <div id="cx-ref-dica"></div>
       <div class="cx-rsec">Outros limites</div>
       <div class="cx-rg">
-        <div class="cx-rp"><b>Vencimento</b><span class="mut">busca as séries nos strikes próximos dos atuais (faixas acima), no vencimento escolhido, se existirem</span>
+        <div class="cx-rp"><b>Vencimento</b><span class="mut">séries do vencimento escolhido, se existirem (strikes na faixa de ±<span id="cx-ref-faixa"></span>% do spot, ampliada para cobrir as faixas acima)</span>
           <select id="cx-ref-exp" style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:4px;padding:.15rem .3rem;font-size:.78rem;margin:0;max-width:100%;"></select></div>
         <div class="cx-rp"><b>Largura total</b><span class="mut">distância entre o 1º e o último ponto (atual <span id="cx-ref-larg-at"></span>)</span>
           de <input type="number" step="0.01" id="cx-ref-larg-a"> a <input type="number" step="0.01" id="cx-ref-larg-b"></div>
@@ -460,7 +466,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (D.refino && D0) {
       bn.style.display = 'block';
       bn.innerHTML = '<button class="btn btn-sm btn-primary" id="cx-ref-volta" style="margin-right:.6rem;" title="Volta ao resultado da busca anterior, com a estrutura que você estava ajustando aberta">← Voltar ao resultado da busca</button>' +
-        '🎯 <strong>Ajuste fino</strong> de ' + REF_TIT + ' — <strong>' + D.total + '</strong> variação(ões) com o mesmo formato.';
+        '🎯 <strong>Ajuste fino</strong> de ' + REF_TIT + ' — <strong>' + D.total + '</strong> variação(ões) com o mesmo formato.' +
+        (D.truncado ? ' <strong>⏱ A varredura foi interrompida por tempo (resultado parcial): estreite as faixas para uma busca completa.</strong>' : '');
       $('cx-ref-volta').onclick = voltaBusca;
     } else bn.style.display = 'none';
     var cont = D.contagem || {}, ks = Object.keys(cont).sort(function(a, b) { return a - b; });
@@ -473,7 +480,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     });
     if (!LISTA.length) {
       $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">' + (D.refino && D0 ?
-        'Nenhuma variação atende às faixas do ajuste fino. Amplie as faixas de strikes ou o custo, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca” para escolher outra estrutura.' :
+        'Nenhuma variação atende às faixas do ajuste fino.' + refVazioTxt() + '<br>Amplie as faixas, o custo ou a faixa de strikes, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca”.' :
         'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.') + '</div>';
       return;
     }
@@ -615,7 +622,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var s = ev.target.closest('span[data-c]'); if (!s) return;
     filtroCid = s.dataset.c ? +s.dataset.c : null; selIdx = null; render();
   });
-  $('cx-lote').addEventListener('change', function() { if (D) render(); if (CUR) detalhe(CUR); });
+  $('cx-lote').addEventListener('change', function() { if (D) render(); if (CUR) detalhe(CUR, true); });
   $('cx-det-fechar').addEventListener('click', function() { $('cx-det').style.display = 'none'; CUR = null; });
 
   // ── Detalhe: pernas, métricas, payoff e exportação ──
@@ -658,7 +665,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (nPartes(r) > 1) {                                   // payoff de cada parte, fino, na cor da parte
       g.save(); g.beginPath(); g.rect(pl, pt, cw, ch); g.clip(); g.lineWidth = 1.3;
       for (var pi = 0; pi < nPartes(r); pi++) {
-        var fp = payoffFn({legs: r.legs.filter(function(l) { return (l.parte || 0) === pi; })});
+        if ((r._hide || {})[pi]) continue;
+        var lpi = r.legs.filter(function(l) { return (l.parte || 0) === pi; }); if (!lpi.length) continue;
+        var fp = payoffFn({legs: lpi});
         g.strokeStyle = pc(pi); g.beginPath();
         xs.forEach(function(x, i) { var y = Y(fp(x) * q); if (i) g.lineTo(X(x), y); else g.moveTo(X(x), y); });
         g.stroke();
@@ -670,28 +679,79 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     g.fillStyle = '#60a5fa'; g.fillText('spot ' + fmt(D.spot), X(D.spot) + 3, pt + 10);
     r.bes.forEach(function(b) { if (b < lo || b > hi) return; g.fillStyle = '#cbd5e1'; g.beginPath(); g.arc(X(b), Y(0), 3, 0, 7); g.fill(); g.fillText(fmt(b), X(b) - 12, Y(0) - 6); });
   }
+  // ── Estrutura com pernas desmarcadas: recalcula as métricas no navegador (mesma lógica do motor, VI ATM única) ──
+  function nOff(r0) { var n = 0, o = r0._off || {}; for (var k in o) if (o[k]) n++; return n; }
+  function invN(p) { var lo = -8, hi = 8; for (var i = 0; i < 50; i++) { var m = (lo + hi) / 2; if (N(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
+  function vegaBS(S, K, T, v) { if (T <= 0 || v <= 0) return 0; var sq = v * Math.sqrt(T), d1 = (Math.log(S / K) + (R + v * v / 2) * T) / sq; return S * Math.exp(-d1 * d1 / 2) / Math.sqrt(2 * Math.PI) * Math.sqrt(T); }
+  function view(r0) {
+    if (!r0 || !nOff(r0)) return r0;
+    var v = {}, k; for (k in r0) v[k] = r0[k];
+    v.legs = r0.legs.filter(function(l, i) { return !r0._off[i]; });
+    var sig = (D.sig || 30) / 100, spot = D.spot, f = payoffFn(v), r2 = function(x) { return x == null ? null : Math.round(x * 100) / 100; };
+    var ks = []; v.legs.forEach(function(l) { if (ks.indexOf(l.strike) < 0) ks.push(l.strike); }); ks.sort(function(a, b) { return a - b; });
+    var cal = v.legs.some(function(l) { return l.exp > D.exp; }), pts = [0.01].concat(ks), i;
+    if (cal) for (i = 0; i <= 160; i++) pts.push(spot * 0.35 + spot * 1.85 * i / 160); else pts.push(ks[ks.length - 1] * 1.5 + 1);
+    pts.sort(function(a, b) { return a - b; });
+    var vals = pts.map(f), nl = pts.length - 1, slope = f(pts[nl] + 1) - vals[nl];
+    v.preco = v.legs.reduce(function(a, l) { return a + (l.acao === 'C' ? 1 : -1) * l.preco * l.qty; }, 0);
+    var cred = -v.preco, ilimG = slope > 1e-6, ilimP = slope < -1e-6, mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+    var lucro = ilimG ? null : mx, perda = ilimP ? null : Math.max(0, -mn);
+    var T = Math.max(D.dc / 365, 1 / 365), mu = (R - sig * sig / 2) * T, sd = sig * Math.sqrt(T);
+    var lc = function(S) { return S <= 0 ? 0 : N((Math.log(S / spot) - mu) / sd); };
+    var bes = [], pop = 0, z;
+    for (i = 0; i <= nl; i++) {
+      var a = pts[i], fa = vals[i];
+      if (i === nl) {
+        if (fa > 0 && slope >= 0) pop += 1 - lc(a);
+        else if (fa > 0 && slope < 0) { z = a + fa / -slope; bes.push(z); pop += lc(z) - lc(a); }
+        else if (fa <= 0 && slope > 0) { z = a + -fa / slope; bes.push(z); pop += 1 - lc(z); }
+        continue;
+      }
+      var b = pts[i + 1], fb = vals[i + 1];
+      if ((fa > 0) !== (fb > 0) && Math.abs(fb - fa) > 1e-12) {
+        z = a + (b - a) * (0 - fa) / (fb - fa); bes.push(z);
+        pop += fa > 0 ? lc(z) - lc(a) : lc(b) - lc(z);
+      } else if (fa > 0 && fb > 0) pop += lc(b) - lc(a);
+    }
+    var ev = 0; for (i = 0; i < 120; i++) ev += f(spot * Math.exp(mu + sd * invN((i + 0.5) / 120))); ev /= 120;
+    var mC = 0, mP = 0;
+    v.legs.forEach(function(l) { if (l.acao === 'V') { var m = l.qty * (0.15 * spot + l.preco); if (l.tipo === 'CALL') mC += m; else mP += m; } });
+    var margem = ilimP ? Math.max(mC, mP) : (cred > 0 ? (perda || 0) + cred : 0);
+    var rr = (perda != null && perda <= 1e-6) ? null : (lucro == null ? 999 : (perda ? lucro / perda : null));
+    var vg = 0; v.legs.forEach(function(l) { vg += (l.acao === 'C' ? 1 : -1) * l.qty * vegaBS(spot, l.strike, D.dc / 365 + (l.exp > D.exp ? dias(D.exp, l.exp) / 365 : 0), sig); });
+    var vband = 0.10 * vegaBS(spot, spot, D.dc / 365, sig);
+    v.is_credit = v.preco < 0; v.lucro = r2(lucro); v.perda = r2(perda); v.ilim_g = ilimG; v.ilim_p = ilimP;
+    v.bes = bes.filter(function(x) { return x > 0.05; }).map(r2); v.pop = Math.round(Math.max(0, Math.min(1, pop)) * 1000) / 10; v.ev = Math.round(ev * 1000) / 1000;
+    v.rr = rr == null ? null : (rr >= 999 ? 999 : r2(rr)); v.margem = r2(margem); v.vega = Math.round(vg / 100 * 10000) / 10000;
+    v.vtipo = vg < -vband ? 'vende' : (vg > vband ? 'compra' : 'neutro');
+    v.ks = ks; v.arbitragem = perda != null && perda <= 0.005; v.ultimo = v.legs.some(function(l) { return l.src === 'ultimo'; });
+    return v;
+  }
   function pernasL(r) {
     var q = lote();
     return r.legs.map(function(l) { return {ticker: l.symbol, side: l.acao === 'C' ? 'BUY' : 'SELL', opt_type: l.tipo, quantity: l.qty * q,
       strike: l.strike, entry_price: l.preco, expiration_date: l.exp}; });
   }
-  function detalhe(r) {
-    if (CUR !== r) msg('');
-    CUR = r; var q = lote();
+  // r0 = estrutura como veio da busca (guarda _off = pernas desmarcadas, _hide = linhas de parte ocultas); r = r0 com as pernas desmarcadas retiradas e as métricas recalculadas
+  function detalhe(r0, manter) {
+    if (CUR !== r0) msg('');
+    CUR = r0; var r = view(r0), q = lote(), ed = nOff(r0) > 0, hide = r0._hide || {};
     $('cx-det').style.display = 'block';
-    $('cx-det-tit').textContent = '#' + r.cid + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(D.exp);
+    $('cx-det-tit').textContent = '#' + r.cid + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(D.exp) + (ed ? ' ✎ com pernas desmarcadas' : '');
     var sal = function(ls) { return ls.reduce(function(a, l) { return a + (l.acao === 'V' ? 1 : -1) * l.preco * l.qty * q; }, 0); };
     var chips = '';
     for (var pi = 0; pi < nPartes(r); pi++) {
       var lp = r.legs.filter(function(l) { return (l.parte || 0) === pi; }); if (!lp.length) continue;
       var sp = sal(lp);
-      chips += '<span class="cx-chip" style="border-color:' + pc(pi) + ';color:' + pc(pi) + ';">● ' + parteNome(r, pi) + '<small>' + lp.length + ' perna(s) · ' +
+      chips += '<span class="cx-chip' + (hide[pi] ? ' off' : '') + '" data-p="' + pi + '" title="Clique para ' + (hide[pi] ? 'mostrar' : 'ocultar') + ' a linha desta parte no gráfico (a linha amarela, da estrutura inteira, sempre aparece)" style="border-color:' + pc(pi) + ';color:' + pc(pi) + ';">● ' + parteNome(r, pi) + '<small>' + lp.length + ' perna(s) · ' +
         (sp >= 0 ? 'crédito ' : 'débito ') + brl(Math.abs(sp)) + '</small></span>';
     }
     $('cx-det-partes').innerHTML = chips;
-    $('cx-det-legs').innerHTML = '<thead><tr><th>Parte</th><th>Ação</th><th>Série</th><th>Tipo</th><th>Strike</th><th>Qtd.</th><th>Preço</th><th>Vencimento</th><th>Total</th></tr></thead><tbody>' +
-      legsPorParte(r).map(function(l) {
-        return '<tr style="box-shadow:inset 4px 0 0 ' + pc(l.parte) + ';"><td style="color:' + pc(l.parte) + ';font-weight:700;white-space:normal;">' + parteNome(r, l.parte || 0) + '</td><td class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? 'COMPRA' : 'VENDE') + '</td><td>' + l.symbol + '</td><td>' + l.tipo + '</td><td>' + fmt(l.strike) +
+    var off0 = r0._off || {};
+    $('cx-det-legs').innerHTML = '<thead><tr><th title="Desmarque para tirar a perna da estrutura (gráfico e métricas são recalculados)">Usar</th><th>Parte</th><th>Ação</th><th>Série</th><th>Tipo</th><th>Strike</th><th>Qtd.</th><th>Preço</th><th>Vencimento</th><th>Total</th></tr></thead><tbody>' +
+      r0.legs.map(function(l, i) { return [l, i]; }).sort(function(a, b) { return ((a[0].parte || 0) - (b[0].parte || 0)) || (a[1] - b[1]); }).map(function(x) {
+        var l = x[0], li = x[1];
+        return '<tr class="' + (off0[li] ? 'legoff' : '') + '" style="box-shadow:inset 4px 0 0 ' + pc(l.parte) + ';"><td><input type="checkbox" class="cx-legon" data-i="' + li + '"' + (off0[li] ? '' : ' checked') + '></td><td style="color:' + pc(l.parte) + ';font-weight:700;white-space:normal;">' + parteNome(r, l.parte || 0) + '</td><td class="' + (l.acao === 'C' ? 'cx-lc' : 'cx-lv') + '">' + (l.acao === 'C' ? 'COMPRA' : 'VENDE') + '</td><td>' + l.symbol + '</td><td>' + l.tipo + '</td><td>' + fmt(l.strike) +
           '</td><td>' + (l.qty * q) + '</td><td>' + fmt(l.preco) + ' <span class="mut">(' + (l.acao === 'C' ? 'ask' : 'bid') + ')</span></td><td>' + dateBR(l.exp) +
           '</td><td class="' + (l.acao === 'C' ? 'neg' : 'pos') + '">' + brl(l.preco * l.qty * q) + '</td></tr>';
       }).join('') + '</tbody>';
@@ -710,11 +770,13 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Prazo', D.dc + ' d.c.') +
       (r.arbitragem ? '<div style="grid-column:1/-1;border-color:#fbbf24;"><span>⚠ Arbitragem aparente</span><b style="color:#fbbf24;font-size:.8rem;">Sem perda em nenhum preço — ' +
         (r.ultimo ? 'há pernas pelo último negócio (pregão fechado ou sem book): o preço provavelmente está defasado. ' : '') + 'Confira bid/ask antes de montar.</b></div>' : '');
-    $('cx-det-nota').textContent = (nPartes(r) > 1 ? 'Linha amarela = estrutura inteira; linhas finas = payoff de cada parte (mesma cor da legenda) · ' : '') + 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
+    $('cx-det-nota').textContent = (ed ? '✎ Estrutura editada: ' + nOff(r0) + ' perna(s) desmarcada(s) — gráfico, métricas, Simulador, Cálculos, Pnt e Salvar usam só as pernas marcadas (métricas recalculadas aqui com a VI ATM; o ajuste fino fica indisponível). ' : '') +
+      (nPartes(r) > 1 ? 'Linha amarela = estrutura inteira; linhas finas = payoff de cada parte (clique na legenda da parte para ocultar/mostrar) · ' : '') + 'Payoff no vencimento de ' + dateBR(D.exp) + ' para o lote de ' + q +
       (r.legs.some(function(l) { return l.exp > D.exp; }) ? ' · a perna de vencimento mais longo é marcada por Black-Scholes com a VI ATM (' + fmt(D.sig, 1) + '%)' : '') +
       ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
     desenha(r);
-    preencheRefino(r);
+    if (!manter) preencheRefino(r0);
+    $('cx-ref').style.display = ed ? 'none' : '';
     var L = pernasL(r), nome = '#' + r.cid + ' ' + r.nome + ' ' + D.ticker;
     var qs = new URLSearchParams({sim: '1', ativo: D.ticker, nome: nome,
       legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')});
@@ -738,20 +800,33 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
       else prompt('Copie (Pnt):', linha);
     };
-    $('cx-det').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    if (!manter) $('cx-det').scrollIntoView({behavior: 'smooth', block: 'nearest'});
   }
+  $('cx-det-partes').addEventListener('click', function(ev) {
+    var c = ev.target.closest('.cx-chip'); if (!c || !CUR) return;
+    CUR._hide = CUR._hide || {}; CUR._hide[c.dataset.p] = !CUR._hide[c.dataset.p]; detalhe(CUR, true);
+  });
+  $('cx-det-legs').addEventListener('change', function(ev) {
+    var t = ev.target; if (!t.classList || !t.classList.contains('cx-legon') || !CUR) return;
+    var i = +t.dataset.i; CUR._off = CUR._off || {};
+    if (!t.checked) {
+      if (CUR.legs.length - nOff(CUR) <= 1) { t.checked = true; msg('⚠ A estrutura precisa manter ao menos uma perna.', true); return; }
+      CUR._off[i] = true;
+    } else delete CUR._off[i];
+    detalhe(CUR, true);
+  });
   // ── Ações da estrutura aberta (mesmos botões da Simulação de Opções) ──
   function msg(t, erro) { $('cx-msg').textContent = t || ''; $('cx-msg').style.color = erro ? '#f87171' : ''; }
   function nomeSim(r) { return ('#' + r.cid + ' ' + (r.sub || r.nome) + ' ' + D.ticker + ' ' + dateBR(D.exp).slice(0, 5)).slice(0, 118); }
   function salvarSim(r, producao) {
-    var q = lote();
+    var q = lote(), base = CUR || r;                        // o id da simulação fica guardado na estrutura original (r pode ser a cópia com pernas desmarcadas)
     var legs = r.legs.map(function(l) { return {type: l.tipo, side: l.acao === 'C' ? 'BUY' : 'SELL', qty: l.qty * q, strike: l.strike, premium: l.preco, exp: l.exp, ticker: l.symbol}; });
     return fetch('/api/simulacao/save', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id: r._simId || null, name: nomeSim(r), underlying: D.ticker, legs: legs, categoria: r._simId ? undefined : 'diaria', producao: !!producao})})
-      .then(function(x) { return x.json(); }).then(function(j) { if (j.id) r._simId = j.id; return j; });
+      body: JSON.stringify({id: base._simId || null, name: nomeSim(r), underlying: D.ticker, legs: legs, categoria: base._simId ? undefined : 'diaria', producao: !!producao})})
+      .then(function(x) { return x.json(); }).then(function(j) { if (j.id) base._simId = j.id; return j; });
   }
   function abrirEm(destino) {
-    var r = CUR; if (!r) return;
+    var r = view(CUR); if (!r) return;
     var w = window.open('', '_blank');
     msg('⏳ Salvando…');
     salvarSim(r, false).then(function(j) {
@@ -764,12 +839,12 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   $('cx-pay').addEventListener('click', function() { abrirEm('/payoff-live'); });
   $('cx-est').addEventListener('click', function() { abrirEm('/simulador-estudo'); });
   $('cx-salvar').addEventListener('click', function() {
-    var r = CUR; if (!r) return; msg('⏳ Salvando…');
+    var r = view(CUR); if (!r) return; msg('⏳ Salvando…');
     salvarSim(r, false).then(function(j) { msg(j.error ? '⚠ ' + j.error : '✓ Salva em Simulações de Opções (lista Diárias): ' + j.name, !!j.error); })
       .catch(function(e) { msg('⚠ Falha ao salvar: ' + e, true); });
   });
   $('cx-prod').addEventListener('click', function() {
-    var r = CUR; if (!r) return;
+    var r = view(CUR); if (!r) return;
     if (!confirm('Salvar esta operação nas tabelas de acompanhamento (página Opções)?\n\nUse quando a operação foi efetivamente lançada na bolsa. A simulação também será salva/atualizada.')) return;
     msg('⏳ Gravando…');
     salvarSim(r, true).then(function(j) {
@@ -778,7 +853,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     }).catch(function(e) { msg('⚠ Falha ao gravar: ' + e, true); });
   });
   $('cx-calc').addEventListener('click', function() {
-    var r = CUR; if (!r) return;
+    var r = view(CUR); if (!r) return;
     var q = lote(), ls = r.legs;
     if (ls.length > 8) {
       alert('Esta estrutura tem ' + ls.length + ' pernas; a aba Estruturas de Cálculos trabalha com até 8.\n\nAbrindo no editor da Cadeia de Opções, que aceita qualquer número de pernas.');
@@ -812,7 +887,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         if (!res.ok || res.j.error) { msg('⚠ ' + (res.j.error || 'Erro ao atualizar.'), true); return; }
         var k = chaveLegs(r), nova = res.j.rows.filter(function(x) { return chaveLegs(x) === k; })[0];
         if (!nova) { msg('⚠ Não foi possível reprecificar: alguma série ficou sem preço (ou a estrutura deixou de atender à regra de montagem).', true); return; }
-        nova._simId = r._simId;
+        nova._simId = r._simId; nova._off = r._off; nova._hide = r._hide;
         var i0 = D.rows.indexOf(r); if (i0 >= 0) D.rows[i0] = nova;
         D.spot = res.j.spot; D.spot_change = res.j.spot_change; D.sig = res.j.sig; D.market_open = res.j.market_open;
         render(); selIdx = LISTA.indexOf(nova); if (selIdx < 0) selIdx = null; else render();
@@ -822,7 +897,17 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       .catch(function(e) { b.disabled = false; b.textContent = '⟳ Atualizar'; msg('⚠ Falha na requisição: ' + e, true); });
   });
   // ── Ajuste fino ──
-  var D0 = null, D0S = null, REF_TIT = '';
+  var D0 = null, D0S = null, REF_TIT = '', REF_BE = null;
+  // Sem resultado: diz até onde cada breakeven consegue ir com este formato e os filtros atuais (calculado pelo servidor na varredura)
+  function refVazioTxt() {
+    if (!D || !REF_BE) return '';
+    var s = (D.bes_seen || []).filter(function(x) { return x.n === REF_BE.n; })[0], t = '';
+    if (D.truncado) t += '<br><strong>⏱ A varredura foi interrompida por tempo</strong> — estreite as faixas e tente de novo.';
+    if (!REF_BE.n) return t;
+    if (!s) return t + '<br>Com este formato e os filtros atuais nenhuma montagem tem ' + REF_BE.n + ' breakeven(s).';
+    return t + '<br>Com este formato e os filtros atuais (' + s.cont + ' montagem(ns) testada(s)): ' + s.rng.map(function(g, i) {
+      return 'o breakeven ' + (i + 1) + ' só varia de <strong>' + fmt(g[0]) + '</strong> a <strong>' + fmt(g[1]) + '</strong>'; }).join('; ') + '.';
+  }
   function voltaBusca() {
     if (!D0) return;
     var S = D0S || {};
@@ -834,18 +919,22 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   }
   function n2(v) { return Math.round(v * 100) / 100; }
   function preencheRefino(r) {
-    var passo = Math.max(0.5, n2(D.spot * 0.02));
+    var f = payoffFn(r), e = 0.02;
+    var dirTxt = function(s) { var m = Math.abs(s); return m < 0.02 ? 'fica plana' : (s > 0 ? 'sobe' : 'cai') + (Math.abs(m - 1) > 0.02 ? ' ' + fmt(m, m % 1 ? 1 : 0) + '×' : ''); };
     $('cx-ref-ks').innerHTML = r.ks.map(function(k, i) {
-      var pernas = r.legs.filter(function(l) { return Math.abs(l.strike - k) < 0.005; }).map(function(l) {
-        return (l.acao === 'C' ? '+' : '−') + l.qty + ' ' + l.tipo + (l.exp !== D.exp ? ' (longa)' : ''); }).join(', ');
-      return '<div class="cx-rp"><b>Ponto ' + (i + 1) + '</b> · atual <b>' + fmt(k) + '</b><span class="mut">' + pernas + '</span>' +
-        'de <input type="number" step="0.01" class="cx-rk-a" value="' + n2(k - passo) + '"> a <input type="number" step="0.01" class="cx-rk-b" value="' + n2(k + passo) + '"></div>';
+      var s0 = (f(k - e) - f(k - 3 * e)) / (2 * e), s1 = (f(k + 3 * e) - f(k + e)) / (2 * e);
+      var txt = Math.abs(s1 - s0) < 0.02 ? 'a curva não dobra aqui (strike de apoio de uma perna)' : 'antes ela <i>' + dirTxt(s0) + '</i>, depois <i>' + dirTxt(s1) + '</i>';
+      return '<div class="cx-rp"><b>Ponto de virada ' + (i + 1) + '</b> · hoje em <b>' + fmt(k) + '</b><span class="mut cx-kink">' + txt + '</span>' +
+        'de <input type="number" step="0.01" class="cx-rk-a" placeholder="sem limite"> a <input type="number" step="0.01" class="cx-rk-b" placeholder="sem limite"></div>';
     }).join('');
     $('cx-ref-bes').innerHTML = r.bes.length ? r.bes.map(function(b, i) {
-      return '<div class="cx-rp"><b>Breakeven ' + (i + 1) + '</b> · atual <b>' + fmt(b) + '</b><span class="mut">faixa aceita</span>' +
-        'de <input type="number" step="0.01" class="cx-rb-a" value="' + n2(b - passo) + '"> a <input type="number" step="0.01" class="cx-rb-b" value="' + n2(b + passo) + '"></div>';
+      return '<div class="cx-rp"><b>Breakeven ' + (i + 1) + '</b> · hoje em <b>' + fmt(b) + '</b><span class="mut cx-kink">faixa em que ele pode ficar</span>' +
+        'de <input type="number" step="0.01" class="cx-rb-a" placeholder="sem limite"> a <input type="number" step="0.01" class="cx-rb-b" placeholder="sem limite"></div>';
     }).join('') : '<div class="mut" style="font-size:.75rem;">Esta estrutura não cruza o zero (não tem breakeven).</div>';
-    $('cx-ref-usabe').checked = false; $('cx-ref-usabe').disabled = !r.bes.length;
+    var b0 = r.bes.length ? r.bes[r.bes.length - 1] : null, k0 = r.ks[0];
+    $('cx-ref-dica').innerHTML = (b0 != null ? 'Exemplo: com o breakeven hoje em <b>' + fmt(b0) + '</b>, para ver as estruturas em que ele fique entre <b>' + fmt(b0 - 15) + '</b> e <b>' + fmt(b0 - 10) + '</b>, preencha de ' + fmt(b0 - 15) + ' a ' + fmt(b0 - 10) +
+      ' no Breakeven ' + r.bes.length + ' e clique em Buscar. ' : '') + 'Se nada atender, o sistema informa até onde aquele ponto consegue ir com este formato e os filtros atuais.';
+    $('cx-ref-faixa').textContent = $('cx-faixa').value || '15';
     $('cx-ref-exp').innerHTML = (D.expirations || []).filter(function(e) { return e.exp < (D.exp2 && r.legs.some(function(l) { return l.exp > D.exp; }) ? D.exp2 : '9999'); })
       .map(function(e) { return '<option value="' + e.exp + '"' + (e.exp === D.exp ? ' selected' : '') + '>' + rotuloVenc(e) + ' · ' + e.dc + 'd' + (e.exp === D.exp ? ' (atual)' : '') + '</option>'; }).join('');
     $('cx-ref-larg-at').textContent = fmt(r.ks[r.ks.length - 1] - r.ks[0]);
@@ -861,7 +950,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   }
   $('cx-ref-buscar').addEventListener('click', function() {
     var r = CUR; if (!r || !D) return;
-    var ref = {cid: r.cid, sig: r.sig, ks: pares('cx-rk-a', 'cx-rk-b'), bes: $('cx-ref-usabe').checked ? pares('cx-rb-a', 'cx-rb-b') : null,
+    var ksP = pares('cx-rk-a', 'cx-rk-b'), besP = pares('cx-rb-a', 'cx-rb-b'), semLim = function(a) { return a.every(function(p) { return p[0] === '' && p[1] === ''; }); };
+    var ref = {cid: r.cid, sig: r.sig, ks: ksP, bes: semLim(besP) ? null : besP,
                larg: [$('cx-ref-larg-a').value, $('cx-ref-larg-b').value]};
     var novoExp = $('cx-ref-exp').value || D.exp, exp2r = D.exp2 && D.exp2 > novoExp ? D.exp2 : '';
     var q = new URLSearchParams({exp: novoExp, exp2: exp2r, vies: r.vies, c_min: $('cx-ref-cmin').value, c_max: $('cx-ref-cmax').value,
@@ -879,7 +969,11 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         if (!D0) {                                    // guarda a busca completa (e o estado da tela) para o botão Voltar
           D0 = D; D0S = {filtroCid: filtroCid, sortKey: sortKey, sortDir: sortDir, ABERTOS: ABERTOS, cur: CUR, y: window.pageYOffset || 0};
         }
-        REF_TIT = '#' + r.cid + ' ' + r.nome + ' (' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')' + (novoExp !== D.exp ? ' → vencimento ' + dateBR(novoExp) : '');
+        var pedido = [];
+        besP.forEach(function(p, i) { if (p[0] !== '' || p[1] !== '') pedido.push('breakeven ' + (i + 1) + ' entre ' + (p[0] === '' ? '…' : fmt(+p[0])) + ' e ' + (p[1] === '' ? '…' : fmt(+p[1]))); });
+        ksP.forEach(function(p, i) { if (p[0] !== '' || p[1] !== '') pedido.push('ponto de virada ' + (i + 1) + ' entre ' + (p[0] === '' ? '…' : fmt(+p[0])) + ' e ' + (p[1] === '' ? '…' : fmt(+p[1]))); });
+        REF_TIT = '#' + r.cid + ' ' + r.nome + ' (hoje ' + r.ks.map(function(k) { return fmt(k); }).join(' / ') + ')' + (pedido.length ? ' — ' + pedido.join('; ') : '') + (novoExp !== D.exp ? ' → vencimento ' + dateBR(novoExp) : '');
+        REF_BE = {n: r.bes.length, pedido: besP};
         D = res.j; filtroCid = null; sortKey = null; selIdx = null; ABERTOS = {}; $('cx-det').style.display = 'none';
         render();
         $('cx-ref-banner').scrollIntoView({behavior: 'smooth', block: 'nearest'});

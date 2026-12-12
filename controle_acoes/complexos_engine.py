@@ -8,6 +8,7 @@ Módulo puro (sem Flask): recebe a cadeia já normalizada e devolve as linhas. C
   * quantidades em unidades da estrutura (1 = 1 opção por "unidade"; a tela multiplica pelo lote).
 """
 import math
+import time
 from statistics import NormalDist
 
 _ND = NormalDist()
@@ -324,7 +325,24 @@ def _merge(*mods):
     return list(acc.values())
 
 
+class _Parar(Exception):
+    pass
+
+
 def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
+    """Varre as combinações. params['deadline'] (time.monotonic) interrompe a varredura e devolve o que já achou
+    (params['_info']['truncado'] = True). params['_info'] recebe também a faixa de breakevens possível no ajuste fino."""
+    params['_rows'] = []
+    params['_cont'] = {}
+    params['_info'] = {}
+    try:
+        return _busca(chain_front, spot, r, t_front, params, chain_back, t_back)
+    except _Parar:
+        params['_info']['truncado'] = True
+        return params['_rows'], params['_cont']
+
+
+def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     """chain_front/back = {'CALL': [opt…], 'PUT': [opt…]} já filtradas e ordenadas por strike.
     opt = {symbol, strike, bid, ask, tipo, T, vol_fin} (bid/ask None quando não há preço executável).
     params: combos (set de ids), vies, c_min, c_max, perda_max, pop_min, rr_min, wmax, sig."""
@@ -338,25 +356,34 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     ref = params.get('refino')          # ajuste fino: mesma assinatura + limites nos pontos de inflexão/BEs
     livre = bool(ref)                   # no refino, os limites do usuário mandam (sem as travas de distância ao spot)
     calls, puts = chain_front['CALL'], chain_front['PUT']
-    BIG = 10 ** 6                       # no ajuste fino (livre) não há corte por proximidade do spot: o usuário já delimitou os strikes
-    cp = lambda n: BIG if livre else n
-    lim = (lambda l, n: l) if livre else (lambda l, n: l[:n])
-    _pt = (lambda m, s_, n: m) if livre else _perto
-    _pd = (lambda m, x, n, key=None: sorted(m, key=key or (lambda q: (q['lo'] + q['hi']) / 2))) if livre else _perto_de
+    BIG = 10 ** 6
+    # Ajuste fino: com TODOS os strikes delimitados pelo usuário não há corte por proximidade do spot; com strikes livres
+    # (só limites nos breakevens/pontos), os cortes ficam 4× maiores que na busca normal e o prazo (deadline) protege.
+    full = bool(ref) and all(ref['ks'])
+    mult = 1 if not ref else 4
+    cp = lambda n: BIG if full else n * mult
+    lim = (lambda l, n: l) if full else (lambda l, n: l[:n * mult])
+    _pt = (lambda m, s_, n: m) if full else (lambda m, s_, n: _perto(m, s_, n * mult))
+    _pd = (lambda m, x, n, key=None: sorted(m, key=key or (lambda q: (q['lo'] + q['hi']) / 2))) if full else \
+          (lambda m, x, n, key=None: _perto_de(m, x, n * mult, key))
+    deadline = params.get('deadline')
+    info = params['_info']
     T = max(t_front, 1 / 365)
     ev_pts = [spot * math.exp((r - sig * sig / 2) * T + sig * math.sqrt(T) * _ND.inv_cdf((i + 0.5) / 120))
               for i in range(120)]
 
-    CAP = BIG if livre else 140
+    CAP = BIG if full else 140 * mult
     AC = _travas(puts, 'AC', wmax, spot, CAP)
     BD = _travas(puts, 'BD', wmax, spot, CAP)
     AD = _travas(calls, 'AD', wmax, spot, CAP)
     BC = _travas(calls, 'BC', wmax, spot, CAP)
 
-    rows, vistos, contagem = [], set(), {}
+    rows, vistos, contagem = params['_rows'], set(), params['_cont']
     vband = 0.10 * vega_bs(spot, spot, t_front, sig, r)      # |vega| abaixo de 10% do vega de 1 opção ATM = neutro
 
     def tenta(cid, vies, mods, extra=None, calendario=False, sub=None):
+        if deadline and time.monotonic() > deadline:
+            raise _Parar()
         if vies_ok != 'qualquer' and vies != vies_ok:
             return
         net = sum(m['net'] for m in mods)
@@ -404,6 +431,12 @@ def busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
             return
         if m['lucro'] is not None and m['lucro'] <= 0.004:
             return                                      # nunca lucra
+        if ref:                                         # faixa de breakevens possível com este formato (para avisar quando nada atende)
+            seen = info.setdefault('bes_seen', {}).setdefault(len(m['bes']), {'n': 0, 'rng': [[b, b] for b in m['bes']]})
+            seen['n'] += 1
+            for iq, b in enumerate(m['bes']):
+                seen['rng'][iq][0] = min(seen['rng'][iq][0], b)
+                seen['rng'][iq][1] = max(seen['rng'][iq][1], b)
         if ref and ref.get('bes'):
             lims = ref['bes']
             if len(m['bes']) != len(lims):

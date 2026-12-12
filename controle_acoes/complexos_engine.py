@@ -35,7 +35,7 @@ COMBOS = {
     18: ('Strangle/Straddle comprado financiado por travas de crédito', '+PUT +CALL + trava de alta crédito (PUTs) abaixo e/ou de baixa crédito (CALLs) acima'),
     19: ('Slide estrutural + trava', 'Slide de CALL (+K1 −K2 −K3) ou de PUT (+K3 −K2 −K1) + trava de alta ou de baixa (crédito ou débito)'),
     20: ('Strap / Strip + trava de crédito', 'Strap (+2 CALL +1 PUT) ou Strip (+1 CALL +2 PUT) no mesmo strike, financiado por trava(s) de crédito'),
-    21: ('Strangle de cobertura + 1 ou 2 travas', '−CALL Kc −PUT Kp (Kc < Kp) + asa comprada + 1× ou 2× trava de alta ou de baixa'),
+    21: ('Strangle de cobertura (ITM longo) + 1 ou 2 travas de crédito', '+CALL ITM +PUT ITM no 2º vencimento (Kc < spot < Kp), pagos por 1× ou 2× trava de crédito no 1º vencimento'),
     22: ('Opção ITM comprada financiada por strangle/straddle vendido', '+CALL ITM (alta) ou +PUT ITM (baixa) + −PUT −CALL'),
     23: ('Slide (CALL ou PUT) + strangle/straddle vendido', 'Slide de CALL (+K1 −K2 −K3) ou de PUT (+K3 −K2 −K1) + −PUT −CALL'),
     24: ('Booster + Slide', 'Booster (+1 −2) de CALL ou de PUT + Slide de CALL ou de PUT'),
@@ -739,33 +739,28 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
             for a in lim(ab, 8):
                 for b in lim(ac, 8):
                     tenta(20, S_['vies'], [S_, a, b], ' (' + S_['nome'] + ' + duas travas de crédito)', sub=S_['nome'] + ' + travas de crédito dos dois lados')
-    # 21 · Strangle de cobertura (−CALL Kc −PUT Kp, Kc < Kp, + asa) + 1× ou 2× trava
-    if quer(21):
-        scs = []
-        for c in calls:
-            if not c['bid'] or (not livre and c['strike'] > spot * 1.03):
-                continue
-            for p in puts:
-                if p['strike'] <= c['strike'] + 1e-9 or p['strike'] - c['strike'] > wmax + 1e-9 or not p['bid']:
+    # 21 · Strangle de cobertura = strangle COMPRADO bem ITM nas duas pontas (CALL Kc < spot < PUT Kp) no 2º vencimento,
+    #      pago por 1× ou 2× trava(s) de crédito no 1º vencimento
+    if quer(21) and chain_back:
+        bc_ = [o for o in chain_back['CALL'] if o['ask'] and (livre or o['strike'] <= spot * 0.97)]
+        bp_ = [o for o in chain_back['PUT'] if o['ask'] and (livre or o['strike'] >= spot * 1.03)]
+        bc_ = _pd(bc_, spot * 0.95, 6, lambda o: o['strike'])
+        bp_ = _pd(bp_, spot * 1.05, 6, lambda o: o['strike'])
+        tcr = dict(trv(30))
+        for c in bc_:
+            for p in bp_:
+                if p['strike'] <= c['strike'] + 1e-9:
                     continue
-                if not livre and p['strike'] < spot * 0.97:
-                    continue
-                for w in calls:                     # asa CALL acima da CALL vendida (risco na queda)
-                    if w['ask'] and c['strike'] + 1e-9 < w['strike'] <= c['strike'] + wmax + 1e-9:
-                        m = _mod([('V', c, 1), ('V', p, 1), ('C', w, 1)])
-                        m['nome'] = 'Strangle de cobertura (asa CALL)'
-                        scs.append(m)
-                for w in puts:                      # reverso: asa PUT abaixo da PUT vendida (risco na alta)
-                    if w['ask'] and p['strike'] - wmax - 1e-9 <= w['strike'] < p['strike'] - 1e-9:
-                        m = _mod([('V', c, 1), ('V', p, 1), ('C', w, 1)])
-                        m['nome'] = 'Strangle de cobertura reverso (asa PUT)'
-                        scs.append(m)
-        for S_ in _pt(scs, spot, 30):
-            for t, tl in trv(30):
-                v, nm = TRV[t]
-                for x in tl:
-                    for n in (1, 2):
-                        tenta(21, v, [S_, _escala(x, n)], ' (%d× %s)' % (n, nm), sub=S_['nome'] + ' + %d× %s' % (n, nm))
+                S_ = dict(_mod([('C', c, 1), ('C', p, 1)]), nome='Strangle de cobertura (ITM comprado, venc. longo)')
+                for t in ('AC', 'BC'):
+                    v, nm = TRV[t]
+                    for x in tcr[t]:
+                        for n in (1, 2):
+                            tenta(21, v, [S_, _escala(x, n)], ' (%d× %s)' % (n, nm), calendario=True, sub='Strangle ITM longo + %d× %s' % (n, nm))
+                for x in lim(tcr['AC'], 8):
+                    for y in lim(tcr['BC'], 8):
+                        tenta(21, 'neutro', [S_, x, y], ' (trava de alta crédito + trava de baixa crédito)', calendario=True,
+                              sub='Strangle ITM longo + travas de crédito dos dois lados')
     # 22 · CALL/PUT ITM comprada financiada por strangle/straddle vendido
     if quer(22):
         itm = [('CALL', o) for o in calls if o['ask'] and (livre or o['strike'] <= spot * 0.98)] + \
@@ -872,8 +867,11 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         for S_ in _pt(sds, spot, 3):
             K = S_['lo']
             for tipo, lst, v in (('CALL', calls, 'alta'), ('PUT', puts, 'baixa')):
-                cand = [o for o in lst if o['ask'] and abs(o['strike'] - K) > 0.011 and (livre or abs(o['strike'] - K) <= 2 * wmax + 1e-9)]
-                for o in _pd(cand, K, 14, lambda q: q['strike']):
+                cand = [o for o in lst if o['ask'] and abs(o['strike'] - K) > 0.011 and (livre or abs(o['strike'] - K) <= 3 * wmax + 1e-9)]
+                sg = 1 if tipo == 'CALL' else -1             # lado OTM da opção em relação ao straddle: CALL acima de K, PUT abaixo de K
+                otm = [o for o in cand if (o['strike'] - K) * sg > 0]
+                itm = [o for o in cand if (o['strike'] - K) * sg < 0]
+                for o in _pd(otm, K, 20, lambda q: q['strike']) + _pd(itm, K, 6, lambda q: q['strike']):
                     mo = dict(_mod([('C', o, 1)]), nome=tipo + ' a seco')
                     tenta(29, v, [mo, S_], ' (' + tipo + ' + straddle ATM vendido)', sub=tipo + ' comprada + straddle ATM vendido')
     # 30 · duas borboletas encadeadas: a ponta de cima da inferior é a ponta de baixo da superior (toques com zero coincidem),

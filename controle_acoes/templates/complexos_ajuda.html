@@ -65,7 +65,7 @@
     <a href="#c18">#18 Strangle/Straddle comprado financiado por travas de crédito</a><br>
     <a href="#c19">#19 Slide estrutural + trava</a><br>
     <a href="#c20">#20 Strap / Strip + trava de crédito</a><br>
-    <a href="#c21">#21 Strangle de cobertura + 1 ou 2 travas</a><br>
+    <a href="#c21">#21 Strangle de cobertura (ITM longo) + 1 ou 2 travas de crédito</a><br>
     <a href="#c22">#22 Opção ITM comprada financiada por strangle/straddle vendido</a><br>
     <a href="#c23">#23 Slide (CALL ou PUT) + strangle/straddle vendido</a><br>
     <a href="#c24">#24 Booster + Slide</a><br>
@@ -368,18 +368,18 @@ Strip: COMPRA 1 CALL K · COMPRA 2 PUT K    (o dobro de PUTs: viés de baixa)
   </ul>
   <div class="risco">Perda máxima perto de K, no vencimento, com o ativo parado. Theta (passagem do tempo) joga contra.</div>
 
-  <h3 id="c21">#21 Strangle de cobertura + 1 ou 2 travas <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cred">CRÉDITO</span></h3>
+  <h3 id="c21">#21 Strangle de cobertura (ITM longo) + 1 ou 2 travas de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag neutro">NEUTRO</span><span class="tag cred">CUSTO BAIXO</span></h3>
   <div class="cxa-ex" data-ex="21"></div>
-  <span class="mont">Strangle de cobertura:  VENDE CALL Kc · VENDE PUT Kp · COMPRA CALL acima de Kc   (Kc &lt; Kp: os dois vendidos no dinheiro)
-Reverso:                VENDE CALL Kc · VENDE PUT Kp · COMPRA PUT abaixo de Kp
-+ 1× ou 2× trava de alta ou de baixa (crédito ou débito)</span>
-  <p><strong>Ideia:</strong> o Short Strangle Coberto do FYT embolsa um crédito grande e devolve no máximo a distância entre os vendidos;
-    o ganho é o valor extrínseco. As travas (uma ou duas iguais) põem viés ou aumentam o crédito. Com a asa CALL, o risco fica na
-    <strong>queda forte</strong> (PUT descoberta: assunção de compra); no reverso, na <strong>alta forte</strong>.</p>
+  <span class="mont">2º vencimento:  COMPRA CALL Kc (bem ITM, Kc &lt; spot) · COMPRA PUT Kp (bem ITM, Kp &gt; spot)   (strangle comprado nas duas pontas ITM)
+1º vencimento:  1× ou 2× trava de alta crédito (PUTs) e/ou de baixa crédito (CALLs)</span>
+  <p><strong>Ideia:</strong> o strangle de cobertura é um <strong>strangle comprado com as duas pernas bem dentro do dinheiro</strong>, num vencimento posterior. Como é caro (valor intrínseco alto),
+    ele é <strong>pago pelo crédito de uma ou duas travas de crédito no vencimento mais próximo</strong>; a trava de alta crédito dá viés de alta, a de baixa crédito, viés de baixa,
+    e uma de cada lado é neutra. No 1º vencimento o strangle longo vale quase só o intrínseco mais o tempo restante (Black-Scholes). Exige o <strong>2º vencimento</strong> escolhido na busca.</p>
   <ul>
-    <li><strong>Quando usar:</strong> VI alta e aceitação de comprar (asa CALL) ou vender (reverso) o ativo no strike vendido.</li>
+    <li><strong>Curva:</strong> a parte ITM comprada acompanha o ativo nas duas direções; as travas dão o ganho (crédito) enquanto o ativo fica entre os strikes das travas.</li>
+    <li><strong>Quando usar:</strong> VI alta no vencimento curto e baixa no longo; expectativa de o ativo ficar parado até o 1º vencimento.</li>
   </ul>
-  <div class="risco">Perna descoberta do lado sem asa. Com 2× trava, o efeito da trava dobra — inclusive a perda dela.</div>
+  <div class="risco">Com 2× trava, o efeito da trava dobra — inclusive a perda dela. O capital parado no strangle ITM é alto.</div>
 
   <h3 id="c22">#22 Opção ITM comprada financiada por strangle/straddle vendido <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag vvol">VENDE VOL</span></h3>
   <div class="cxa-ex" data-ex="22"></div>
@@ -487,7 +487,7 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
   <h3>Filtros da busca</h3>
   <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
-    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa) e o #27 (strangle longo). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
+    <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa), o #21 (strangle ITM longo) e o #27 (strangle longo). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
     <tr><td>Incluir vencimentos semanais</td><td>Desmarcado (padrão): só os mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais.</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
     <tr><td>Volatilidade</td><td>Qualquer / Automática (IV Rank) / Alta — vender vol / Baixa — comprar vol (ver <a href="#vol">Volatilidade</a>).</td></tr>
@@ -527,7 +527,7 @@ Borboleta superior: COMPRA K3 · VENDE 2 K4 · COMPRA K5   (K3 é compartilhado 
     18: [['C','P',96,1,0], ['C','C',104,1,0], ['V','P',92,1,0], ['C','P',88,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
     19: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
     20: [['C','C',100,2,0], ['C','P',100,1,0], ['V','C',108,1,0], ['C','C',112,1,0]],
-    21: [['V','C',98,1,0], ['V','P',102,1,0], ['C','C',102,1,0], ['V','P',96,1,0], ['C','P',92,1,0]],
+    21: [['C','C',92,1,1], ['C','P',108,1,1], ['V','P',96,1,0], ['C','P',92,1,0], ['V','C',104,1,0], ['C','C',108,1,0]],
     22: [['C','C',94,1,0], ['V','P',96,1,0], ['V','C',104,1,0]],
     23: [['C','C',100,1,0], ['V','C',104,1,0], ['V','C',108,1,0], ['V','P',94,1,0], ['V','C',114,1,0]],
     24: [['C','C',100,1,0], ['V','C',106,2,0], ['C','P',96,1,0], ['V','P',92,1,0], ['V','P',88,1,0]],

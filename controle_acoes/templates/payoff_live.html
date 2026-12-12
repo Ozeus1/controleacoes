@@ -15,10 +15,7 @@ table.pl-grid thead th{background-color:var(--card-bg,#111827);}
 .pl-wrap table.pl-legs input{width:64px!important;}
 .pl-wrap table.pl-legs input[data-f=ticker]{width:88px!important;}
 .pl-wrap table.pl-legs input[type=checkbox]{width:auto!important;}
-.pl-wrap table.pl-legs input[data-f=qty]{width:56px!important;}
-.pl-qbtn{background:var(--hover-bg,#1e293b);border:1px solid var(--border-color);color:var(--text-primary);border-radius:4px;font-size:.62rem;font-weight:700;line-height:1;padding:.18rem .22rem;cursor:pointer;vertical-align:middle;}
-.pl-qbtn:hover{border-color:#60a5fa;color:#60a5fa;}
-.pl-qcell{white-space:nowrap;}
+.pl-wrap table.pl-legs input[data-f=qty]{width:72px!important;}
 .pl-wrap table.pl-mini{width:100%;border-collapse:collapse;font-size:.72rem;}
 .pl-wrap table.pl-mini td{padding:.15rem .3rem!important;border:none!important;background:transparent!important;}
 .pl-card{background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;padding:.55rem .7rem;margin-bottom:.6rem;}
@@ -37,7 +34,9 @@ table.pl-grid{border-collapse:collapse;font-size:.74rem;width:100%;font-variant-
 table.pl-grid th{background:var(--card-bg);color:var(--text-secondary);font-weight:600;padding:.3rem .35rem;white-space:nowrap;z-index:2;font-size:.68rem;text-transform:uppercase;}
 table.pl-grid td{padding:.22rem .35rem;text-align:right;white-space:nowrap;border-bottom:1px solid rgba(148,163,184,.08);color:var(--text-primary);}
 table.pl-grid td.k{text-align:center;font-weight:700;background:rgba(148,163,184,.08);}
-table.pl-grid tr.atm td{background:rgba(96,165,250,.12);}
+table.pl-grid tr.atm td{background:rgba(96,165,250,.20)!important;border-top:1px solid #60a5fa;border-bottom:1px solid #60a5fa;font-weight:700;}
+table.pl-grid tr.atm td.k{background:#2563eb!important;color:#fff;}
+table.pl-grid .atm-b{font-size:.56rem;font-weight:700;background:#fff;color:#1d4ed8;border-radius:3px;padding:0 .2rem;margin-left:.25rem;vertical-align:middle;}
 table.pl-grid td.itm{background:rgba(52,211,153,.06);}
 table.pl-grid td.bid{color:#f87171;cursor:pointer;} table.pl-grid td.ask{color:#34d399;cursor:pointer;}
 table.pl-grid td.bid:hover,table.pl-grid td.ask:hover{outline:1px solid currentColor;}
@@ -418,9 +417,10 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       (showC ? cols.map(function(c) { return '<th class="pl-sep-c">' + c + '</th>'; }).join('') : '') + '<th title="CALLS à esquerda · PUTS à direita">' + (showC ? '◀ ' : '') + 'Strike' + (showP ? ' ▶' : '') + '</th>' +
       (showP ? cols.slice().reverse().map(function(c) { return '<th class="pl-sep-p">' + c + '</th>'; }).join('') : '') + '</tr></thead><tbody>';
     var atm = null; e.rows.forEach(function(r) { if (atm == null || Math.abs(r.strike - S.spot) < Math.abs(atm - S.spot)) atm = r.strike; });
-    e.rows.slice().reverse().forEach(function(r) {
+    // strikes do menor para o maior; o ATM (mais próximo do spot) fica em destaque
+    e.rows.slice().sort(function(a, b) { return a.strike - b.strike; }).forEach(function(r) {
       h += '<tr data-k="' + r.strike + '"' + (r.strike === atm ? ' class="atm" id="pl-atm"' : '') + '>' + (showC ? celulas(linhaOpc(r.call, r.strike, T, true), true, r.strike) : '') +
-        '<td class="k">' + fmt(r.strike) + '</td>' + (showP ? celulas(linhaOpc(r.put, r.strike, T, false), false, r.strike) : '') + '</tr>';
+        '<td class="k">' + fmt(r.strike) + (r.strike === atm ? '<span class="atm-b">ATM</span>' : '') + '</td>' + (showP ? celulas(linhaOpc(r.put, r.strike, T, false), false, r.strike) : '') + '</tr>';
     });
     $('pl-grid-wrap').innerHTML = h + '</tbody></table>';
     var a = $('pl-atm'); if (a) $('pl-grid-wrap').scrollTop = a.offsetTop - 180;
@@ -532,7 +532,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       return '<tr data-i="' + i + '" style="' + (l.on ? '' : 'opacity:.45;') + '">' +
         '<td><input type="checkbox" data-f="on"' + (l.on ? ' checked' : '') + '></td>' +
         '<td><button class="pl-side ' + l.side + '" data-f="side" title="Inverter compra/venda">' + (l.side === 'BUY' ? 'COMPRAR' : 'VENDER') + '</button></td>' +
-        '<td class="pl-qcell"><button class="pl-qbtn" data-f="qmenos" title="Diminuir 100">−100</button> <input data-f="qty" value="' + l.qty + '" title="Quantidade: digite qualquer número inteiro (0 remove a perna)"> <button class="pl-qbtn" data-f="qmais" title="Aumentar 100">+100</button></td>' +
+        '<td><input type="number" data-f="qty" min="0" step="100" value="' + l.qty + '" title="Setas: ±100 · digite qualquer número inteiro (0 remove a perna)"></td>' +
         '<td>' + (man ? '<input data-f="price" value="' + fmt(l.price) + '">' : fmt(l.price)) + '</td>' +
         '<td>' + (sd != null ? fmt(sd) : '—') + '</td>' +
         '<td class="pnl ' + (pnl > 0.004 ? 'pos' : (pnl < -0.004 ? 'neg' : '')) + '">' + fmtPnl(pnl) + '</td>' +
@@ -553,12 +553,6 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var b = ev.target.closest('button[data-f]'); if (!b) return; var i = +b.closest('tr').dataset.i, l = S.legs[i];
     if (b.dataset.f === 'side') { l.side = l.side === 'BUY' ? 'SELL' : 'BUY'; reprecifica(); marcaAlterado(); renderLegs(); }
     else if (b.dataset.f === 'del') { S.legs.splice(i, 1); marcaAlterado(); renderChips(); renderGrade(); renderLegs(); }
-    else if (b.dataset.f === 'qmais' || b.dataset.f === 'qmenos') {
-      // botões ±100; a edição manual aceita qualquer inteiro. Chegar a zero remove a perna.
-      var nq = (l.qty || 0) + (b.dataset.f === 'qmais' ? QTD_PADRAO : -QTD_PADRAO);
-      if (nq <= 0) { S.legs.splice(i, 1); renderChips(); renderGrade(); } else l.qty = nq;
-      marcaAlterado(); renderLegs();
-    }
   });
   // preço (Manual) e quantidade: recalcula o resultado enquanto digita
   $('pl-legs-body').addEventListener('input', function(ev) {

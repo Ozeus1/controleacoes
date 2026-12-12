@@ -81,8 +81,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   .pl-row3>*{min-height:0;}
   .pl-col{display:flex;flex-direction:column;gap:.6rem;min-height:0;}
   .pl-col>.pl-card,.pl-col>.pl-pair{margin:0;min-height:0;}
-  .pl-c-mont{flex:1.25 1 0;display:flex;flex-direction:column;}
-  .pl-c-ops{flex:1 1 0;display:flex;flex-direction:column;}
+  .pl-c-mont{flex:1 1 0;display:flex;flex-direction:column;}
   .pl-pair{flex:1 1 0;display:grid;grid-template-columns:1fr 1fr;gap:.6rem;}
   .pl-pair>.pl-card{margin:0;display:flex;flex-direction:column;min-height:0;overflow:hidden;}
   .pl-scroll{flex:1 1 auto;min-height:0;max-height:none!important;overflow:auto;}
@@ -100,6 +99,10 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
 .pl-empty{color:var(--text-secondary);text-align:center;padding:1rem .5rem;font-size:.76rem;}
 .pl-cores span{display:inline-block;width:14px;height:14px;border-radius:50%;cursor:pointer;margin-right:2px;border:2px solid transparent;}
 .pl-cores span.on{border-color:#fff;}
+.pl-modal{display:none;position:fixed;inset:0;z-index:2000;background:rgba(2,6,23,.6);align-items:flex-start;justify-content:center;padding:8vh 1rem 1rem;}
+.pl-modal.on{display:flex;}
+.pl-modal-card{width:min(760px,96vw);max-height:80vh;margin:0!important;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.55);}
+.pl-modal-card .pl-list{max-height:50vh!important;flex:1 1 auto;}
 #pl-loading{display:none;color:var(--text-secondary);font-size:.85rem;padding:.4rem;}
 #pl-error{display:none;color:#f87171;font-size:.85rem;padding:.4rem;}
 </style>
@@ -135,8 +138,23 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     </div>
   </div>
 
+  <!-- Operações salvas: card aberto pelo botão ao lado de "Salvar no portfólio…" (mesmos ids/funções de antes) -->
+  <div class="pl-modal" id="pl-ops-modal">
+    <div class="pl-card pl-modal-card">
+      <div class="pl-h">☰ Operações salvas <label style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;font-size:.72rem;"><input type="checkbox" id="pl-op-todas"> todos os ativos</label>
+        <button class="pl-btn" id="pl-ops-fechar" style="margin-left:.6rem;" title="Fechar (Esc)">✕ Fechar</button></div>
+      <div class="pl-list pl-scroll" id="pl-ops"><div class="pl-empty">Nenhuma operação ainda. Registre uma execução no Montador.</div></div>
+      <div style="display:flex;gap:.4rem;margin-top:.45rem;" class="pl-small">
+        <button class="pl-btn" id="pl-op-add">+ Operação</button>
+        <input id="pl-diario" placeholder="Anotar no diário…" style="flex:1;">
+        <button class="pl-btn pri" id="pl-anotar">Anotar</button>
+      </div>
+      <div id="pl-notas" style="font-size:.72rem;color:var(--text-secondary);white-space:pre-wrap;margin-top:.35rem;max-height:120px;overflow:auto;"></div>
+    </div>
+  </div>
+
   <div class="pl-row3">
-    <!-- Montador + Operações + Scanner/Marcadores -->
+    <!-- Montador + Scanner/Marcadores (as Operações salvas ficam no card aberto pelo botão "Operações") -->
     <div class="pl-col">
       <div class="pl-card pl-c-mont">
         <div class="pl-h" style="flex-wrap:wrap;">☰ Montador de estrutura
@@ -145,6 +163,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
             <button class="pl-btn" id="pl-perna">+ Perna</button>
             <button class="pl-btn" id="pl-ativo">+ Ativo</button>
             <button class="pl-btn" id="pl-pnt" title="Abre o modal com a boca atual das pernas, a escolha da boca que não cruza o book e a linha para o Pnt">📋 Exportar Pnt</button>
+            <button class="pl-btn" id="pl-ops-btn" title="Abrir as estruturas salvas (operações)">📂 Operações</button>
             <button class="pl-btn pri" id="pl-salvar">Salvar no portfólio…</button>
           </span></div>
         <div style="font-size:.78rem;margin-bottom:.3rem;"><b id="pl-nome-estr">Estrutura</b> <span style="color:var(--text-secondary);" id="pl-estado">· rascunho</span></div>
@@ -157,17 +176,6 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
           <span style="margin-left:auto;color:var(--text-secondary);" title="Base de preço das pernas — só no Manual os valores são editáveis">PREÇO</span>
           <span class="pl-seg" id="pl-saida"><button data-v="bidask" class="on">Bid/Ask</button><button data-v="mid">Mid</button><button data-v="ult">Últ.</button><button data-v="teor">Teór.</button><button data-v="manual">Manual</button></span>
         </div>
-      </div>
-
-      <div class="pl-card pl-c-ops">
-        <div class="pl-h">☰ Operações <label style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;font-size:.72rem;"><input type="checkbox" id="pl-op-todas"> todos os ativos</label></div>
-        <div class="pl-list pl-scroll" id="pl-ops"><div class="pl-empty">Nenhuma operação ainda. Registre uma execução no Montador.</div></div>
-        <div style="display:flex;gap:.4rem;margin-top:.45rem;" class="pl-small">
-          <button class="pl-btn" id="pl-op-add">+ Operação</button>
-          <input id="pl-diario" placeholder="Anotar no diário…" style="flex:1;">
-          <button class="pl-btn pri" id="pl-anotar">Anotar</button>
-        </div>
-        <div id="pl-notas" style="font-size:.72rem;color:var(--text-secondary);white-space:pre-wrap;margin-top:.35rem;max-height:90px;overflow:auto;"></div>
       </div>
 
       <div class="pl-pair">
@@ -837,6 +845,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   function renderOps() {
     var todas = $('pl-op-todas').checked;
     var l = OPS.filter(function(s) { return todas || (s.underlying || '').toUpperCase() === S.ticker; });
+    $('pl-ops-btn').textContent = '📂 Operações' + (l.length ? ' (' + l.length + ')' : '');
     if (!l.length) { $('pl-ops').innerHTML = '<div class="pl-empty">Nenhuma operação ainda. Registre uma execução no Montador.</div>'; return; }
     $('pl-ops').innerHTML = l.map(function(s) {
       return '<div class="it' + (s.id === S.simId ? ' on' : '') + '" data-id="' + s.id + '"><span><b>' + s.name + '</b> <span style="color:var(--text-secondary);">' + (s.underlying || '') + ' · ' + s.created_at + ' · ' + s.legs.length + ' perna(s)' + (s.has_notes ? ' · 📝' : '') + '</span></span>' +
@@ -849,8 +858,13 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     if (del) { ev.stopPropagation(); if (!confirm('Excluir esta operação salva?')) return;
       fetch('/api/simulacao/' + del.dataset.del + '/delete', {method: 'POST'}).then(function() { if (+del.dataset.del === S.simId) S.simId = null; carregarOps(); }); return; }
     var it = ev.target.closest('.it'); if (!it) return;
-    abrirOp(it.dataset.id);
+    abrirOp(it.dataset.id); fechaOps();
   });
+  function fechaOps() { $('pl-ops-modal').classList.remove('on'); }
+  $('pl-ops-btn').addEventListener('click', function() { renderOps(); $('pl-ops-modal').classList.add('on'); });
+  $('pl-ops-fechar').addEventListener('click', fechaOps);
+  $('pl-ops-modal').addEventListener('click', function(ev) { if (ev.target === this) fechaOps(); });
+  document.addEventListener('keydown', function(ev) { if (ev.key === 'Escape') fechaOps(); });
   // Abre uma operação salva (também usado por ?abrir=<id>, vindo de "Abrir no Payoff")
   function abrirOp(id, inicial) {
     fetch('/api/simulacao/' + id).then(function(r) { return r.json(); }).then(function(s) {

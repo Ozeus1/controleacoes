@@ -384,11 +384,18 @@ function opcoesVenc(t, l) {
 }
 function opcoesStrike(t, l) {
   var bl = (t.chain && t.chain.expirations || []).filter(function (e) { return e.exp === l.exp; })[0];
-  var h = '<option value="">—</option>', achou = false;
-  ((bl && bl.rows) || []).forEach(function (r) {
+  var h = '<option value="">—</option>', achou = false, rows = (bl && bl.rows) || [];
+  // strike ATM (mais próximo do spot) entre as séries deste tipo: destacado na lista
+  var atm = null;
+  if (t.spot) rows.forEach(function (r) { var o = l.type === 'PUT' ? r.put : r.call; if (!o) return;
+    if (atm == null || Math.abs(r.strike - t.spot) < Math.abs(atm - t.spot)) atm = r.strike; });
+  rows.forEach(function (r) {
     var o = l.type === 'PUT' ? r.put : r.call; if (!o) return;
     var sel = Math.abs(r.strike - l.strike) < 0.001; if (sel) achou = true;
-    h += '<option value="' + r.strike + '"' + (sel ? ' selected' : '') + '>' + fmt(r.strike) + ' - ' + o.symbol + '</option>';
+    var ehAtm = atm != null && r.strike === atm;
+    h += '<option value="' + r.strike + '"' + (sel ? ' selected' : '') +
+      (ehAtm ? ' style="background:#b45309;color:#fff;font-weight:700;" title="ATM: strike mais próximo do spot"' : '') + '>' +
+      fmt(r.strike) + ' - ' + o.symbol + (ehAtm ? '  ◆ ATM' : '') + '</option>';
   });
   if (!achou && l.strike) h += '<option value="' + l.strike + '" selected>' + fmt(l.strike) + ' - ' + esc(l.ticker || '') + '</option>';
   return h;

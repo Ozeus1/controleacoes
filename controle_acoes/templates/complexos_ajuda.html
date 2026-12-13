@@ -410,6 +410,12 @@ Strip: COMPRA 1 CALL K · COMPRA 2 PUT K    (o dobro de PUTs: viés de baixa)
   <p><strong>Ideia:</strong> o slide dá o viés (sobe até K2 e depois devolve) e o strangle vendido soma um crédito grande que alarga a faixa de lucro e desloca os breakevens.
     Pode ser que strikes coincidam (a mesma série comprada em uma parte e vendida em outra): essas montagens são descartadas.</p>
   <ul>
+    <li><strong>Cada parte boa sozinha:</strong> o slide é montado com <strong>crédito</strong> e com o strike comprado perto do spot (até 4%), como um slide estrutural normal;
+      o strangle vendido tem a PUT abaixo e a CALL acima do spot (até 10% de distância), com crédito de pelo menos 0,5% do spot — nada de strangle tão longe que não paga.</li>
+    <li><strong>Ganhos somados:</strong> só entram montagens em que a faixa de lucro do strangle (entre Kp e Kc) se sobrepõe à do slide; ali os ganhos das duas partes se somam
+      e, fora dela, uma parte alarga a faixa da outra.</li>
+  </ul>
+  <ul>
     <li><strong>Quando usar:</strong> VI alta, mercado que deve ficar numa faixa, com leve viés para o lado do slide.</li>
   </ul>
   <div class="risco">Com CALLs vendidas a mais do que compradas a perda é ilimitada na alta; com PUTs, é grande na queda. Use o filtro de prejuízo máximo.</div>

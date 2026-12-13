@@ -816,10 +816,23 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         return cache['bo']
     vi = lambda t: 'alta' if t == 'CALL' else 'baixa'
     # 23 · Slide (CALL ou PUT) + strangle/straddle vendido
+    # Cada parte tem que ser boa sozinha: o slide é montado com CRÉDITO e com o strike comprado perto do spot (a faixa de lucro começa
+    # no dinheiro); o strangle vendido tem a PUT abaixo e a CALL acima do spot, até 10% de distância, com crédito de pelo menos 0,5% do
+    # spot (sem strangle "longo" que não paga nada); e as faixas de lucro das duas partes se sobrepõem (os ganhos se somam ali).
     if quer(23):
-        for tipo, sl in slides2().items():
+        sl23 = {}
+        for tipo, lst in (('CALL', calls), ('PUT', puts)):
+            kc_ = (lambda m: m['lo']) if tipo == 'CALL' else (lambda m: m['hi'])     # strike comprado do slide
+            cand = [m for m in _slides(lst, tipo, wmax) if m['net'] > 0.005 and (livre or abs(kc_(m) / spot - 1) <= 0.04)]
+            sl23[tipo] = _pd(cand, spot, 25, kc_)
+        st23 = [S for S in _strangles(puts, calls, spot, wmax, True, livre, cp(120))
+                if livre or (spot * 0.90 <= S['kp'] < spot * 0.997 and spot * 1.003 < S['kc'] <= spot * 1.10 and S['net'] >= 0.005 * spot)]
+        st23 = _pt(st23, spot, 30)
+        for tipo, sl in sl23.items():
             for S_ in sl:
-                for T_ in sv():
+                for T_ in st23:
+                    if not (T_['kp'] < S_['hi'] and T_['kc'] > S_['lo']):
+                        continue                                # faixas de lucro sem sobreposição
                     tenta(23, vi(tipo), [S_, T_], ' (' + S_['nome'] + ' + ' + T_['nome'] + ')', sub=S_['nome'] + ' + ' + T_['nome'])
     # 24 · Booster (CALL ou PUT) + Slide (CALL ou PUT)
     if quer(24):

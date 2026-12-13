@@ -476,7 +476,8 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         # pernas por parte, SEM juntar séries repetidas: o strangle vendido sempre aparece com a CALL e a PUT, mesmo quando
         # uma delas cai na mesma série de uma perna de outra parte (a conta é a mesma; só a apresentação muda)
         plegs = [(s_, o_, q_, i_) for i_, md in enumerate(mods) for s_, o_, q_ in md['legs']]
-        rows.append({'cid': cid, 'nome': COMBOS[cid][0] + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
+        nome_c = COMBOS[cid][0] if cid in COMBOS else (params.get('cruzar') or {}).get('nome', 'Cruzamento')
+        rows.append({'cid': cid, 'nome': nome_c + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
                      'preco': preco, 'sub': sub, 'pmap': pmap, 'plegs': plegs, 'pnomes': [md.get('nome') for md in mods]})
 
     def quer(cid):
@@ -1013,7 +1014,306 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     if quer(33):
         comprado_financiado(33, False)
 
+    # 🔀 Cruzar estruturas (cid 0): A × B linha a linha, em cada proporção, só os pares que passam no pré-filtro do encaixe
+    cz = params.get('cruzar')
+    if cz:
+        def perfis(lst, fam):
+            out = []
+            for M in lst:
+                P = _cz_perfil(M, spot, r, t_front, sig)
+                P['fam'] = fam
+                out.append((M, P))
+            return out
+        PA, PB = perfis(cz['A'], cz['fam_a']), perfis(cz['B'], cz['fam_b'])
+        sd = max(2 * sig * math.sqrt(T), 0.08)
+        cz['W'] = (spot * math.exp(-sd), spot * math.exp(sd))
+        kk = sorted({o['strike'] for o in calls + puts})
+        dif = sorted(b - a for a, b in zip(kk, kk[1:]) if b - a > 0.005)
+        cz['passo'] = dif[len(dif) // 2] if dif else 0      # intervalo típico entre strikes
+        info['cz_pares'] = info['cz_aprov'] = 0
+        for qa, qb in cz['props']:
+            for Ma, A_ in PA:
+                for Mb, B_ in PB:
+                    info['cz_pares'] += 1
+                    if not cz_par_ok(A_, B_, qa, qb, cz, spot):
+                        continue
+                    info['cz_aprov'] += 1
+                    ma = dict(_escala(Ma, qa), nome=('%d× ' % qa if qa > 1 else '') + Ma['nome'])
+                    mb = dict(_escala(Mb, qb), nome=('%d× ' % qb if qb > 1 else '') + Mb['nome'])
+                    tenta(0, 'neutro', [ma, mb], ' (%d:%d)' % (qa, qb), sub='%s + %s (%d:%d)' % (Ma['nome'], Mb['nome'], qa, qb))
+
     return rows, contagem
+
+
+# ══ Cruzar estruturas (aba 🔀 da Busca › Complexos) ═══════════════════════════════════════════════════════════════
+# Duas estruturas da Busca de Operações (abas Comuns e Avançadas), cada uma com as próprias regras de montagem, cruzadas
+# linha a linha no mesmo vencimento. Antes de calcular o par, um PRÉ-FILTRO pelo "modo de encaixe" (como os dois gráficos
+# devem se combinar) e, opcionalmente, um encaixe específico do par; só os pares coerentes chegam à avaliação.
+
+CZ_FAM = {
+    'DA': 'Direcional comprada de alta', 'DB': 'Direcional comprada de baixa',
+    'CA': 'Crédito de alta', 'CB': 'Crédito de baixa',
+    'NV': 'Neutra vendida (platô no meio)', 'NC': 'Neutra comprada (V)',
+    'RT': 'Ratio (uma cauda descoberta)',
+}
+
+# (op da Busca de Operações, nome, família). Fase 1: sem as estruturas com ação, as de dois vencimentos, box e sintéticos.
+CZ_OPS = [
+    ('call_seco', 'CALL a seco', 'DA'), ('trava_alta', 'Trava de alta débito', 'DA'), ('seagull', 'Seagull (Gaivota)', 'DA'),
+    ('seagull_alta', 'Seagull de alta (Δ)', 'DA'), ('adj_call_seagull', 'Seagull alta ajustada', 'DA'),
+    ('seagull_alavancada', 'Seagull alavancada', 'DA'), ('christmas_tree', 'Christmas Tree', 'DA'), ('zebra', 'ZEBRA', 'DA'),
+    ('boi_coberto', 'Boi Coberto', 'DA'), ('vaca_revertida', 'Vaca Revertida', 'DA'),
+    ('put_seco', 'PUT a seco', 'DB'), ('trava_baixa', 'Trava de baixa débito', 'DB'), ('fence', 'Fence (Cerca)', 'DB'),
+    ('seagull_baixa', 'Seagull de baixa (Δ)', 'DB'), ('adj_put_seagull', 'Seagull baixa ajustada', 'DB'),
+    ('fence_alavancada', 'Fence alavancada', 'DB'), ('put_backspread', 'Put Backspread', 'DB'), ('boi_put', 'Boi com PUT 1×2', 'DB'),
+    ('vaca_put', 'Vaca de Baixa (PUTs)', 'DB'),
+    ('venda_put_itm', 'Venda de PUT', 'CA'), ('trava_alta_credito', 'Trava de alta crédito', 'CA'),
+    ('jade_lizard', 'Jade Lizard', 'CA'), ('jade_lizard_turbo', 'Jade Lizard turbinada', 'CA'), ('vaca_alta_put', 'Vaca de Alta com PUT', 'CA'),
+    ('trava_baixa_credito', 'Trava de baixa crédito', 'CB'), ('vaca_tradicional', 'Vaca Tradicional', 'CB'),
+    ('straddle_vendido', 'Straddle vendido', 'NV'), ('strangle_vendido', 'Strangle vendido', 'NV'),
+    ('iron_condor', 'Iron Condor', 'NV'), ('iron_butterfly', 'Iron Butterfly', 'NV'), ('condor', 'Condor', 'NV'),
+    ('borboleta', 'Borboleta', 'NV'), ('borboleta_otm', 'Borboleta OTM', 'NV'), ('borboleta_delta', 'Borboleta (Δ)', 'NV'),
+    ('broken_wing', 'Broken Wing Butterfly', 'NV'), ('vaca_travada', 'Vaca Travada', 'NV'),
+    ('guts_short', 'Guts (short)', 'NV'), ('strangle_itm', 'Strangle ITM (vendido)', 'NV'),
+    ('straddle_comprado', 'Straddle comprado', 'NC'), ('strangle_comprado', 'Strangle comprado', 'NC'),
+    ('guts_long', 'Guts (long)', 'NC'), ('strap', 'Strap', 'NC'), ('strip', 'Strip', 'NC'),
+    ('trava_credito', 'Ratio CALL 1×2 / 2×3 (compra mais que vende)', 'DA'), ('ratio_spread', 'Ratio Spread (1×2)', 'RT'), ('stock_repair', 'Reparo (1×2)', 'RT'),
+    ('ladder_call', 'Ladder (CALLs)', 'RT'),
+    ('slide_estrutural', 'Slide estrutural c/ CALL', 'RT'), ('slide_estrutural_put', 'Slide estrutural c/ PUT', 'RT'),
+    ('monster_slide', 'Monster Slide', 'RT'), ('broken_wings_short_put', 'Broken Wings Short Put', 'RT'),
+    ('broken_wings_short_call', 'Broken Wings Short Call', 'RT'),
+]
+CZ_OP = {op: (nome, fam) for op, nome, fam in CZ_OPS}
+
+CZ_MODOS = {
+    'sobrepor': 'Sobrepor — as zonas de lucro se cruzam e os ganhos se somam na faixa comum',
+    'encadear': 'Encadear — a zona de lucro de B começa onde a de A termina (platô mais largo)',
+    'financiar': 'Financiar — o crédito de uma paga o custo da outra; o risco de quem paga fica fora da zona de lucro',
+    'proteger': 'Proteger — uma estrutura ganha justamente na cauda de perda da outra',
+}
+CZ_ESP = {
+    'corpo_vendido': 'Corpo de uma no strike vendido da outra',
+    'centro': 'Centros das zonas de lucro alinhados',
+    'vendido_dentro': 'Strike(s) vendido(s) dentro da zona de lucro da neutra',
+    'vendido_fora': 'Strike vendido além do breakeven da neutra',
+    'degrau': 'Degrau: uma começa logo acima de onde a outra termina (strikes encostados, sem sobrepor)',
+    'plato': 'Platô mínimo entre a PUT vendida e a CALL vendida',
+}
+
+
+def _cz_lado(modo, fams):
+    if modo == 'financiar':
+        return 'abaixo' if 'CA' in fams else ('acima' if 'CB' in fams else 'qualquer')
+    if modo == 'proteger':
+        return 'acima' if 'DA' in fams else ('abaixo' if 'DB' in fams else 'qualquer')
+    return 'qualquer'
+
+
+CZ_REGRAS = {}
+
+
+def _rg(a, b, modos=None, esp=(), bloq=None, pdef=None):
+    k = tuple(sorted((a, b)))
+    if bloq:
+        CZ_REGRAS['|'.join(k)] = {'bloq': bloq}
+    else:
+        CZ_REGRAS['|'.join(k)] = {'modos': list(modos), 'esp': list(esp), 'lado': {m: _cz_lado(m, k) for m in modos},
+                                  'pdef': dict(pdef or {})}
+
+
+_rg('NV', 'NV', ('encadear', 'sobrepor'), ('corpo_vendido', 'centro'))
+_rg('NV', 'CA', ('sobrepor',), ('vendido_dentro', 'vendido_fora'))
+_rg('NV', 'CB', ('sobrepor',), ('vendido_dentro', 'vendido_fora'))
+_rg('NV', 'DA', ('proteger', 'sobrepor'))
+_rg('NV', 'DB', ('proteger', 'sobrepor'))
+_rg('NV', 'RT', ('sobrepor',), ('vendido_dentro',))
+_rg('NV', 'NC', bloq='No mesmo vencimento vira Iron Condor ou Iron Butterfly — use essas buscas (aba Comuns/Avançadas).')
+_rg('NC', 'CA', ('financiar',))
+_rg('NC', 'CB', ('financiar',))
+_rg('NC', 'NC', bloq='Só soma compra de volatilidade: ninguém paga a montagem.')
+_rg('NC', 'DA', bloq='Compra de volatilidade e de direção ao mesmo tempo, sem quem pague a montagem — use Strap (aba Avançadas).')
+_rg('NC', 'DB', bloq='Compra de volatilidade e de direção ao mesmo tempo, sem quem pague a montagem — use Strip (aba Avançadas).')
+_rg('NC', 'RT', bloq='O risco descoberto do ratio pagando compra de volatilidade: o par perde nas duas pontas.')
+_rg('DA', 'DA', ('sobrepor',), ('degrau',))
+_rg('DB', 'DB', ('sobrepor',), ('degrau',))
+_rg('DA', 'CA', ('financiar',), ('degrau',))
+_rg('DB', 'CB', ('financiar',), ('degrau',))
+_rg('DA', 'CB', ('financiar',))
+_rg('DB', 'CA', ('financiar',))
+_rg('DA', 'DB', bloq='Trava de alta débito + trava de baixa débito vira Condor comprado — use a busca Condor (aba Comuns).')
+_rg('CA', 'CA', ('sobrepor',), ('degrau',))
+_rg('CB', 'CB', ('sobrepor',), ('degrau',))
+_rg('CA', 'CB', ('sobrepor',), ('plato',), pdef={'sobre': 0})
+_rg('RT', 'DA', ('proteger',))
+_rg('RT', 'DB', ('proteger',))
+_rg('RT', 'CA', ('financiar',))
+_rg('RT', 'CB', ('financiar',))
+_rg('RT', 'RT', bloq='Dobra o risco descoberto.')
+
+
+def cz_regra(fa, fb):
+    return CZ_REGRAS.get('|'.join(sorted((fa, fb))))
+
+
+_INF = float('inf')
+
+
+def _cz_perfil(m, spot, r, t, sig):
+    """Resumo da estrutura no vencimento: zonas de lucro e de perda, breakevens, strikes vendidos/comprados e o corpo."""
+    legs = m['legs']
+    f = _payoff_fn(legs, spot, r, t, sig)
+    ks = sorted({o['strike'] for _, o, _ in legs})
+    pts = [0.01] + ks + [ks[-1] * 1.5 + 1]
+    vals = [f(s) for s in pts]
+    slope = f(pts[-1] + 1.0) - vals[-1]
+    bes = []
+    for a, b, fa, fb in zip(pts[:-1], pts[1:], vals[:-1], vals[1:]):
+        if (fa > 1e-9 and fb < -1e-9) or (fa < -1e-9 and fb > 1e-9):
+            bes.append(a + (b - a) * (-fa) / (fb - fa))
+    if (vals[-1] > 1e-9 and slope < -1e-9) or (vals[-1] < -1e-9 and slope > 1e-9):
+        bes.append(pts[-1] - vals[-1] / slope)
+    cortes = sorted(set(pts + bes))
+    pos, neg = [], []
+    for i in range(len(cortes)):
+        a = cortes[i]
+        b = cortes[i + 1] if i + 1 < len(cortes) else _INF
+        v = f((a + b) / 2) if b < _INF else f(a + 1.0)
+        alvo = pos if v > 1e-9 else (neg if v < -1e-9 else None)
+        if alvo is None:
+            continue
+        lo = 0.0 if a <= 0.01 + 1e-9 else a
+        if alvo and abs(alvo[-1][1] - lo) < 1e-9:
+            alvo[-1][1] = b
+        else:
+            alvo.append([lo, b])
+    qv = {}
+    for s, o, q in legs:
+        if s == 'V':
+            qv[o['strike']] = qv.get(o['strike'], 0) + q
+    corpo = max(qv, key=lambda k: (qv[k], -abs(k - spot))) if qv else None
+    return {'f': f, 'pos': pos, 'neg': neg, 'bes': sorted(bes), 'net': m['net'],
+            'lucro': _INF if slope > 1e-9 else max(vals), 'corpo': corpo,
+            'vend': sorted(qv), 'comp': sorted({o['strike'] for s, o, _ in legs if s == 'C'}),
+            'vend_put': sorted({o['strike'] for s, o, _ in legs if s == 'V' and o['tipo'] == 'PUT'}),
+            'vend_call': sorted({o['strike'] for s, o, _ in legs if s == 'V' and o['tipo'] == 'CALL'})}
+
+
+def _cz_clip(zs, lo, hi):
+    out = []
+    for a, b in zs:
+        a2, b2 = max(a, lo), min(b, hi)
+        if b2 > a2 + 1e-9:
+            out.append((a2, b2))
+    return out
+
+
+def _cz_len(zs):
+    return sum(b - a for a, b in zs)
+
+
+def _cz_inter(z1, z2):
+    return sum(max(0.0, min(b1, b2) - max(a1, a2)) for a1, b1 in z1 for a2, b2 in z2)
+
+
+def _cz_dentro(k, zs):
+    return any(a - 1e-9 <= k <= b + 1e-9 for a, b in zs)
+
+
+def cz_par_ok(A, B, qa, qb, cz, spot):
+    """Pré-filtro de um par (A, B) com as quantidades qa e qb. A e B = perfis (_cz_perfil) + 'fam'."""
+    W = cz.get('W') or (spot * 0.85, spot * 1.15)        # faixa provável no vencimento (±2 desvios)
+    modo, lado, p = cz['modo'], cz.get('lado') or 'qualquer', cz.get('p') or {}
+    if modo == 'sobrepor':
+        za, zb = _cz_clip(A['pos'], *W), _cz_clip(B['pos'], *W)
+        la, lb = _cz_len(za), _cz_len(zb)
+        it = _cz_inter(za, zb)
+        if la <= 0 or lb <= 0 or it <= 1e-9 or it < p.get('sobre', 30) / 100 * min(la, lb) - 1e-9:
+            return False
+    elif modo == 'encadear':
+        tol = p.get('tol', 0.5) / 100 * spot + 0.011
+        ok = False
+        for a0, a1 in A['pos']:
+            for b0, b1 in B['pos']:
+                if lado in ('acima', 'qualquer') and a1 < _INF and b0 > 0 and abs(a1 - b0) <= tol and b1 > a1:
+                    ok = True
+                if lado in ('abaixo', 'qualquer') and a0 > 0 and b1 < _INF and abs(b1 - a0) <= tol and b0 < a0:
+                    ok = True
+        if not ok:
+            return False
+    elif modo == 'financiar':
+        na, nb = A['net'] * qa, B['net'] * qb
+        if na > 0 and nb < 0:
+            P, cred, custo = A, na, -nb
+        elif nb > 0 and na < 0:
+            P, cred, custo = B, nb, -na
+        else:
+            return False                                # os dois débito ou os dois crédito: ninguém financia ninguém
+        if cred < p.get('fin', 80) / 100 * custo - 1e-9:
+            return False
+        nz = _cz_clip(P['neg'], *W)                     # a perda de quem paga só na ponta escolhida da faixa provável
+        if lado == 'abaixo' and not all(a <= W[0] + 1e-6 and b < W[1] - 1e-6 for a, b in nz):
+            return False
+        if lado == 'acima' and not all(b >= W[1] - 1e-6 and a > W[0] + 1e-6 for a, b in nz):
+            return False
+    elif modo == 'proteger':
+        d = p.get('dist', 1.0) / 100 * spot
+        ok = False
+        for X, Y, qx, qy in ((A, B, qa, qb), (B, A, qb, qa)):
+            custo_y = max(0.0, -Y['net'] * qy)
+            lim = p.get('custo', 30) / 100 * (X['lucro'] * qx if X['lucro'] < _INF else _INF)
+            if custo_y > lim + 1e-9:
+                continue
+            for s in (('acima', 'abaixo') if lado == 'qualquer' else (lado,)):
+                longe = spot * (1.45 if s == 'acima' else 0.55)
+                if X['f'](longe) >= 0:
+                    continue                            # X não perde nessa ponta: não há o que proteger
+                bes = [b for b in X['bes'] if (b > spot * 0.9 if s == 'acima' else b < spot * 1.1)]
+                if not bes:
+                    continue
+                be = max(bes) if s == 'acima' else min(bes)
+                x = be + d if s == 'acima' else be - d
+                if Y['f'](x) > 0 and Y['f'](longe) > 0:
+                    ok = True
+        if not ok:
+            return False
+    esp = cz.get('esp') or ''
+    if not esp:
+        return True
+    tol_e = max(p.get('tol_esp', 1.0) / 100 * spot, cz.get('passo') or 0) + 0.011     # no mínimo 1 strike
+    if esp == 'corpo_vendido':
+        return any(X['corpo'] is not None and any(abs(X['corpo'] - k) <= tol_e for k in Y['vend'])
+                   for X, Y in ((A, B), (B, A)))
+    if esp == 'centro':
+        def centro(P):
+            zs = _cz_clip(P['pos'], *W)
+            if not zs:
+                return None
+            a, b = max(zs, key=lambda z: z[1] - z[0])
+            return (a + b) / 2
+        ca, cb = centro(A), centro(B)
+        return ca is not None and cb is not None and abs(ca - cb) <= tol_e
+    if esp in ('vendido_dentro', 'vendido_fora'):
+        pares = [(N, C) for N, C in ((A, B), (B, A)) if N['fam'] == 'NV'] or [(A, B), (B, A)]
+        for N, C in pares:
+            if not C['vend']:
+                continue
+            if esp == 'vendido_dentro' and all(_cz_dentro(k, N['pos']) for k in C['vend']):
+                return True
+            if esp == 'vendido_fora':
+                fora = [k for k in C['vend'] if not _cz_dentro(k, N['pos'])]
+                if any(lado == 'qualquer' or (k > spot if lado == 'acima' else k < spot) for k in fora):
+                    return True
+        return False
+    if esp == 'degrau':                                 # strikes encostados sem sobrepor (strike igual anularia as pernas)
+        ka, kb = A['vend'] + A['comp'], B['vend'] + B['comp']
+        return 0.005 < min(kb) - max(ka) <= tol_e or 0.005 < min(ka) - max(kb) <= tol_e
+    if esp == 'plato':
+        ca_ = A if A['fam'] == 'CA' else B
+        cb_ = B if ca_ is A else A
+        kp = max(ca_['vend_put'] or ca_['vend'] or [None]) if (ca_['vend_put'] or ca_['vend']) else None
+        kc = min(cb_['vend_call'] or cb_['vend'] or [None]) if (cb_['vend_call'] or cb_['vend']) else None
+        return kp is not None and kc is not None and kc - kp >= p.get('plato', 3.0) / 100 * spot - 1e-9
+    return True
 
 
 def linha_json(row, spot):

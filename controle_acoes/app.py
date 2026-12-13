@@ -5771,12 +5771,17 @@ def api_busca_operacoes(ticker):
     OpLab está fora do ar, comum à noite) — ver _brapi_opt_list_raw."""
     ticker = ticker.strip().upper()
     usar_brapi = request.args.get('source') == 'brapi'
+    # Chamada interna da aba 🔀 Cruzar estruturas (Complexos): usa a cadeia e o spot já baixados, só o vencimento pedido e
+    # até N linhas SEM o corte por diversidade (o cruzamento escolhe depois). Ver _cz_busca_mods.
+    _pool = getattr(g, '_bo_pool', None)
 
-    spot, spot_change = _get_underlying_quote(ticker, current_user.id)
+    spot, spot_change = (_pool['spot'], 0.0) if _pool else _get_underlying_quote(ticker, current_user.id)
     if not spot:
         return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
 
-    if usar_brapi:
+    if _pool:
+        opt_list = _pool['opt_list']
+    elif usar_brapi:
         try:
             opt_list = _brapi_opt_list_raw(ticker, current_user.id, max_days=180)
         except OplabApiError as e:
@@ -5892,9 +5897,13 @@ def api_busca_operacoes(ticker):
         # Toggle desmarcado, ou não há semanais na janela → apenas mensais
         selected_exps = monthly_lim
         mode = 'mensal'
+    if _pool:
+        selected_exps = [e for e in all_exps if e == _pool['exp']]
 
     def _diversify(rows_list, key_fn, per_key=2, limit=10):
         """Evita linhas quase idênticas: no máx. per_key linhas por perna-âncora."""
+        if _pool:
+            return rows_list[:_pool['n']]
         out, count = [], {}
         for r in rows_list:
             k = key_fn(r)
@@ -9522,7 +9531,96 @@ def complexos():
     ranking_vol = _ranking_dropdown_rows(current_user.id)
     off = _complexos_desligados(current_user.id)
     combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
-    return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos)
+    cz = {'ops': [{'op': op, 'nome': nm, 'fam': fam} for op, nm, fam in _cx.CZ_OPS], 'fam': _cx.CZ_FAM,
+          'regras': _cx.CZ_REGRAS, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP}
+    return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos, cz=cz)
+
+
+def _cz_legs(op, r):
+    """Pernas (símbolo, quantidade com sinal: + compra, − venda) de uma linha da Busca de Operações — o mesmo mapeamento
+    que a tela faz para abrir na Cadeia de Opções (cadeiaLegs). Linha com ação (STOCK) ou formato desconhecido → []."""
+    x = r.get
+    if op == 'iron_condor':
+        return [(x('put_buy_symbol'), 1), (x('put_sell_symbol'), -1), (x('call_sell_symbol'), -1), (x('call_buy_symbol'), 1)]
+    if op in ('fence_alavancada', 'seagull_alavancada'):
+        n = int(x('n_travas') or 1)
+        return [(x('sell_symbol'), -1), (x('buy_symbol'), n), (x('wing_symbol'), -n)]
+    if op == 'seagull':
+        return [(x('call_buy_symbol'), 1), (x('call_sell_symbol'), -1), (x('put_sell_symbol'), -1)]
+    if op == 'fence':
+        return [(x('put_buy_symbol'), 1), (x('put_sell_symbol'), -1), (x('call_sell_symbol'), -1)]
+    if op in ('trava_alta', 'trava_baixa', 'trava_alta_credito', 'trava_baixa_credito'):
+        return [(x('buy_symbol'), 1), (x('sell_symbol'), -1)]
+    if op == 'trava_credito':
+        return [(x('sell_symbol'), -int(x('n_sell') or 1)), (x('buy_symbol'), int(x('m_buy') or 1))]
+    if op == 'vaca_travada':
+        return [(x('low_symbol'), 1), (x('mid_symbol'), -2), (x('high_symbol'), 1)]
+    if op == 'boi_put':
+        return [(x('sell_symbol'), -1), (x('buy_symbol'), 2)]
+    if op in ('straddle_vendido', 'strangle_vendido'):
+        return [(x('call_symbol'), -1), (x('put_symbol'), -1)]
+    if op == 'venda_put_itm':
+        return [(x('symbol'), -1)]
+    if op == 'vaca_alta_put':
+        return [(x('buy_symbol'), 1), (x('sell_symbol'), -2)]
+    if op == 'vaca_put':
+        return [(x('high_symbol'), 1), (x('mid_symbol'), -2), (x('low_symbol'), 1)]
+    if op == 'zebra':
+        return [(x('buy_symbol'), 2), (x('sell_symbol'), -1)]
+    if isinstance(x('legs'), list):
+        out = []
+        for l in r['legs']:
+            if str(l.get('tp') or '').upper() == 'STOCK' or not l.get('sym'):
+                return []
+            out.append((l['sym'], l.get('q') or 0))
+        return out
+    return []
+
+
+def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40):
+    """Roda a Busca de Operações da estrutura `op` (com as regras de montagem dela) só no vencimento `exp`, reaproveitando a
+    cadeia já baixada, e devolve as linhas como módulos do complexos_engine, repreçados pela cadeia `opcoes` (símbolo → opção)."""
+    import complexos_engine as _cx
+    usuario = current_user._get_current_object()
+    qs = {'op': op, 'weekly': '1', 'days': '180'}
+    if usar_brapi:
+        qs['source'] = 'brapi'
+    fn = getattr(api_busca_operacoes, '__wrapped__', api_busca_operacoes)     # o login já foi conferido nesta requisição
+    with app.test_request_context('/api/busca-operacoes/' + ticker, query_string=qs):
+        g._login_user = usuario
+        g._bo_pool = {'opt_list': opt_list, 'exp': exp, 'n': n, 'spot': spot}
+        try:
+            resp = fn(ticker)
+        finally:
+            g._bo_pool = None
+    if isinstance(resp, tuple):
+        return []
+    data = resp.get_json(silent=True) or {}
+    out, vistos = [], set()
+    for e in data.get('expirations') or []:
+        if e.get('exp') != exp:
+            continue
+        for row in e.get('rows') or []:
+            ml = []
+            for sym, q in _cz_legs(op, row):
+                o = opcoes.get(str(sym or '').upper())
+                q = int(round(float(q or 0)))
+                if not o or not q:
+                    ml = None
+                    break
+                s = 'C' if q > 0 else 'V'
+                if not (o['ask'] if s == 'C' else o['bid']):
+                    ml = None
+                    break
+                ml.append((s, o, abs(q)))
+            if not ml:
+                continue
+            key = tuple(sorted((s, o['symbol'], q) for s, o, q in ml))
+            if key in vistos:
+                continue
+            vistos.add(key)
+            out.append(dict(_cx._mod(ml), nome=_cx.CZ_OP[op][0]))
+    return out[:n]                                          # algumas buscas (slide) não passam pelo corte de linhas
 
 
 def _complexos_desligados(uid):
@@ -9821,6 +9919,59 @@ def api_complexos(ticker):
               'deadline': (time.monotonic() + 45) if refino else None,
               'c_min': c_min, 'c_max': c_max, 'perda_max': perda_max, 'vol': vol_f,
               'pop_min': _num('pop_min', 0.0) or 0.0, 'rr_min': _num('rr_min', 0.0) or 0.0}
+
+    # 🔀 Cruzar estruturas: A e B saem da Busca de Operações (regras de cada uma) no vencimento escolhido; o motor cruza as
+    # linhas com o pré-filtro do modo de encaixe e avalia só os pares coerentes.
+    cz_a, cz_b = (request.args.get('cz_a') or '').strip(), (request.args.get('cz_b') or '').strip()
+    cz_out = None
+    if (cz_a or cz_b) and not refino:
+        if cz_a not in _cx.CZ_OP or cz_b not in _cx.CZ_OP:
+            return jsonify({'error': 'Escolha as duas estruturas do cruzamento.'}), 400
+        fa, fb = _cx.CZ_OP[cz_a][1], _cx.CZ_OP[cz_b][1]
+        regra = _cx.cz_regra(fa, fb) or {'bloq': 'Par não previsto.'}
+        if regra.get('bloq'):
+            return jsonify({'error': 'Par bloqueado: ' + regra['bloq']}), 400
+        modo = (request.args.get('cz_modo') or regra['modos'][0]).strip()
+        if modo not in regra['modos']:
+            return jsonify({'error': 'Modo de encaixe não disponível para este par.'}), 400
+        esp = (request.args.get('cz_esp') or '').strip()
+        if esp and esp not in regra['esp']:
+            return jsonify({'error': 'Encaixe específico não disponível para este par.'}), 400
+        lado = (request.args.get('cz_lado') or regra['lado'].get(modo) or 'qualquer').strip()
+        if lado not in ('qualquer', 'acima', 'abaixo'):
+            lado = 'qualquer'
+        pz = dict(regra.get('pdef') or {})
+        for k in ('sobre', 'tol', 'fin', 'dist', 'custo', 'tol_esp', 'plato'):
+            v = _num('cz_' + k, None)
+            if v is not None:
+                pz[k] = max(0.0, v)
+        props = []
+        for x in (request.args.get('cz_props') or '1:1,1:2,2:1').split(','):
+            try:
+                a_, b_ = (int(y) for y in x.split(':'))
+            except ValueError:
+                continue
+            if (a_, b_) in ((1, 1), (1, 2), (2, 1)) and (a_, b_) not in props:
+                props.append((a_, b_))
+        props = props or [(1, 1)]
+        opcoes = {o['symbol']: o for tp in ('CALL', 'PUT') for o in by_exp[exp][tp]}
+        try:
+            mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi)
+            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi)
+        except Exception:
+            app.logger.exception('api_complexos cruzamento (busca de operações) error for %s', ticker)
+            return jsonify({'error': 'Erro ao rodar a Busca de Operações das estruturas escolhidas.'}), 500
+        nome_a, nome_b = _cx.CZ_OP[cz_a][0], _cx.CZ_OP[cz_b][0]
+        for nm, ms in ((nome_a, mods_a), (nome_b, mods_b)):
+            if not ms:
+                return jsonify({'error': f'A busca “{nm}” não achou montagens no vencimento {exp[8:10]}/{exp[5:7]}/{exp[:4]} '
+                                         '(com as regras da Busca de Operações). Escolha outro vencimento ou outra estrutura.',
+                                'expirations': exps_out}), 404
+        params['combos'] = set()
+        params['cruzar'] = {'A': mods_a, 'B': mods_b, 'fam_a': fa, 'fam_b': fb, 'modo': modo, 'lado': lado, 'esp': esp,
+                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b}
+        cz_out = {'a': cz_a, 'b': cz_b, 'nome_a': nome_a, 'nome_b': nome_b, 'modo': modo, 'lado': lado, 'esp': esp,
+                  'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b)}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
                                    (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)
@@ -9830,7 +9981,21 @@ def api_complexos(ticker):
 
     rows.sort(key=lambda x: (-x['m']['pop'], -x['m']['ev']))
     por_combo, saida = {}, []
-    for x in rows:                                          # diversidade: no máximo 60 por combinação
+    if cz_out is not None:                                  # cruzamento: os 10 melhores, no máx. 3 por montagem de A e 3 por de B
+        cz_out['pares'] = params['_info'].get('cz_pares', 0)
+        cz_out['aprov'] = params['_info'].get('cz_aprov', 0)
+        usa = {}
+        for x in rows:
+            ka = ('A',) + tuple(sorted(o['symbol'] for s, o, q, i in x['plegs'] if i == 0))
+            kb = ('B',) + tuple(sorted(o['symbol'] for s, o, q, i in x['plegs'] if i == 1))
+            if usa.get(ka, 0) >= 3 or usa.get(kb, 0) >= 3:
+                continue
+            usa[ka] = usa.get(ka, 0) + 1
+            usa[kb] = usa.get(kb, 0) + 1
+            saida.append(x)
+            if len(saida) >= 10:
+                break
+    for x in ([] if cz_out is not None else rows):          # diversidade: no máximo 60 por combinação
         n = por_combo.get(x['cid'], 0)
         if n >= (300 if refino else 60):
             continue
@@ -9847,6 +10012,7 @@ def api_complexos(ticker):
                     'truncado': bool(params['_info'].get('truncado')),
                     'bes_seen': [{'n': int(k), 'cont': v['n'], 'rng': [[round(a, 2), round(b, 2)] for a, b in v['rng']]}
                                  for k, v in (params['_info'].get('bes_seen') or {}).items()],
+                    'cz': cz_out,
                     'rows': [_cx.linha_json(x, spot) for x in saida]})
 
 

@@ -45,6 +45,7 @@
     <a href="#ajuste">Ajuste fino (pontos do gráfico) e edição da estrutura</a><br>
     <a href="#precos">Preços, último negócio e “arbitragem”</a><br>
     <a href="#vol">Volatilidade: quando vender e quando comprar</a><br>
+    <a href="#cruzar">🔀 Cruzar estruturas (duas estruturas da Busca de Operações)</a><br>
     <a href="#c1">#1 Trava de alta crédito + Trava de baixa débito</a><br>
     <a href="#c2">#2 CALL a seco financiada por trava de baixa crédito</a><br>
     <a href="#c3">#3 PUT a seco financiada por trava de alta crédito</a><br>
@@ -551,6 +552,55 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     N = piso(prêmio da PUT ÷ custo da trava). O Slide de PUT com crédito (PUT comprada até 6% do spot) soma crédito e ganho numa queda moderada.</p>
   <ul><li><strong>Quando usar:</strong> alta esperada até o limite das travas, aceitando ficar exercido (comprado no ativo) na queda.</li></ul>
   <div class="risco">Abaixo dos strikes das PUTs vendidas a perda cresce com a queda (exercício).</div>
+
+  <h3 id="cruzar">🔀 Cruzar estruturas (aba da página Complexos)</h3>
+  <p>Em vez das combinações prontas (#1 a #39), você escolhe <strong>duas estruturas da Busca de Operações</strong> (abas Comuns e Avançadas) e diz
+    <strong>como os gráficos devem se combinar</strong>. Cada estrutura é buscada com as <strong>regras de montagem dela</strong> (as mesmas da Busca de Operações),
+    no vencimento escolhido, até 40 linhas cada. O sistema cruza as linhas de A com as de B, em cada proporção marcada (1:1, 1:2, 2:1), e só calcula os pares que passam
+    no <strong>pré-filtro do encaixe</strong>. Os aprovados passam pelos filtros de sempre (custo, prejuízo, POP, retorno/risco, viés, volatilidade) e aparecem
+    os <strong>10 melhores</strong> (POP e, no empate, valor esperado), no máximo 3 por montagem de A e 3 por montagem de B, para não repetir a mesma peça.
+    O resumo mostra o funil: pares testados → aprovados no pré-filtro → atendem aos filtros → mostrados.</p>
+  <h4>Modos de encaixe</h4>
+  <p>Cada estrutura é resumida pela sua <strong>zona de lucro</strong> no vencimento, pelos breakevens e pelo sinal das pontas. As zonas são medidas na
+    <strong>faixa provável</strong> do vencimento (±2 desvios pela VI ATM, no mínimo ±8%).</p>
+  <table class="no-datatable">
+    <tr><th style="width:18%;">Modo</th><th>O que exige</th><th style="width:30%;">Parâmetros</th></tr>
+    <tr><td>Sobrepor</td><td>As zonas de lucro se cruzam: os ganhos se somam na faixa comum.</td><td>sobreposição mínima, em % da menor zona (padrão 30%)</td></tr>
+    <tr><td>Encadear</td><td>A zona de lucro de B começa onde a de A termina (breakevens encostados): o platô fica mais largo. Só entre estruturas neutras, que têm zona de lucro fechada.</td><td>B acima/abaixo de A; tolerância entre os BEs (0,5% do preço)</td></tr>
+    <tr><td>Financiar</td><td>Uma é débito e a outra crédito; o crédito cobre o custo, e a perda de quem paga fica só numa ponta (a escolhida).</td><td>crédito ≥ % do custo (80%); lado do risco de quem paga</td></tr>
+    <tr><td>Proteger</td><td>Uma estrutura perde numa ponta e a outra já está ganhando logo depois do breakeven dela, até o fim dessa ponta.</td><td>ponta protegida; distância máx. do BE (1%); custo da proteção ≤ % do lucro máx. (30%)</td></tr>
+  </table>
+  <h4>Encaixes específicos (opcionais)</h4>
+  <ul>
+    <li><strong>Corpo no strike vendido</strong> (neutra × neutra): o corpo de uma (strike mais vendido, ex.: o miolo da borboleta) coincide com um strike vendido da outra (ex.: a CALL ou a PUT do strangle) — a ideia do #16.</li>
+    <li><strong>Centros alinhados</strong> (neutra × neutra): o centro das duas zonas de lucro coincide (ex.: condor centrado no straddle).</li>
+    <li><strong>Strike vendido dentro / além do BE da neutra</strong> (neutra × crédito ou ratio): ex.: no straddle vendido + venda de PUT, a PUT dentro da zona de lucro reforça o meio; além do breakeven estende o lado, mas dobra o risco ali.</li>
+    <li><strong>Degrau</strong> (escadas do mesmo sentido): uma começa logo acima de onde a outra termina, com strikes encostados e sem sobrepor (strike igual anularia as pernas).</li>
+    <li><strong>Platô mínimo</strong> (crédito de alta × crédito de baixa): distância mínima entre a PUT vendida e a CALL vendida (padrão 3% do preço).</li>
+  </ul>
+  <p>Tolerância dos encaixes: em % do preço (padrão 1%), nunca menos que 1 strike.</p>
+  <h4>Famílias e pares</h4>
+  <p>Cada estrutura pertence a uma família, pela forma do payoff: <strong>DA</strong> direcional comprada de alta · <strong>DB</strong> de baixa ·
+    <strong>CA</strong> crédito de alta · <strong>CB</strong> crédito de baixa · <strong>NV</strong> neutra vendida (platô no meio) · <strong>NC</strong> neutra comprada (V) ·
+    <strong>RT</strong> ratio com uma ponta descoberta. Estruturas com ação, de dois vencimentos, box e sintéticas ficam para a próxima fase.</p>
+  <table class="no-datatable">
+    <tr><th style="width:22%;">Par</th><th style="width:26%;">Modos</th><th>Encaixes específicos / observação</th></tr>
+    <tr><td>NV × NV</td><td>encadear, sobrepor</td><td>corpo no strike vendido, centros alinhados</td></tr>
+    <tr><td>NV × CA, NV × CB</td><td>sobrepor</td><td>strike vendido dentro / além do BE</td></tr>
+    <tr><td>NV × DA, NV × DB</td><td>proteger, sobrepor</td><td>a direcional cobre a ponta do strangle/condor</td></tr>
+    <tr><td>NV × RT</td><td>sobrepor</td><td>strike vendido dentro</td></tr>
+    <tr><td>NC × CA, NC × CB</td><td>financiar</td><td>o crédito paga o straddle/strangle comprado</td></tr>
+    <tr><td>DA × DA, DB × DB, CA × CA, CB × CB</td><td>sobrepor</td><td>degrau (escada)</td></tr>
+    <tr><td>DA × CA, DB × CB</td><td>financiar</td><td>degrau</td></tr>
+    <tr><td>DA × CB, DB × CA</td><td>financiar</td><td>o crédito do outro lado paga a compra e limita o ganho (teto)</td></tr>
+    <tr><td>CA × CB</td><td>sobrepor</td><td>platô mínimo (já marcado)</td></tr>
+    <tr><td>RT × DA, RT × DB</td><td>proteger</td><td>cobre a ponta descoberta do ratio</td></tr>
+    <tr><td>RT × CA, RT × CB</td><td>financiar</td><td></td></tr>
+    <tr><td colspan="3"><strong>Bloqueados:</strong> NV × NC (vira Iron Condor/Butterfly) · NC × NC · NC × DA/DB (compra vol e direção sem quem pague; use Strap/Strip) ·
+      NC × RT · DA × DB (vira Condor comprado) · RT × RT (dobra o risco descoberto).</td></tr>
+  </table>
+  <div class="risco">O cruzamento usa os preços e as regras da Busca de Operações para escolher as peças; o resultado conjunto (POP, perda, margem) é recalculado aqui.
+    O ajuste fino não vale para os cruzamentos (o botão “Atualizar” reprecifica as pernas na cadeia).</div>
 
   <h3>Filtros da busca</h3>
   <table class="no-datatable">

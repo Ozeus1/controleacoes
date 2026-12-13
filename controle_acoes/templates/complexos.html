@@ -11,6 +11,16 @@
 .cx-f input,.cx-f select{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:5px;padding:.3rem .45rem;font-size:.82rem;margin:0;width:100%;box-sizing:border-box;}
 .cx-chk{font-size:.8rem;color:var(--text-secondary);display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;white-space:nowrap;}
 .cx-chk input{width:auto;margin:0;}
+.cx-abas{display:flex;gap:0;border-bottom:1px solid var(--border-color);margin:.2rem 0 .8rem;}
+.cx-aba{background:none;border:0;border-bottom:2px solid transparent;color:var(--text-secondary);padding:.45rem .9rem;font-size:.82rem;font-weight:700;cursor:pointer;letter-spacing:.02em;}
+.cx-aba.on{color:#93c5fd;border-bottom-color:#3b82f6;}
+#cz-box{border:1px solid #6366f1;border-radius:8px;padding:.6rem .75rem;margin-bottom:.7rem;}
+#cz-box .cx-grid{margin-bottom:.4rem;}
+#cz-par{font-size:.78rem;margin:.1rem 0 .45rem;color:var(--text-secondary);}
+#cz-par .bloq{color:#f87171;font-weight:700;}
+#cz-par .fam{display:inline-block;border:1px solid var(--border-color);border-radius:999px;padding:0 .45rem;margin:0 .15rem;font-size:.72rem;}
+#cz-desc{font-size:.74rem;color:var(--text-secondary);margin:.1rem 0 .3rem;}
+.cz-props{display:flex;gap:.8rem;align-items:center;font-size:.78rem;color:var(--text-secondary);}
 .cx-combos{border:1px solid var(--border-color);border-radius:8px;padding:.55rem .7rem;margin-bottom:.7rem;}
 .cx-combos summary{cursor:pointer;font-size:.8rem;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;}
 .cx-clist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:.3rem .9rem;margin-top:.5rem;}
@@ -109,6 +119,11 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     uma POP alta com valor esperado negativo significa ganhar pouco muitas vezes e perder muito poucas vezes.
   </p>
 
+  <div class="cx-abas">
+    <button type="button" class="cx-aba on" data-aba="comb" title="As combinações prontas (#1 a #39), montadas pelo próprio motor">🧩 Combinações prontas</button>
+    <button type="button" class="cx-aba" data-aba="cz" title="Escolha duas estruturas da Busca de Operações e como os gráficos devem se combinar">🔀 Cruzar estruturas</button>
+  </div>
+
   <div class="cx-grid">
     <label class="cx-f">Ativo
       <select id="cx-ativo">
@@ -121,7 +136,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     </label>
     <label class="cx-f" title="Vencimento das pernas (no calendário, o vencimento curto)">Vencimento
       <select id="cx-exp"><option value="">automático</option></select></label>
-    <label class="cx-f" title="Só para o #15 Calendário (CALL longa), o #21 (strangle ITM longo) e o #27 (strangle comprado longo): vencimento das pernas longas">2º vencimento (calendário)
+    <label class="cx-f" id="cx-exp2-f" title="Só para o #15 Calendário (CALL longa), o #21 (strangle ITM longo) e o #27 (strangle comprado longo): vencimento das pernas longas">2º vencimento (calendário)
       <select id="cx-exp2"><option value="">automático</option></select></label>
     <label class="cx-f">Viés
       <select id="cx-vies"><option value="qualquer" selected>Qualquer</option><option value="alta">Alta</option>
@@ -154,6 +169,43 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       <input id="cx-larg" type="number" step="0.5" min="0.5" max="30" value="10"><span class="cx-hint" id="cx-larg-rs"></span></label>
     <label class="cx-f" title="Quantidade por unidade (as pernas 2× usam o dobro)">Lote
       <input id="cx-lote" type="number" step="100" min="1" value="100"></label>
+  </div>
+
+  <div id="cz-box" style="display:none;">
+    <div class="cx-grid">
+      <label class="cx-f" title="Estrutura A: as linhas da Busca de Operações desta estrutura, com as regras de montagem dela">Estrutura A
+        <select id="cz-a"></select></label>
+      <label class="cx-f" title="Estrutura B: as linhas da Busca de Operações desta estrutura">Estrutura B
+        <select id="cz-b"></select></label>
+      <label class="cx-f" title="Como os dois gráficos devem se combinar (só os modos que fazem sentido para o par)">Modo de encaixe
+        <select id="cz-modo"></select></label>
+      <label class="cx-f" id="cz-lado-f"><span id="cz-lado-lbl">Lado</span>
+        <select id="cz-lado"><option value="qualquer">qualquer</option><option value="acima">acima</option><option value="abaixo">abaixo</option></select></label>
+      <label class="cx-f cz-pm" data-m="sobrepor" title="Parte da menor zona de lucro (na faixa provável do vencimento) que precisa estar coberta pela outra">Sobreposição mín. (%)
+        <input id="cz-sobre" type="number" step="5" min="0" max="100" value="30"></label>
+      <label class="cx-f cz-pm" data-m="encadear" title="Distância máxima entre o breakeven onde A termina e o breakeven onde B começa, em % do preço do ativo">Tolerância entre BEs (%)
+        <input id="cz-tol" type="number" step="0.1" min="0" max="10" value="0.5"></label>
+      <label class="cx-f cz-pm" data-m="financiar" title="O crédito de quem paga tem que cobrir pelo menos este % do custo da outra">Crédito ≥ % do custo
+        <input id="cz-fin" type="number" step="5" min="0" max="500" value="80"></label>
+      <label class="cx-f cz-pm" data-m="proteger" title="A proteção tem que estar ganhando a esta distância (em % do preço) depois do breakeven da estrutura protegida">Distância máx. do BE (%)
+        <input id="cz-dist" type="number" step="0.5" min="0" max="20" value="1"></label>
+      <label class="cx-f cz-pm" data-m="proteger" title="O custo da proteção não pode passar deste % do lucro máximo da estrutura protegida">Custo ≤ % do lucro máx.
+        <input id="cz-custo" type="number" step="5" min="0" max="300" value="30"></label>
+      <label class="cx-f" title="Restrição adicional própria do par (opcional)">Encaixe específico
+        <select id="cz-esp"></select></label>
+      <label class="cx-f" id="cz-tolesp-f" title="Tolerância do encaixe específico, em % do preço do ativo (no mínimo 1 strike)">Tolerância do encaixe (%)
+        <input id="cz-tolesp" type="number" step="0.1" min="0" max="10" value="1"></label>
+      <label class="cx-f" id="cz-plato-f" title="Distância mínima entre a PUT vendida (crédito de alta) e a CALL vendida (crédito de baixa), em % do preço">Platô mínimo (%)
+        <input id="cz-plato" type="number" step="0.5" min="0" max="30" value="3"></label>
+    </div>
+    <div id="cz-par"></div>
+    <div id="cz-desc"></div>
+    <div class="cz-props" title="Quantidade de A : quantidade de B. Cada proporção marcada é testada em todos os pares">Proporção A:B
+      <label class="cx-chk"><input type="checkbox" class="cz-prop" value="1:1" checked> 1:1</label>
+      <label class="cx-chk"><input type="checkbox" class="cz-prop" value="1:2" checked> 1:2</label>
+      <label class="cx-chk"><input type="checkbox" class="cz-prop" value="2:1" checked> 2:1</label>
+      <span class="mut" style="font-size:.72rem;">· cada estrutura traz até 40 linhas da Busca de Operações no vencimento escolhido; mostra as 10 melhores combinações (POP, depois valor esperado)</span>
+    </div>
   </div>
 
   <details class="cx-combos" id="cx-combos-box">
@@ -246,6 +298,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   var D = null, LISTA = [], sortKey = null, sortDir = 1, filtroCid = null, selIdx = null;
   var SELIC = {{ selic|float }} / 100, R = Math.log(1 + SELIC);
   var NOMES = {}; {% for c in combos %}NOMES[{{ c.id }}] = {{ c.nome|tojson }};{% endfor %}
+  NOMES[0] = 'Cruzamento';
+  var CZ = {{ cz|tojson }}, CZOP = {}, ABA = 'comb';
+  CZ.ops.forEach(function(o) { CZOP[o.op] = o; });
+  function cidTxt(c) { return +c === 0 ? '🔀' : '#' + c; }
 
   function fmt(v, d) { d = d == null ? 2 : d; return (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d}); }
   function brl(v) { return v == null ? '—' : 'R$ ' + fmt(v); }
@@ -385,7 +441,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var tk = ticker();
     if (!tk) { $('cx-error').textContent = '⚠️ Escolha um ativo.'; $('cx-error').style.display = 'block'; return; }
     var ids = [].slice.call(document.querySelectorAll('.cx-cb')).filter(function(c) { return c.checked; }).map(function(c) { return c.value; });
-    if (!ids.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma combinação.'; $('cx-error').style.display = 'block'; return; }
+    if (ABA === 'comb' && !ids.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma combinação.'; $('cx-error').style.display = 'block'; return; }
+    var rgz = ABA === 'cz' ? czRegra() : null;
+    if (ABA === 'cz' && (!rgz || rgz.bloq)) { $('cx-error').textContent = '⚠️ Par bloqueado: ' + ((rgz && rgz.bloq) || 'escolha outro par.'); $('cx-error').style.display = 'block'; return; }
     var q = new URLSearchParams({exp: $('cx-exp').value, exp2: $('cx-exp2').value, vies: $('cx-vies').value,
       combos: ids.length === document.querySelectorAll('.cx-cb').length ? '' : ids.join(','),
       vol: $('cx-vol').value,
@@ -397,6 +455,18 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if ($('cx-brapi').checked) q.set('source', 'brapi');
     if ($('cx-mid').checked) q.set('mid', '1');
     if ($('cx-sem').checked) q.set('semanais', '1');
+    if (ABA === 'cz') {
+      q.delete('combos'); q.delete('exp2');
+      var m = $('cz-modo').value, props = [].slice.call(document.querySelectorAll('.cz-prop')).filter(function(c) { return c.checked; }).map(function(c) { return c.value; });
+      if (!props.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma proporção.'; $('cx-error').style.display = 'block'; return; }
+      q.set('cz_a', $('cz-a').value); q.set('cz_b', $('cz-b').value); q.set('cz_modo', m); q.set('cz_props', props.join(','));
+      if ($('cz-lado-f').style.display !== 'none') q.set('cz_lado', $('cz-lado').value);
+      ({sobrepor: ['sobre'], encadear: ['tol'], financiar: ['fin'], proteger: ['dist', 'custo']}[m] || []).forEach(function(k) { q.set('cz_' + k, $('cz-' + k).value || '0'); });
+      if ($('cz-esp').value) {
+        q.set('cz_esp', $('cz-esp').value); q.set('cz_tol_esp', $('cz-tolesp').value || '0');
+        if ($('cz-esp').value === 'plato') q.set('cz_plato', $('cz-plato').value || '0');
+      }
+    }
     $('cx-loading').style.display = 'block'; $('cx-error').style.display = 'none';
     $('cx-results').innerHTML = ''; $('cx-resumo').innerHTML = ''; $('cx-info').innerHTML = ''; $('cx-det').style.display = 'none';
     fetch('/api/complexos/' + encodeURIComponent(tk) + '?' + q.toString())
@@ -415,6 +485,74 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       .catch(function(e) { $('cx-loading').style.display = 'none'; $('cx-error').textContent = '⚠️ Falha na requisição: ' + e; $('cx-error').style.display = 'block'; });
   }
   $('cx-buscar').addEventListener('click', buscar);
+
+  // ── 🔀 Cruzar estruturas ──
+  var FAM_ORD = ['NV', 'NC', 'DA', 'DB', 'CA', 'CB', 'RT'];
+  function czOpts(sel, def) {
+    sel.innerHTML = FAM_ORD.map(function(f) {
+      return '<optgroup label="' + CZ.fam[f] + '">' + CZ.ops.filter(function(o) { return o.fam === f; }).map(function(o) {
+        return '<option value="' + o.op + '"' + (o.op === def ? ' selected' : '') + '>' + o.nome + '</option>'; }).join('') + '</optgroup>';
+    }).join('');
+  }
+  function czRegra() {
+    var a = CZOP[$('cz-a').value], b = CZOP[$('cz-b').value];
+    return a && b ? CZ.regras[[a.fam, b.fam].sort().join('|')] : null;
+  }
+  var LADO_LBL = {encadear: 'B fica (em relação a A)', financiar: 'Risco de quem paga', proteger: 'Ponta protegida', vendido_fora: 'Lado do strike vendido'};
+  function czModo(reset) {
+    var rg = czRegra(); if (!rg || rg.bloq) return;
+    var m = $('cz-modo').value, esp = $('cz-esp').value;
+    document.querySelectorAll('.cz-pm').forEach(function(el) { el.style.display = el.getAttribute('data-m') === m ? '' : 'none'; });
+    var usaLado = m === 'encadear' || m === 'financiar' || m === 'proteger' || esp === 'vendido_fora';
+    $('cz-lado-f').style.display = usaLado ? '' : 'none';
+    $('cz-lado-lbl').textContent = LADO_LBL[m] || LADO_LBL[esp] || 'Lado';
+    if (reset) $('cz-lado').value = (rg.lado && rg.lado[m]) || 'qualquer';
+    if (reset && rg.pdef && rg.pdef.sobre != null) $('cz-sobre').value = rg.pdef.sobre;
+    else if (reset && m === 'sobrepor') $('cz-sobre').value = 30;
+    $('cz-tolesp-f').style.display = esp ? '' : 'none';
+    $('cz-plato-f').style.display = esp === 'plato' ? '' : 'none';
+    $('cz-desc').textContent = (CZ.modos[m] || '') + (esp ? ' · ' + CZ.esp[esp] : '');
+  }
+  function czAtualiza() {
+    var a = CZOP[$('cz-a').value], b = CZOP[$('cz-b').value], rg = czRegra();
+    if (!a || !b) return;
+    var fams = '<span class="fam">A: ' + CZ.fam[a.fam] + '</span>×<span class="fam">B: ' + CZ.fam[b.fam] + '</span> ';
+    var ctl = ['cz-modo', 'cz-esp'].map($);
+    if (!rg || rg.bloq) {
+      $('cz-par').innerHTML = fams + '<span class="bloq">⛔ Par bloqueado: ' + ((rg && rg.bloq) || 'não previsto.') + '</span>';
+      ctl.forEach(function(s) { s.innerHTML = ''; s.disabled = true; });
+      document.querySelectorAll('.cz-pm').forEach(function(el) { el.style.display = 'none'; });
+      ['cz-lado-f', 'cz-tolesp-f', 'cz-plato-f'].forEach(function(id) { $(id).style.display = 'none'; });
+      $('cz-desc').textContent = ''; $('cx-buscar').disabled = true; return;
+    }
+    $('cx-buscar').disabled = false;
+    ctl.forEach(function(s) { s.disabled = false; });
+    var m0 = $('cz-modo').value, e0 = $('cz-esp').value;
+    $('cz-modo').innerHTML = rg.modos.map(function(m) { return '<option value="' + m + '">' + m.charAt(0).toUpperCase() + m.slice(1) + '</option>'; }).join('');
+    if (rg.modos.indexOf(m0) >= 0) $('cz-modo').value = m0;
+    $('cz-esp').innerHTML = '<option value="">nenhum</option>' + rg.esp.map(function(k) { return '<option value="' + k + '">' + CZ.esp[k] + '</option>'; }).join('');
+    if (rg.esp.indexOf(e0) >= 0) $('cz-esp').value = e0;
+    else if (rg.esp.indexOf('plato') >= 0) $('cz-esp').value = 'plato';
+    $('cz-par').innerHTML = fams + '· modos possíveis: ' + rg.modos.join(', ') + (rg.esp.length ? ' · encaixes específicos: ' + rg.esp.length : '');
+    czModo(true);
+  }
+  czOpts($('cz-a'), 'straddle_vendido'); czOpts($('cz-b'), 'venda_put_itm');
+  $('cz-a').addEventListener('change', czAtualiza); $('cz-b').addEventListener('change', czAtualiza);
+  $('cz-modo').addEventListener('change', function() { czModo(true); });
+  $('cz-esp').addEventListener('change', function() { czModo(false); });
+  czAtualiza();
+  document.querySelectorAll('.cx-aba').forEach(function(bt) {
+    bt.addEventListener('click', function() {
+      ABA = bt.getAttribute('data-aba');
+      document.querySelectorAll('.cx-aba').forEach(function(x) { x.classList.toggle('on', x === bt); });
+      var cz = ABA === 'cz';
+      $('cz-box').style.display = cz ? '' : 'none';
+      $('cx-combos-box').style.display = cz ? 'none' : '';
+      $('cx-exp2-f').style.display = cz ? 'none' : '';
+      $('cx-buscar').textContent = cz ? '🔀 Cruzar estruturas' : '🔍 Buscar complexos';
+      if (cz) czAtualiza(); else $('cx-buscar').disabled = false;
+    });
+  });
   $('cx-sem').addEventListener('change', vencsLocais);                // troca a lista de vencimentos (a busca só roda no clique em Buscar)
   $('cx-exp').addEventListener('change', function() { vencs($('cx-exp2'), listaLocal($('cx-sem').checked), null, $('cx-exp').value || null); });
 
@@ -471,8 +609,15 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       (vf ? ' · 🌡 ' + vf + (D.vol_req === 'auto' ? ' (automático pelo IV Rank)' : '') : '') +
       ' · custo ' + (D.c_min == null ? 'sem mín.' : brl(D.c_min)) + ' a ' + (D.c_max == null ? 'sem máx.' : brl(D.c_max)) +
       (D.perda_max != null ? ' · prejuízo até ' + brl(D.perda_max) : '') + ' (por ação)' +
-      ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
+      ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length && !D.cz ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
       ' · valores para lote de ' + lote();
+    if (D.cz) {
+      var z = D.cz;
+      $('cx-info').innerHTML += '<br>🔀 <strong>' + z.nome_a + '</strong> (' + z.n_a + ' linha(s) da busca) × <strong>' + z.nome_b + '</strong> (' + z.n_b + ') · ' +
+        z.modo + (z.lado && z.lado !== 'qualquer' ? ' (' + z.lado + ')' : '') + (z.esp ? ' + ' + (CZ.esp[z.esp] || z.esp).toLowerCase() : '') +
+        ' · proporções ' + z.props.join(', ') + ' · <strong>' + z.pares + '</strong> pares → <strong>' + z.aprov + '</strong> no pré-filtro → <strong>' + D.total +
+        '</strong> nos filtros → mostrando as ' + D.rows.length + ' melhores (no máx. 3 por montagem de A e 3 por montagem de B)';
+    }
     var bn = $('cx-ref-banner');
     if (D.refino && D0) {
       bn.style.display = 'block';
@@ -483,7 +628,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     } else bn.style.display = 'none';
     var cont = D.contagem || {}, ks = Object.keys(cont).sort(function(a, b) { return a - b; });
     $('cx-resumo').innerHTML = ks.length ? '<span data-c="" class="' + (filtroCid == null ? 'on' : '') + '">Todas</span>' + ks.map(function(k) {
-      return '<span data-c="' + k + '" class="' + (String(filtroCid) === k ? 'on' : '') + '">#' + k + ' ' + NOMES[k] + ' · ' + cont[k] + '</span>'; }).join('') : '';
+      return '<span data-c="' + k + '" class="' + (String(filtroCid) === k ? 'on' : '') + '">' + cidTxt(k) + ' ' + NOMES[k] + ' · ' + cont[k] + '</span>'; }).join('') : '';
     LISTA = D.rows.filter(function(r) { return filtroCid == null || r.cid === filtroCid; });
     if (sortKey) LISTA.sort(function(a, b) {
       var va = sortVal(a, sortKey), vb = sortVal(b, sortKey);
@@ -492,7 +637,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (!LISTA.length) {
       $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">' + (D.refino && D0 ?
         'Nenhuma variação atende às faixas do ajuste fino.' + refVazioTxt() + '<br>Amplie as faixas, o custo ou a faixa de strikes, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca”.' :
-        'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.') + '</div>';
+        (D.cz ? 'Nenhum par passou ' + (D.cz.aprov ? 'nos filtros (custo, prejuízo, POP, viés, volatilidade): amplie-os.' : 'no pré-filtro do encaixe: aumente as tolerâncias, troque o modo ou o encaixe específico, marque mais proporções ou escolha outro vencimento.') :
+        'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.')) + '</div>';
       return;
     }
     var q = lote();
@@ -507,7 +653,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var h = '';
     idxs.forEach(function(i) {
       var r = LISTA[i];
-      h += '<tr data-i="' + i + '"' + (i === selIdx ? ' class="sel"' : '') + '><td>' + r.cid + '</td><td>' + r.nome + '</td><td class="pern">' + pernasTxt(r) + '</td>' +
+      h += '<tr data-i="' + i + '"' + (i === selIdx ? ' class="sel"' : '') + '><td>' + cidTxt(r.cid) + '</td><td>' + r.nome + '</td><td class="pern">' + pernasTxt(r) + '</td>' +
         '<td><span class="cx-v ' + r.vies + '">' + r.vies.toUpperCase() + '</span></td>' +
         '<td>' + custoTxt(r, q) + (r.ultimo ? ' <span class="mut" style="font-size:.68rem;">últ.</span>' : '') +
           (r.arbitragem ? '<span class="cx-arb" title="Sem perda em nenhum preço: arbitragem aparente — quase sempre preço de último negócio defasado; confira o book">⚠ arbitragem?</span>' : '') + '</td>' +
@@ -590,7 +736,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     ordem.forEach(function(k) {
       var g = grupos[k], aberto = !!ABERTOS[k] || (selIdx != null && g.idx.indexOf(selIdx) >= 0);
       h += '<div class="cx-g' + (aberto ? ' aberto' : '') + '" data-k="' + k.replace(/"/g, '&quot;') + '"><div class="cx-gh"><span class="chev">▶</span>' +
-        '<span class="gn">' + g.sub + '</span><span class="mut">#' + g.cid + ' ' + g.nome + '</span>' +
+        '<span class="gn">' + g.sub + '</span><span class="mut">' + cidTxt(g.cid) + ' ' + g.nome + '</span>' +
         '<span class="gc"><span>' + g.idx.length + ' resultado(s)</span><span>POP até ' + fmt(g.pop, 1) + '%</span><span>EV até ' + brl(g.ev * q) + '</span></span></div>' +
         '<div class="cx-gb"><div class="cx-wrap"><table class="cx-tab no-datatable">' + thead + '<tbody>' + (aberto ? linhas(g.idx, q) : '') + '</tbody></table></div></div></div>';
     });
@@ -783,7 +929,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (CUR !== r0) msg('');
     CUR = r0; var r = view(r0), q = lote(), edt = !!r0._ed, hide = r0._hide || {}, e0 = E0(r), dc0 = DC0(r);
     $('cx-det').style.display = 'block';
-    $('cx-det-tit').textContent = '#' + r.cid + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(e0) + (edt ? ' ✎ editada' : '');
+    $('cx-det-tit').textContent = cidTxt(r.cid) + ' ' + r.nome + ' — ' + D.ticker + ' ' + dateBR(e0) + (edt ? ' ✎ editada' : '');
     $('cx-leg-rest').style.display = edt ? '' : 'none';
     if (!manter) carregaCad(!cadCobre(r0));
     var sal = function(ls) { return ls.reduce(function(a, l) { return a + (l.acao === 'V' ? 1 : -1) * l.preco * l.qty * q; }, 0); };
@@ -834,8 +980,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
     desenha(r);
     if (!manter) preencheRefino(r0);
-    $('cx-ref').style.display = edt ? 'none' : '';
-    var L = pernasL(r), nome = '#' + r.cid + ' ' + r.nome + ' ' + D.ticker;
+    $('cx-ref').style.display = (edt || r.cid === 0) ? 'none' : '';       // ajuste fino: só nas combinações prontas
+    var L = pernasL(r), nome = cidTxt(r.cid) + ' ' + r.nome + ' ' + D.ticker;
     var qs = new URLSearchParams({sim: '1', ativo: D.ticker, nome: nome,
       legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')});
     $('cx-cadeia').href = '/cadeia-opcoes?' + qs.toString();
@@ -977,7 +1123,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   $('cx-leg-rest').addEventListener('click', function() { if (!CUR) return; delete CUR._ed; msg(''); detalhe(CUR); });
   // ── Ações da estrutura aberta (mesmos botões da Simulação de Opções) ──
   function msg(t, erro) { $('cx-msg').textContent = t || ''; $('cx-msg').style.color = erro ? '#f87171' : ''; }
-  function nomeSim(r) { return ('#' + r.cid + ' ' + (r.sub || r.nome) + ' ' + D.ticker + ' ' + dateBR(E0(r)).slice(0, 5)).slice(0, 118); }
+  function nomeSim(r) { return (cidTxt(r.cid) + ' ' + (r.sub || r.nome) + ' ' + D.ticker + ' ' + dateBR(E0(r)).slice(0, 5)).slice(0, 118); }
   function salvarSim(r, producao) {
     var q = lote(), base = CUR || r;                        // o id da simulação fica guardado na estrutura original (r pode ser a cópia com pernas desmarcadas)
     var legs = r.legs.map(function(l) { return {type: l.tipo, side: l.acao === 'C' ? 'BUY' : 'SELL', qty: l.qty * q, strike: l.strike, premium: l.preco, exp: l.exp, ticker: l.symbol}; });
@@ -1034,6 +1180,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function chaveLegs(r) { return r.legs.map(function(l) { return l.acao + '|' + l.symbol + '|' + l.qty; }).sort().join(';'); }
   $('cx-atual').addEventListener('click', function() {
     var r = CUR; if (!r || !D) return;
+    if (r.cid === 0 && !r._ed) ed(r);                       // cruzamento: não há "ajuste fino" para refazer; reprecifica as pernas na cadeia
     if (r._ed) {                                            // estrutura editada: reprecifica cada perna na cadeia (prêmios digitados à mão são mantidos)
       var b0 = this; b0.disabled = true; b0.textContent = '⏳ Atualizando…'; msg('');
       carregaCad(true, function(ok) {

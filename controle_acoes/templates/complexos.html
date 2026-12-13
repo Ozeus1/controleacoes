@@ -161,10 +161,11 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <div style="margin-top:.4rem;display:flex;gap:.6rem;">
       <a href="#" id="cx-todas" style="font-size:.75rem;">marcar todas</a>
       <a href="#" id="cx-nenhuma" style="font-size:.75rem;">desmarcar todas</a>
+      <a href="{{ url_for('complexos_padrao') }}" style="font-size:.75rem;margin-left:auto;" title="Escolher quais combinações vêm marcadas ao abrir esta página (fica salvo no seu usuário)">⚙ padrão</a>
     </div>
     <div class="cx-clist">
       {% for c in combos %}
-      <label><input type="checkbox" class="cx-cb" value="{{ c.id }}" checked>
+      <label><input type="checkbox" class="cx-cb" value="{{ c.id }}"{% if c.on %} checked{% endif %}>
         <span><b>#{{ c.id }} {{ c.nome }}</b><small>{{ c.desc }}</small></span></label>
       {% endfor %}
     </div>
@@ -323,6 +324,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   document.querySelectorAll('.cx-cb').forEach(function(c) { c.addEventListener('change', contaComb); });
   $('cx-todas').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = true; }); contaComb(); });
   $('cx-nenhuma').addEventListener('click', function(e) { e.preventDefault(); document.querySelectorAll('.cx-cb').forEach(function(c) { c.checked = false; }); contaComb(); });
+  contaComb();
 
   // "18/12/2026 (M) - L/X" (mensal; letras = série da CALL/PUT do mês) ou "23/12/2026 (W)" (semanal) — igual ao FYT
   function rotuloVenc(e) {

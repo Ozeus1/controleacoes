@@ -76,8 +76,10 @@
     <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a><br>
     <a href="#c32">#32 Straddle ATM comprado financiado por CALL ou PUT vendida</a><br>
     <a href="#c33">#33 Strangle comprado financiado por CALL ou PUT vendida</a><br>
-    <a href="#c34">#34 Seagull alavancada + trava</a><br>
-    <a href="#c35">#35 Fence alavancada + trava</a>
+    <a href="#c36">#36 Fence + Slide de CALL</a><br>
+    <a href="#c37">#37 Seagull + Slide de PUT</a><br>
+    <a href="#c38">#38 Fence alavancada + Slide de CALL</a><br>
+    <a href="#c39">#39 Seagull alavancada + Slide de PUT</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -463,6 +465,7 @@ Slide de CALL (acima): COMPRA CALL K4 · VENDE CALL K5 · VENDE CALL K6   (K3 �
   <ul>
     <li><strong>Quando usar:</strong> VI curta alta e longa baixa (estrutura a termo invertida), esperando o ativo parado perto de K até o primeiro vencimento.</li>
   </ul>
+  <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3 id="c28">#28 CALL ou PUT comprada financiada por trava de crédito <span class="tag alta">ALTA</span><span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
   <div class="cxa-ex" data-ex="28"></div>
@@ -511,31 +514,50 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
   </ul>
   <div class="risco">Prejuízo máximo e margem variam muito conforme o strike vendido; confira os números de cada linha.</div>
 
-  <h3 id="c34">#34 Seagull alavancada + trava <span class="tag alta">ALTA</span><span class="tag cred">CUSTO BAIXO</span></h3>
-  <div class="cxa-ex" data-ex="34"></div>
-  <span class="mont">Seagull alavancada:  VENDE 1 PUT no 2º strike ITM (acima do spot) · N × (COMPRA CALL K · VENDE CALL K+2)
-+ 1 trava de alta ou de baixa (crédito ou débito)</span>
-  <p><strong>Ideia:</strong> a mesma regra da Busca de Operações: o prêmio alto da PUT ITM vendida paga N travas de alta com CALLs de asa fixa de 2 pontos,
-    N = piso(prêmio da PUT ÷ custo da trava) — o máximo de travas que o crédito cobre. A CALL comprada fica entre 98% e 105% do spot.
-    A trava extra ajusta o formato: uma trava de crédito aumenta o crédito/protege um lado; uma de débito alonga o ganho.</p>
-  <ul><li><strong>Quando usar:</strong> alta esperada até o limite das travas, aceitando ficar exercido (comprado no ativo) na queda.</li></ul>
-  <div class="risco">Abaixo do strike da PUT vendida a perda cresce com a queda (exercício), parcialmente coberta só se a trava extra for de PUTs.</div>
+  <h3 id="c36">#36 Fence + Slide de CALL <span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="36"></div>
+  <span class="mont">Fence:  COMPRA PUT K2 · VENDE PUT K1 (K1 &lt; K2) · VENDE CALL K3 (acima)
++ Slide de CALL com crédito:  COMPRA CALL Ka · VENDE CALL Kb · VENDE CALL Kc   (Ka &lt; Kb &lt; Kc)</span>
+  <p><strong>Ideia:</strong> a Fence segue a regra da Busca de Operações: trava de baixa com PUTs (PUT comprada entre 94% e 103% do spot, vendida até 85%)
+    paga em pelo menos 50% pela CALL vendida entre 103% e 115% do spot, com débito final de no máximo 35% da largura. O Slide de CALL é montado com <strong>crédito</strong>
+    e com a CALL comprada até 6% do spot: o crédito do slide reduz (ou zera) o custo da Fence e o slide ainda ganha numa subida moderada até Kb.</p>
+  <ul><li><strong>Quando usar:</strong> queda ou lateralização esperada, aceitando uma alta moderada.</li></ul>
+  <div class="risco">Na alta forte as CALLs vendidas (da Fence e as duas do slide contra uma comprada) ficam descobertas: perda ilimitada sem a ação em carteira.</div>
 
-  <h3 id="c35">#35 Fence alavancada + trava <span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
-  <div class="cxa-ex" data-ex="35"></div>
+  <h3 id="c37">#37 Seagull + Slide de PUT <span class="tag alta">ALTA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="37"></div>
+  <span class="mont">Seagull:  COMPRA CALL K2 · VENDE CALL K3 (K3 &gt; K2) · VENDE PUT K1 (abaixo)
++ Slide de PUT com crédito:  COMPRA PUT Kc · VENDE PUT Kb · VENDE PUT Ka   (Kc &gt; Kb &gt; Ka)</span>
+  <p><strong>Ideia:</strong> o espelho do #36. A Seagull (Gaivota) segue a regra da Busca de Operações: trava de alta com CALLs (CALL comprada entre 97% e 106% do spot,
+    vendida até 115%) paga em pelo menos 50% pela PUT vendida entre 85% e 97% do spot, débito final até 35% da largura. O Slide de PUT com crédito e a PUT comprada até
+    6% do spot reduz o custo e ganha numa queda moderada até Kb.</p>
+  <ul><li><strong>Quando usar:</strong> alta ou lateralização esperada, aceitando uma queda moderada.</li></ul>
+  <div class="risco">Na queda forte as PUTs vendidas ficam a descoberto (exercício): a perda cresce até o strike zero.</div>
+
+  <h3 id="c38">#38 Fence alavancada + Slide de CALL <span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="38"></div>
   <span class="mont">Fence alavancada:  VENDE 1 CALL no 2º strike ITM (abaixo do spot) · N × (COMPRA PUT K · VENDE PUT K−2)
-+ 1 trava de alta ou de baixa (crédito ou débito)</span>
-  <p><strong>Ideia:</strong> o espelho do #34: o prêmio da CALL ITM vendida paga N travas de baixa com PUTs de asa fixa de 2 pontos (PUT comprada entre 95% e 102% do spot),
-    N = piso(prêmio da CALL ÷ custo da trava). A trava extra ajusta o formato.</p>
-  <ul><li><strong>Quando usar:</strong> queda esperada até o limite das travas; com a ação em carteira, a CALL vendida fica coberta.</li></ul>
-  <div class="risco">Sem a ação, a CALL vendida fica descoberta: perda ilimitada na alta (a não ser que a trava extra seja de CALLs compradas acima).</div>
-  <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
++ Slide de CALL com crédito:  COMPRA CALL Ka · VENDE CALL Kb · VENDE CALL Kc</span>
+  <p><strong>Ideia:</strong> a regra da Busca de Operações: o prêmio da CALL ITM vendida paga N travas de baixa com PUTs de asa fixa de 2 pontos (PUT comprada entre 95% e 102%
+    do spot), N = piso(prêmio da CALL ÷ custo da trava). O Slide de CALL com crédito (CALL comprada até 6% do spot) soma crédito e ganho numa alta moderada.</p>
+  <ul><li><strong>Quando usar:</strong> queda esperada até o limite das travas; com a ação em carteira, a CALL ITM vendida fica coberta.</li></ul>
+  <div class="risco">Sem a ação, as CALLs vendidas ficam descobertas: perda ilimitada na alta.</div>
+
+  <h3 id="c39">#39 Seagull alavancada + Slide de PUT <span class="tag alta">ALTA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="39"></div>
+  <span class="mont">Seagull alavancada:  VENDE 1 PUT no 2º strike ITM (acima do spot) · N × (COMPRA CALL K · VENDE CALL K+2)
++ Slide de PUT com crédito:  COMPRA PUT Kc · VENDE PUT Kb · VENDE PUT Ka</span>
+  <p><strong>Ideia:</strong> o espelho do #38: o prêmio da PUT ITM vendida paga N travas de alta com CALLs de asa fixa de 2 pontos (CALL comprada entre 98% e 105% do spot),
+    N = piso(prêmio da PUT ÷ custo da trava). O Slide de PUT com crédito (PUT comprada até 6% do spot) soma crédito e ganho numa queda moderada.</p>
+  <ul><li><strong>Quando usar:</strong> alta esperada até o limite das travas, aceitando ficar exercido (comprado no ativo) na queda.</li></ul>
+  <div class="risco">Abaixo dos strikes das PUTs vendidas a perda cresce com a queda (exercício).</div>
 
   <h3>Filtros da busca</h3>
   <table class="no-datatable">
     <tr><th style="width:24%;">Filtro</th><th>Uso</th></tr>
     <tr><td>Vencimento / 2º vencimento</td><td>Vencimento das pernas; o 2º só vale para o #15 (CALL longa), o #21 (strangle ITM longo) e o #27 (strangle longo). A lista mostra “(M)” para mensais (com as letras da série, ex.: L/X = dezembro) e “(W)” para semanais.</td></tr>
     <tr><td>Incluir vencimentos semanais</td><td>Desmarcado (padrão): só os mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais.</td></tr>
+    <tr><td>Combinações</td><td>Quais estruturas entram na busca. As que vêm marcadas ao abrir a página são escolhidas em <strong>menu da conta › 🧩 Complexos (padrão)</strong> (ou no link “⚙ padrão” da lista) e ficam salvas no seu usuário; combinações novas entram marcadas.</td></tr>
     <tr><td>Viés</td><td>Só as combinações daquele sentido (alta, baixa, neutro).</td></tr>
     <tr><td>Volatilidade</td><td>Qualquer / Automática (IV Rank) / Alta — vender vol / Baixa — comprar vol (ver <a href="#vol">Volatilidade</a>).</td></tr>
     <tr><td>Custo / crédito</td><td>Controle deslizante em <strong>% do preço do ativo</strong>, com o valor em R$ ao lado (positivo = débito, negativo = crédito).
@@ -585,8 +607,10 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]],
     32: [['C','C',100,1,0], ['C','P',100,1,0], ['V','C',94,1,0]],
     33: [['C','C',106,1,0], ['C','P',94,1,0], ['V','P',98,1,0]],
-    34: [['V','P',104,1,0], ['C','C',100,3,0], ['V','C',102,3,0], ['V','P',94,1,0], ['C','P',90,1,0]],
-    35: [['V','C',96,1,0], ['C','P',100,3,0], ['V','P',98,3,0], ['V','C',106,1,0], ['C','C',110,1,0]],
+    36: [['C','P',100,1,0], ['V','P',96,1,0], ['V','C',108,1,0], ['C','C',102,1,0], ['V','C',106,1,0], ['V','C',110,1,0]],
+    37: [['C','C',100,1,0], ['V','C',104,1,0], ['V','P',92,1,0], ['C','P',98,1,0], ['V','P',94,1,0], ['V','P',90,1,0]],
+    38: [['V','C',96,1,0], ['C','P',100,3,0], ['V','P',98,3,0], ['C','C',102,1,0], ['V','C',106,1,0], ['V','C',110,1,0]],
+    39: [['V','P',104,1,0], ['C','C',100,3,0], ['V','C',102,3,0], ['C','P',98,1,0], ['V','P',94,1,0], ['V','P',90,1,0]],
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

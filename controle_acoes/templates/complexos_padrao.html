@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Complexos — padrão da busca{% endblock %}
+{% block extra_scripts %}
+<style>
+.cxp{max-width:1000px;margin:0 auto;}
+.cxp-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.35rem .9rem;margin:.6rem 0 1rem;}
+.cxp-list label{display:flex;gap:.45rem;align-items:flex-start;font-size:.84rem;padding:.35rem .45rem;border:1px solid var(--border-color);border-radius:6px;cursor:pointer;}
+.cxp-list label:hover{border-color:#6366f1;}
+.cxp-list small{display:block;color:var(--text-secondary);font-size:.74rem;line-height:1.3;}
+.cxp-acoes{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;}
+</style>
+{% endblock %}
+{% block content %}
+<div class="cxp">
+  <h2 style="margin:.2rem 0 .3rem;">🧩 Complexos — padrão da busca</h2>
+  <p style="color:var(--text-secondary);font-size:.86rem;margin:0 0 .4rem;">
+    Escolha quais combinações vêm <b>marcadas</b> ao abrir <a href="{{ url_for('complexos') }}">Busca › Complexos</a>.
+    Fica salvo no seu usuário. Na própria página você ainda pode marcar/desmarcar antes de cada busca.
+    Combinações novas entram marcadas até você desmarcá-las aqui.</p>
+  <form method="post">
+    <div class="cxp-acoes">
+      <a href="#" id="cxp-todas" style="font-size:.8rem;">marcar todas</a>
+      <a href="#" id="cxp-nenhuma" style="font-size:.8rem;">desmarcar todas</a>
+      <span id="cxp-n" style="font-size:.8rem;color:var(--text-secondary);"></span>
+    </div>
+    <div class="cxp-list">
+      {% for c in combos %}
+      <label><input type="checkbox" name="combo" class="cxp-cb" value="{{ c.id }}"{% if c.on %} checked{% endif %}>
+        <span><b>#{{ c.id }} {{ c.nome }}</b><small>{{ c.desc }}</small></span></label>
+      {% endfor %}
+    </div>
+    <div class="cxp-acoes">
+      <button type="submit" class="btn btn-primary btn-sm">💾 Salvar padrão</button>
+      <a href="{{ url_for('complexos') }}" class="btn btn-secondary btn-sm">Abrir Complexos</a>
+    </div>
+  </form>
+</div>
+<script>
+(function() {
+  var cbs = [].slice.call(document.querySelectorAll('.cxp-cb'));
+  function conta() {
+    var n = cbs.filter(function(c) { return c.checked; }).length;
+    document.getElementById('cxp-n').textContent = n + ' de ' + cbs.length + ' marcadas';
+  }
+  cbs.forEach(function(c) { c.addEventListener('change', conta); });
+  document.getElementById('cxp-todas').addEventListener('click', function(e) { e.preventDefault(); cbs.forEach(function(c) { c.checked = true; }); conta(); });
+  document.getElementById('cxp-nenhuma').addEventListener('click', function(e) { e.preventDefault(); cbs.forEach(function(c) { c.checked = false; }); conta(); });
+  conta();
+})();
+</script>
+{% endblock %}

@@ -9520,8 +9520,32 @@ def complexos():
     """Busca › Complexos: duas estruturas combinadas ao mesmo tempo (ver complexos_engine.COMBOS)."""
     import complexos_engine as _cx
     ranking_vol = _ranking_dropdown_rows(current_user.id)
-    combos = [{'id': k, 'nome': v[0], 'desc': v[1]} for k, v in sorted(_cx.COMBOS.items())]
+    off = _complexos_desligados(current_user.id)
+    combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos)
+
+
+def _complexos_desligados(uid):
+    """Combinações que o usuário desmarcou como padrão da busca de Complexos. Guarda-se a lista das DESLIGADAS: uma
+    combinação nova entra marcada para todos até o usuário desmarcá-la."""
+    raw = Settings.get_value('complexos_desligados', user_id=uid, default='') or ''
+    return {int(x) for x in raw.split(',') if x.strip().isdigit()}
+
+
+@app.route('/complexos/padrao', methods=['GET', 'POST'])
+@login_required
+def complexos_padrao():
+    """Menu da conta › Complexos (padrão): quais combinações vêm marcadas ao abrir Busca › Complexos (por usuário)."""
+    import complexos_engine as _cx
+    if request.method == 'POST':
+        on = {int(x) for x in request.form.getlist('combo') if x.strip().isdigit()}
+        off = sorted(k for k in _cx.COMBOS if k not in on)
+        Settings.set_value('complexos_desligados', ','.join(str(k) for k in off), current_user.id)
+        flash('Padrão da busca de Complexos salvo: %d de %d combinações marcadas.' % (len(_cx.COMBOS) - len(off), len(_cx.COMBOS)), 'success')
+        return redirect(url_for('complexos_padrao'))
+    off = _complexos_desligados(current_user.id)
+    combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
+    return render_template('complexos_padrao.html', combos=combos)
 
 
 _IVREG_CACHE = {}

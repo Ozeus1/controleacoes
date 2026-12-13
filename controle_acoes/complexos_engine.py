@@ -44,10 +44,12 @@ COMBOS = {
     27: ('Straddle vendido (venc. curto) financiando strangle comprado (venc. longo)', '−PUT −CALL no mesmo strike (1º venc.) + PUT abaixo e CALL acima, comprados no 2º vencimento'),
     28: ('CALL ou PUT comprada financiada por trava de crédito', '+CALL + trava de alta crédito (PUTs) · +PUT + trava de baixa crédito (CALLs) — o lado oposto do #2/#3'),
     29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
-    34: ('Seagull alavancada + trava', 'vende 1 PUT 2× ITM + N travas de alta débito (CALLs, asa de 2 pontos) pagas pelo prêmio da PUT + 1 trava de crédito ou de débito'),
-    35: ('Fence alavancada + trava', 'vende 1 CALL 2× ITM + N travas de baixa débito (PUTs, asa de 2 pontos) pagas pelo prêmio da CALL + 1 trava de crédito ou de débito'),
     32: ('Straddle ATM comprado financiado por CALL ou PUT vendida', '+CALL +PUT no strike mais perto do spot, pagos pela venda de uma CALL (1ª busca) ou de uma PUT (2ª busca)'),
     33: ('Strangle comprado financiado por CALL ou PUT vendida', '+PUT Kp +CALL Kc (Kp < Kc), pagos pela venda de uma PUT ou de uma CALL'),
+    36: ('Fence + Slide de CALL', 'Fence (+PUT K2 −PUT K1 −CALL K3) + Slide de CALL com crédito (+K1 −K2 −K3)'),
+    37: ('Seagull + Slide de PUT', 'Seagull (+CALL K2 −CALL K3 −PUT K1) + Slide de PUT com crédito (+K3 −K2 −K1)'),
+    38: ('Fence alavancada + Slide de CALL', 'vende 1 CALL 2× ITM + N travas de baixa débito (PUTs, asa de 2 pontos) + Slide de CALL com crédito'),
+    39: ('Seagull alavancada + Slide de PUT', 'vende 1 PUT 2× ITM + N travas de alta débito (CALLs, asa de 2 pontos) + Slide de PUT com crédito'),
 }
 
 # trava → (viés, nome)
@@ -917,10 +919,47 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for o in _pd(cand, mid, 18, lambda q: q['strike']):
                     mo = dict(_mod([('V', o, 1)]), nome=tipo + ' vendida')
                     tenta(cid, 'neutro', [S_, mo], ' (' + S_['nome'] + ' + ' + tipo + ' vendida)', sub=S_['nome'] + ' + ' + tipo + ' vendida')
-    # 34/35 · Seagull alavancada (alta) / Fence alavancada (baixa) — mesma regra da Busca de Operações:
+    # Seagull (alta) / Fence (baixa) — mesma regra da Busca de Operações: trava de DÉBITO com a opção comprada perto do dinheiro,
+    #   financiada (≥ 50% do custo) pela venda de uma opção OTM do outro lado; débito final ≤ 35% da largura da trava
+    def gaivota(alta):
+        out = []
+        corta = (lambda l, n: l) if livre else (lambda l, n: l[:n])      # no ajuste fino, os limites do usuário mandam
+        if alta:
+            c_lo = [c for c in calls if c['ask'] and c['ask'] >= 0.10 and (livre or 0.97 * spot <= c['strike'] <= 1.06 * spot)]
+            p_sell = [p for p in puts if p['bid'] and p['bid'] >= 0.05 and (livre or 0.85 * spot <= p['strike'] <= 0.97 * spot)]
+            for c1 in corta(c_lo, 10):
+                c_his = [c for c in calls if c['bid'] and c['bid'] >= 0.03 and c['strike'] > c1['strike']
+                         and (livre or c['strike'] <= 1.15 * spot)]
+                for c2 in corta(c_his, 8):
+                    custo, larg = c1['ask'] - c2['bid'], c2['strike'] - c1['strike']
+                    for p0 in p_sell:
+                        if custo <= 0 or p0['strike'] >= c1['strike'] or p0['bid'] < 0.5 * custo:
+                            continue
+                        net = custo - p0['bid']
+                        if larg - net <= 0 or net > 0.35 * larg:
+                            continue
+                        out.append(dict(_mod([('C', c1, 1), ('V', c2, 1), ('V', p0, 1)]), nome='Seagull'))
+        else:
+            p_lo = [p for p in puts if p['ask'] and p['ask'] >= 0.10 and (livre or 0.94 * spot <= p['strike'] <= 1.03 * spot)][::-1]
+            c_sell = [c for c in calls if c['bid'] and c['bid'] >= 0.05 and (livre or 1.03 * spot <= c['strike'] <= 1.15 * spot)]
+            for p1 in corta(p_lo, 10):
+                p_his = [p for p in puts if p['bid'] and p['bid'] >= 0.03 and p['strike'] < p1['strike']
+                         and (livre or p['strike'] >= 0.85 * spot)][::-1]
+                for p2 in corta(p_his, 8):
+                    custo, larg = p1['ask'] - p2['bid'], p1['strike'] - p2['strike']
+                    for c0 in c_sell:
+                        if custo <= 0 or c0['strike'] <= p1['strike'] or c0['bid'] < 0.5 * custo:
+                            continue
+                        net = custo - c0['bid']
+                        if larg - net <= 0 or net > 0.35 * larg:
+                            continue
+                        out.append(dict(_mod([('C', p1, 1), ('V', p2, 1), ('V', c0, 1)]), nome='Fence'))
+        return _pt(out, spot, 30)
+
+    # Seagull alavancada (alta) / Fence alavancada (baixa) — mesma regra da Busca de Operações:
     #   vende 1 PUT (seagull) ou 1 CALL (fence) no 2º strike ITM e, com o prêmio, monta N travas de DÉBITO de asa fixa de 2 pontos
-    #   (CALLs na seagull, PUTs na fence), N = piso(prêmio da vendida ÷ custo da trava); + 1 trava de crédito ou de débito
-    def alavancada(cid, alta):
+    #   (CALLs na seagull, PUTs na fence), N = piso(prêmio da vendida ÷ custo da trava)
+    def alavancada(alta):
         ASA = 2.0
         if alta:
             sp = [o for o in puts if o['bid'] and o['bid'] >= 0.05 and o['strike'] >= spot]
@@ -947,15 +986,28 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     continue
                 mods.append(dict(_mod([('V', s, 1), ('C', b, n), ('V', w, n)]),
                                  nome=('Seagull alavancada' if alta else 'Fence alavancada') + ' (%d× trava de %s)' % (n, tipo)))
-        for M in mods:
-            for t, tl in trv(30):
-                nm = TRV[t][1]
-                for x in tl:
-                    tenta(cid, 'alta' if alta else 'baixa', [M, x], ' (' + nm + ')', sub=M['nome'].split(' (')[0] + ' + ' + nm)
-    if quer(34):
-        alavancada(34, True)
-    if quer(35):
-        alavancada(35, False)
+        return mods
+
+    # Slide com crédito e o strike comprado perto do spot (CALL: K1 = menor; PUT: K3 = maior), como no #23
+    def slides_cred(tipo):
+        k = 'slc' + tipo
+        if k not in cache:
+            lst = calls if tipo == 'CALL' else puts
+            kc_ = (lambda m: m['lo']) if tipo == 'CALL' else (lambda m: m['hi'])
+            cand = [m for m in _slides(lst, tipo, wmax) if livre or (m['net'] > 0.005 and abs(kc_(m) / spot - 1) <= 0.06)]
+            cache[k] = _pd(cand, spot, 25, kc_)
+        return cache[k]
+
+    # 36–39 · Fence / Seagull (normal ou alavancada) + Slide estrutural: Fence com Slide de CALL, Seagull com Slide de PUT
+    for cid, alav, alta in ((36, False, False), (37, False, True), (38, True, False), (39, True, True)):
+        if not quer(cid):
+            continue
+        base_ = alavancada(alta) if alav else gaivota(alta)
+        tipo = 'PUT' if alta else 'CALL'
+        for M in base_:
+            for S_ in slides_cred(tipo):
+                tenta(cid, 'alta' if alta else 'baixa', [M, S_], ' (' + M['nome'] + ' + Slide de ' + tipo + ')',
+                      sub=M['nome'].split(' (')[0] + ' + Slide de ' + tipo)
     if quer(32):
         comprado_financiado(32, True)
     if quer(33):

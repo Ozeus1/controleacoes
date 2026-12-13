@@ -228,6 +228,7 @@
                             <div class="dropdown-section-label">⚙️ Preferências</div>
                             <a href="#" onclick="toggleIndicators(); return false;">👁️ Alternar Barra</a>
                             <a href="#" onclick="toggleTheme(); return false;">🌓 Alternar Tema</a>
+                            <a href="{{ url_for('complexos_padrao') }}">🧩 Complexos (padrão)</a>
                             <div class="dropdown-divider"></div>
                             <a href="{{ url_for('logout') }}" style="color: var(--danger-color);">🚪 Sair</a>
                         </div>
@@ -412,6 +413,7 @@
                         <span class="nav-mobile-section-label">⚙️ Preferências</span>
                         <a href="#" onclick="toggleIndicators(); return false;">👁️ Alternar Barra</a>
                         <a href="#" onclick="toggleTheme(); return false;">🌓 Alternar Tema</a>
+                        <a href="{{ url_for('complexos_padrao') }}">🧩 Complexos (padrão)</a>
                         <a href="{{ url_for('logout') }}" style="color: var(--danger-color);">🚪 Sair</a>
                     </div>
                 </div>

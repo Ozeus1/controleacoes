@@ -418,7 +418,7 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
     rows, vistos, contagem = params['_rows'], set(), params['_cont']
     vband = 0.10 * vega_bs(spot, spot, t_front, sig, r)      # |vega| abaixo de 10% do vega de 1 opção ATM = neutro
 
-    def tenta(cid, vies, mods, extra=None, calendario=False, sub=None):
+    def tenta(cid, vies, mods, extra=None, calendario=False, sub=None, prop=None):
         if deadline and time.monotonic() > deadline:
             raise _Parar()
         net = sum(m['net'] for m in mods)
@@ -437,7 +437,7 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         if ref:
             if assinatura(legs) != ref['sig']:
                 return
-            ks = sorted({o['strike'] for _, o, _ in legs})
+            ks = sorted({o['strike'] for _, o, _ in legs if o['tipo'] != 'ACAO'})
             if len(ks) != len(ref['ks']):
                 return
             for k, lim in zip(ks, ref['ks']):
@@ -489,7 +489,8 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         plegs = [(s_, o_, q_, i_) for i_, md in enumerate(mods) for s_, o_, q_ in md['legs']]
         nome_c = COMBOS[cid][0] if cid in COMBOS else (params.get('cruzar') or {}).get('nome', 'Cruzamento')
         rows.append({'cid': cid, 'nome': nome_c + (extra or ''), 'vies': vies, 'legs': legs, 'm': m,
-                     'preco': preco, 'sub': sub, 'pmap': pmap, 'plegs': plegs, 'pnomes': [md.get('nome') for md in mods]})
+                     'preco': preco, 'sub': sub, 'pmap': pmap, 'plegs': plegs, 'pnomes': [md.get('nome') for md in mods],
+                     'cz_prop': prop})
 
     def quer(cid):
         return cid in combos
@@ -1041,7 +1042,23 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         kk = sorted({o['strike'] for o in calls + puts})
         dif = sorted(b - a for a, b in zip(kk, kk[1:]) if b - a > 0.005)
         cz['passo'] = dif[len(dif) // 2] if dif else 0      # intervalo típico entre strikes
-        info['cz_pares'] = info['cz_aprov'] = 0
+        info['cz_pares'] = info['cz_aprov'] = info['cz_dom'] = 0
+        livre_cz = bool(ref)                               # ajuste fino: a forma já está escolhida; os limites do usuário mandam
+        gw = [cz['W'][0] + (cz['W'][1] - cz['W'][0]) * i / 60 for i in range(61)]
+        mets_p = {}
+
+        def rr_faixa(f):                                 # retorno ÷ risco dentro da faixa provável (as caudas extremas não entram)
+            v = [f(s) for s in gw]
+            lw, pw = max(0.0, max(v)), max(0.0, -min(v))
+            return lw / pw if pw > 1e-6 else 99.0
+
+        def parte_m(M):                                  # POP e retorno/risco da parte sozinha (não mudam com a escala)
+            k = id(M)
+            if k not in mets_p:
+                cal_ = any(o['T'] > t_front + 1e-9 for _, o, _ in M['legs'])
+                f = _payoff_fn(M['legs'], spot, r, t_front, sig)
+                mets_p[k] = {'pop': avalia(M['legs'], spot, r, sig, t_front, ev_pts, cal_, f)['pop'], 'rrw': rr_faixa(f)}
+            return mets_p[k]
         for qa, qb in cz['props']:
             for Ma, A_ in PA:
                 for Mb, B_ in PB:
@@ -1050,13 +1067,26 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     if Ma is Mb or _merge(Ma, Mb) is None:
                         continue
                     info['cz_pares'] += 1
-                    if not cz_par_ok(A_, B_, qa, qb, cz, spot):
+                    if not livre_cz and not cz_par_ok(A_, B_, qa, qb, cz, spot):
                         continue
                     info['cz_aprov'] += 1
                     ma = dict(_escala(Ma, qa), nome=('%d× ' % qa if qa > 1 else '') + Ma['nome'])
                     mb = dict(_escala(Mb, qb), nome=('%d× ' % qb if qb > 1 else '') + Mb['nome'])
+                    n0 = len(rows)
                     tenta(0, 'neutro', [ma, mb], ' (%d:%d)' % (qa, qb), calendario=bool(Ma.get('cal') or Mb.get('cal')),
-                          sub='%s + %s (%d:%d)' % (Ma['nome'], Mb['nome'], qa, qb))
+                          sub='%s + %s (%d:%d)' % (Ma['nome'], Mb['nome'], qa, qb), prop='%d:%d' % (qa, qb))
+                    if len(rows) == n0:
+                        continue
+                    # Coerência: o par precisa ganhar de CADA parte sozinha em POP ou em retorno/risco na faixa provável —
+                    # senão é melhor montar só aquela parte (o cruzamento só alavancaria a mesma aposta)
+                    x = rows[-1]
+                    pa, pb = parte_m(Ma), parte_m(Mb)
+                    rrc = rr_faixa(_payoff_fn(x['legs'], spot, r, t_front, sig))
+                    x['cz_cmp'] = {'pop': [x['m']['pop'], pa['pop'], pb['pop']], 'rrw': [rrc, pa['rrw'], pb['rrw']]}
+                    if cz.get('dom', True) and any(x['m']['pop'] <= P['pop'] + 1e-9 and rrc <= P['rrw'] + 1e-9 for P in (pa, pb)):
+                        rows.pop()
+                        contagem[0] -= 1
+                        info['cz_dom'] += 1
 
     return rows, contagem
 
@@ -1119,8 +1149,7 @@ CZ_OPS_CAL = [
     ('bull_straddle_ha', 'Straddle HA de alta', 'DA'),
     ('pmcp', 'PMCP (Poor Man’s Covered Put)', 'DB'), ('bear_straddle_ha', 'Straddle HA de baixa', 'DB'),
     ('straddle_long_put', 'Straddle + PUT longa', 'CB'),
-    ('short_call_calendar', 'Calendário vendido (CALL)', 'NC'),
-]
+]   # fora: Calendário vendido (crédito com formato de V — não forma par com nenhuma família) e Assimetric Wings
 CZ_GRUPO = dict([(op, 'acao') for op, _, _ in CZ_OPS_ACAO] + [(op, 'cal') for op, _, _ in CZ_OPS_CAL])
 CZ_OPS = CZ_OPS + CZ_OPS_ACAO + CZ_OPS_CAL
 CZ_OP = {op: (nome, fam, CZ_GRUPO.get(op) == 'cal') for op, nome, fam in CZ_OPS}
@@ -1129,7 +1158,7 @@ CZ_MODOS = {
     'sobrepor': 'Sobrepor — as zonas de lucro se cruzam e os ganhos se somam na faixa comum',
     'encadear': 'Encadear — a zona de lucro de B começa onde a de A termina (platô mais largo)',
     'financiar': 'Financiar — o crédito de uma paga o custo da outra; o risco de quem paga fica fora da zona de lucro',
-    'proteger': 'Proteger — uma estrutura ganha justamente na cauda de perda da outra',
+    'proteger': 'Proteger — uma estrutura ganha justamente na cauda de perda aberta da outra e cobre parte dessa perda',
 }
 CZ_ESP = {
     'corpo_vendido': 'Corpo de uma no strike vendido da outra',
@@ -1152,42 +1181,72 @@ def _cz_lado(modo, fams):
 CZ_REGRAS = {}
 
 
-def _rg(a, b, modos=None, esp=(), bloq=None, pdef=None):
+def _rg(a, b, modos=None, esp=(), bloq=None, pdef=None, dica='', edef=''):
+    """Regra do par de famílias: modos de encaixe possíveis (o 1º é o padrão), encaixes específicos (edef = o que já vem
+    marcado), parâmetros padrão e a dica (para que serve o par e o cuidado) mostrada na tela e no guia."""
     k = tuple(sorted((a, b)))
     if bloq:
         CZ_REGRAS['|'.join(k)] = {'bloq': bloq}
     else:
         CZ_REGRAS['|'.join(k)] = {'modos': list(modos), 'esp': list(esp), 'lado': {m: _cz_lado(m, k) for m in modos},
-                                  'pdef': dict(pdef or {})}
+                                  'pdef': dict(pdef or {}), 'dica': dica, 'edef': edef}
 
 
-_rg('NV', 'NV', ('encadear', 'sobrepor'), ('corpo_vendido', 'centro'))
-_rg('NV', 'CA', ('sobrepor',), ('vendido_dentro', 'vendido_fora'))
-_rg('NV', 'CB', ('sobrepor',), ('vendido_dentro', 'vendido_fora'))
-_rg('NV', 'DA', ('proteger', 'sobrepor'))
-_rg('NV', 'DB', ('proteger', 'sobrepor'))
-_rg('NV', 'RT', ('sobrepor',), ('vendido_dentro',))
+_ESCADA = ('sem degrau é só alavancar a mesma aposta (as perdas se somam na mesma ponta); com degrau — uma começa onde a outra '
+           'termina — vira uma escada, com ganho em etapas')
+_rg('NV', 'NV', ('sobrepor', 'encadear'), ('corpo_vendido', 'centro'),
+    dica='Sobrepor engrossa o lucro no meio (as perdas das pontas se somam); encadear alarga o platô. Fica melhor com uma das '
+         'duas de risco definido (borboleta, condor, calendário) — duas vendas a descoberto só dobram o risco.')
+_rg('NV', 'CA', ('sobrepor',), ('vendido_dentro', 'vendido_fora'),
+    dica='Inclina o platô para cima: mais ganho se o papel não cair. As perdas da queda se somam — limite o prejuízo nos filtros.')
+_rg('NV', 'CB', ('sobrepor',), ('vendido_dentro', 'vendido_fora'),
+    dica='Inclina o platô para baixo: mais ganho se o papel não subir. As perdas da alta se somam — limite o prejuízo nos filtros.')
+_rg('NV', 'DA', ('proteger', 'sobrepor'),
+    dica='Proteger: a direcional de alta cobre a ponta de cima da neutra (ex.: a CALL vendida do strangle) — uma trava, com ganho '
+         'limitado, não cobre uma ponta ilimitada inteira; a cobertura mínima diz quanto da perda precisa sumir. Sobrepor: soma a '
+         'aposta de alta ao platô.')
+_rg('NV', 'DB', ('proteger', 'sobrepor'),
+    dica='Proteger: a direcional de baixa cobre a ponta de baixo da neutra (ex.: a PUT vendida do strangle). Sobrepor: soma a '
+         'aposta de baixa ao platô.')
+_rg('NV', 'RT', ('sobrepor',), ('vendido_dentro',),
+    dica='O ratio alarga um lado do platô, mas a ponta descoberta dele continua (e soma com a da neutra): use prejuízo máximo nos '
+         'filtros ou uma neutra de risco definido.')
 _rg('NV', 'NC', bloq='No mesmo vencimento vira Iron Condor ou Iron Butterfly — use essas buscas (aba Comuns/Avançadas).')
-_rg('NC', 'CA', ('financiar',))
-_rg('NC', 'CB', ('financiar',))
+_rg('NC', 'CA', ('financiar',),
+    dica='O crédito de alta paga o straddle/strangle comprado: ganha com movimento forte, sobretudo para cima; a perda de quem '
+         'paga fica na queda.')
+_rg('NC', 'CB', ('financiar',),
+    dica='O crédito de baixa paga o straddle/strangle comprado: ganha com movimento forte, sobretudo para baixo; a perda de quem '
+         'paga fica na alta.')
 _rg('NC', 'NC', bloq='Só soma compra de volatilidade: ninguém paga a montagem.')
 _rg('NC', 'DA', bloq='Compra de volatilidade e de direção ao mesmo tempo, sem quem pague a montagem — use Strap (aba Avançadas).')
 _rg('NC', 'DB', bloq='Compra de volatilidade e de direção ao mesmo tempo, sem quem pague a montagem — use Strip (aba Avançadas).')
 _rg('NC', 'RT', bloq='O risco descoberto do ratio pagando compra de volatilidade: o par perde nas duas pontas.')
-_rg('DA', 'DA', ('sobrepor',), ('degrau',))
-_rg('DB', 'DB', ('sobrepor',), ('degrau',))
-_rg('DA', 'CA', ('financiar',), ('degrau',))
-_rg('DB', 'CB', ('financiar',), ('degrau',))
-_rg('DA', 'CB', ('financiar',))
-_rg('DB', 'CA', ('financiar',))
+_rg('DA', 'DA', ('sobrepor',), ('degrau',), edef='degrau', dica='Duas de alta: ' + _ESCADA + '.')
+_rg('DB', 'DB', ('sobrepor',), ('degrau',), edef='degrau', dica='Duas de baixa: ' + _ESCADA + '.')
+_rg('DA', 'CA', ('financiar',), ('degrau',),
+    dica='O crédito de alta (ex.: PUT vendida) paga a compra de alta (CALL, trava): reversão de risco — aposta firme na alta, '
+         'com a perda na queda.')
+_rg('DB', 'CB', ('financiar',), ('degrau',),
+    dica='O crédito de baixa (ex.: CALL vendida) paga a compra de baixa (PUT, trava): aposta firme na queda, com a perda na alta.')
+_rg('DA', 'CB', ('financiar',),
+    dica='O crédito de baixa (CALL vendida acima) paga a compra de alta e põe teto no ganho: vira uma trava ou um collar sintético.')
+_rg('DB', 'CA', ('financiar',),
+    dica='O crédito de alta (PUT vendida abaixo) paga a compra de baixa e põe piso no ganho: vira uma trava de baixa sintética.')
 _rg('DA', 'DB', bloq='Trava de alta débito + trava de baixa débito vira Condor comprado — use a busca Condor (aba Comuns).')
-_rg('CA', 'CA', ('sobrepor',), ('degrau',))
-_rg('CB', 'CB', ('sobrepor',), ('degrau',))
-_rg('CA', 'CB', ('sobrepor',), ('plato',), pdef={'sobre': 0})
-_rg('RT', 'DA', ('proteger',))
-_rg('RT', 'DB', ('proteger',))
-_rg('RT', 'CA', ('financiar',))
-_rg('RT', 'CB', ('financiar',))
+_rg('CA', 'CA', ('sobrepor',), ('degrau',), edef='degrau', dica='Dois créditos de alta: ' + _ESCADA + '.')
+_rg('CB', 'CB', ('sobrepor',), ('degrau',), edef='degrau', dica='Dois créditos de baixa: ' + _ESCADA + '.')
+_rg('CA', 'CB', ('sobrepor',), ('plato',), pdef={'sobre': 0}, edef='plato',
+    dica='Crédito dos dois lados com platô no meio (um strangle/iron condor montado com duas estruturas); o platô mínimo evita '
+         'que as vendidas se cruzem.')
+_rg('RT', 'DA', ('proteger',), pdef={'cob': 100},
+    dica='A direcional de alta cobre a ponta descoberta de cima do ratio de CALL (com ratio de PUT a ponta é a de baixo: use DB).')
+_rg('RT', 'DB', ('proteger',), pdef={'cob': 100},
+    dica='A direcional de baixa cobre a ponta descoberta de baixo do ratio de PUT (com ratio de CALL a ponta é a de cima: use DA).')
+_rg('RT', 'CA', ('financiar',),
+    dica='O crédito de alta ajuda a pagar o ratio; a ponta descoberta do ratio continua — limite o prejuízo nos filtros.')
+_rg('RT', 'CB', ('financiar',),
+    dica='O crédito de baixa ajuda a pagar o ratio; a ponta descoberta do ratio continua — limite o prejuízo nos filtros.')
 _rg('RT', 'RT', bloq='Dobra o risco descoberto.')
 
 
@@ -1308,14 +1367,15 @@ def cz_par_ok(A, B, qa, qb, cz, spot):
                 continue
             for s in (('acima', 'abaixo') if lado == 'qualquer' else (lado,)):
                 longe = spot * (1.45 if s == 'acima' else 0.55)
-                if X['f'](longe) >= 0:
-                    continue                            # X não perde nessa ponta: não há o que proteger
+                if -X['f'](longe) <= max(1.5 * abs(X['net']), 0.01 * spot):
+                    continue                            # X não tem risco aberto nessa ponta (perde no máx. o prêmio): não há o que proteger
                 bes = [b for b in X['bes'] if (b > spot * 0.9 if s == 'acima' else b < spot * 1.1)]
                 if not bes:
                     continue
                 be = max(bes) if s == 'acima' else min(bes)
                 x = be + d if s == 'acima' else be - d
-                if Y['f'](x) > 0 and Y['f'](longe) > 0:
+                # a proteção precisa estar ganhando logo depois do BE e cobrir ao menos `cob`% da perda de X no ponto distante
+                if Y['f'](x) > 0 and qy * Y['f'](longe) >= p.get('cob', 50) / 100 * qx * -X['f'](longe) - 1e-9:
                     ok = True
         if not ok:
             return False
@@ -1383,7 +1443,10 @@ def linha_json(row, spot):
         'partes': row.get('pnomes') or [],
         'ultimo': any(o.get('src') == 'ultimo' for _, o, _ in legs),
         'sig': assinatura(row['legs']),
-        'ks': sorted({o['strike'] for _, o, _ in row['legs']}),
+        'ks': sorted({o['strike'] for _, o, _ in row['legs'] if o['tipo'] != 'ACAO'}),
+        'cz_prop': row.get('cz_prop'),
+        'cz_cmp': ({'pop': [round(v * 100, 1) for v in row['cz_cmp']['pop']], 'rrw': [round(v, 2) for v in row['cz_cmp']['rrw']]}
+                   if row.get('cz_cmp') else None),
         # sem perda nenhuma = arbitragem aparente (quase sempre preço de último negócio defasado)
         'arbitragem': bool(m['perda'] is not None and m['perda'] <= 0.005),
     }

@@ -115,7 +115,9 @@
   <h4>Editar o gráfico e a estrutura aberta</h4>
   <ul>
     <li><strong>Valores no gráfico:</strong> passe o mouse sobre o gráfico para ver o <strong>preço/strike</strong> e o <strong>resultado</strong> (R$ para o lote) naquele ponto; perto de um strike de perna ou de um breakeven o cursor “gruda” nele e mostra o nome do strike.</li>
-    <li><strong>Ocultar linhas das partes:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas) para ocultar/mostrar a linha fina dela no gráfico. A linha amarela da estrutura inteira nunca some.</li>
+    <li><strong>Ligar/desligar uma parte:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas): todas as pernas dela ficam
+      desmarcadas na tabela e a parte sai do gráfico, das métricas e das exportações (Simulador, Cálculos, Pnt, Salvar). Outro clique volta a marcá-las;
+      voltando tudo ao original, a estrutura deixa de ser “editada” e o ajuste fino reaparece. A estrutura sempre mantém ao menos uma perna.</li>
     <li><strong>Editar as pernas direto na tabela (como no Simulador):</strong> cada linha tem C/V, tipo, quantidade, vencimento, strike (lista com os strikes da cadeia) e prêmio. Ao trocar vencimento, tipo ou strike, a série e o prêmio (bid/ask, ou último negócio com o pregão fechado; mid, se marcado) vêm da cadeia. O prêmio digitado à mão é mantido (“manual”). Use <strong>+ Call</strong> / <strong>+ Put</strong> para acrescentar pernas, ✕ para remover e <strong>↺ Restaurar original</strong> para voltar à estrutura da busca. O vencimento de referência do gráfico passa a ser o mais curto entre as pernas. <strong>⟳ Atualizar</strong> reprecifica as pernas pela cadeia.</li>
     <li><strong>Considerar ou não uma perna:</strong> na tabela de pernas, desmarque a caixa “Usar” de uma perna para tirá-la da estrutura. Gráfico, métricas (saldo, lucro/prejuízo, breakevens, POP, valor esperado, vega, margem, GM) e todos os botões (Simulador, Payoff, Cálculos, Pnt, Salvar…) passam a usar só as pernas marcadas. As métricas são recalculadas na tela com a VI ATM; o ajuste fino fica indisponível enquanto houver perna desmarcada.</li>
   </ul>
@@ -559,7 +561,13 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     no vencimento escolhido, até 40 linhas cada. O sistema cruza as linhas de A com as de B, em cada proporção marcada (1:1, 1:2, 2:1), e só calcula os pares que passam
     no <strong>pré-filtro do encaixe</strong>. Os aprovados passam pelos filtros de sempre (custo, prejuízo, POP, retorno/risco, viés, volatilidade) e aparecem
     os <strong>10 melhores</strong> (POP e, no empate, valor esperado), no máximo 3 por montagem de A e 3 por montagem de B, para não repetir a mesma peça.
-    O resumo mostra o funil: pares testados → aprovados no pré-filtro → atendem aos filtros → mostrados.</p>
+    O resumo mostra o funil: pares testados → aprovados no pré-filtro → atendem aos filtros e ganham de cada parte → mostrados.</p>
+  <h4>Só cruzamentos que ganham de cada parte</h4>
+  <p>Marcado por padrão. Um par só fica se for <strong>melhor que cada parte sozinha</strong> em pelo menos um de dois critérios:
+    <strong>POP</strong> ou <strong>retorno/risco na faixa provável</strong> (maior ganho ÷ maior perda entre ±2 desvios). Se o par perde para uma das partes
+    nos dois, montar só aquela parte é melhor — o cruzamento apenas alavancaria a mesma aposta (as perdas se somam na mesma ponta). Na revisão de todos
+    os pares, este filtro tirou de 30% a 50% das linhas, quase todas de estruturas do mesmo sentido empilhadas e de collars que travam o resultado
+    (renda fixa sintética: cruzá-los só piora). No detalhe da estrutura aparece a comparação: POP e retorno/risco do par, de A e de B.</p>
   <h4>Modos de encaixe</h4>
   <p>Cada estrutura é resumida pela sua <strong>zona de lucro</strong> no vencimento, pelos breakevens e pelo sinal das pontas. As zonas são medidas na
     <strong>faixa provável</strong> do vencimento (±2 desvios pela VI ATM, no mínimo ±8%).</p>
@@ -568,7 +576,10 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <tr><td>Sobrepor</td><td>As zonas de lucro se cruzam: os ganhos se somam na faixa comum.</td><td>sobreposição mínima, em % da menor zona (padrão 30%)</td></tr>
     <tr><td>Encadear</td><td>A zona de lucro de B começa onde a de A termina (breakevens encostados): o platô fica mais largo. Só entre estruturas neutras, que têm zona de lucro fechada.</td><td>B acima/abaixo de A; tolerância entre os BEs (0,5% do preço)</td></tr>
     <tr><td>Financiar</td><td>Uma é débito e a outra crédito; o crédito cobre o custo, e a perda de quem paga fica só numa ponta (a escolhida).</td><td>crédito ≥ % do custo (80%); lado do risco de quem paga</td></tr>
-    <tr><td>Proteger</td><td>Uma estrutura perde numa ponta e a outra já está ganhando logo depois do breakeven dela, até o fim dessa ponta.</td><td>ponta protegida; distância máx. do BE (1%); custo da proteção ≤ % do lucro máx. (30%)</td></tr>
+    <tr><td>Proteger</td><td>Uma estrutura tem perda <strong>aberta</strong> numa ponta (mais que o prêmio) e a outra já está ganhando logo depois do breakeven dela e
+      cobre parte dessa perda num movimento de 45% para aquele lado. Proteger a ponta em que a estrutura só perde o prêmio não conta.</td>
+      <td>ponta protegida; distância máx. do BE (1%); custo da proteção ≤ % do lucro máx. (30%); cobertura mínima da ponta (50%; 100% nos pares com ratio,
+      em que a ideia é fechar a ponta descoberta)</td></tr>
   </table>
   <h4>Encaixes específicos (opcionais)</h4>
   <ul>
@@ -599,22 +610,36 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
   </ul>
   <table class="no-datatable">
     <tr><th style="width:22%;">Par</th><th style="width:26%;">Modos</th><th>Encaixes específicos / observação</th></tr>
-    <tr><td>NV × NV</td><td>encadear, sobrepor</td><td>corpo no strike vendido, centros alinhados</td></tr>
+    <tr><td>NV × NV</td><td>sobrepor, encadear</td><td>corpo no strike vendido, centros alinhados</td></tr>
     <tr><td>NV × CA, NV × CB</td><td>sobrepor</td><td>strike vendido dentro / além do BE</td></tr>
     <tr><td>NV × DA, NV × DB</td><td>proteger, sobrepor</td><td>a direcional cobre a ponta do strangle/condor</td></tr>
     <tr><td>NV × RT</td><td>sobrepor</td><td>strike vendido dentro</td></tr>
     <tr><td>NC × CA, NC × CB</td><td>financiar</td><td>o crédito paga o straddle/strangle comprado</td></tr>
-    <tr><td>DA × DA, DB × DB, CA × CA, CB × CB</td><td>sobrepor</td><td>degrau (escada)</td></tr>
+    <tr><td>DA × DA, DB × DB, CA × CA, CB × CB</td><td>sobrepor</td><td>degrau (escada) — já vem marcado</td></tr>
     <tr><td>DA × CA, DB × CB</td><td>financiar</td><td>degrau</td></tr>
     <tr><td>DA × CB, DB × CA</td><td>financiar</td><td>o crédito do outro lado paga a compra e limita o ganho (teto)</td></tr>
     <tr><td>CA × CB</td><td>sobrepor</td><td>platô mínimo (já marcado)</td></tr>
-    <tr><td>RT × DA, RT × DB</td><td>proteger</td><td>cobre a ponta descoberta do ratio</td></tr>
+    <tr><td>RT × DA, RT × DB</td><td>proteger</td><td>cobre a ponta descoberta do ratio (cobertura padrão 100%)</td></tr>
     <tr><td>RT × CA, RT × CB</td><td>financiar</td><td></td></tr>
     <tr><td colspan="3"><strong>Bloqueados:</strong> NV × NC (vira Iron Condor/Butterfly) · NC × NC · NC × DA/DB (compra vol e direção sem quem pague; use Strap/Strip) ·
       NC × RT · DA × DB (vira Condor comprado) · RT × RT (dobra o risco descoberto).</td></tr>
   </table>
+  <p>Ao escolher A e B, a tela mostra a <strong>dica do par</strong> (💡): para que ele serve e o cuidado principal. Resumo da revisão dos pares:</p>
+  <ul>
+    <li><strong>Mesmo sentido</strong> (DA×DA, DB×DB, CA×CA, CB×CB): sem degrau é só alavancar a mesma aposta — o degrau já vem marcado e monta escadas.</li>
+    <li><strong>Neutra vendida com crédito ou ratio</strong> (NV×CA, NV×CB, NV×RT): inclinam ou alargam o platô, mas as perdas da ponta se somam — use prejuízo máximo nos filtros.</li>
+    <li><strong>Proteger</strong> é de um lado só: proteger a PUT vendida do strangle deixa a CALL vendida descoberta (a perda ilimitada de cima continua).
+      Uma trava, de ganho limitado, não fecha uma ponta ilimitada inteira — a cobertura mínima diz quanto da perda precisa sumir.</li>
+    <li><strong>Encadear</strong> (NV×NV) é exigente: os breakevens precisam encostar; sobrepor passou a ser o modo padrão desse par.</li>
+    <li>O <strong>Calendário vendido</strong> saiu da lista: é crédito com formato de V e não forma par com nenhuma família.</li>
+  </ul>
+  <h4>Ajuste fino dos cruzamentos</h4>
+  <p>Como nas combinações prontas: abra uma linha e use o painel 🎯 Ajuste fino (pontos de virada, breakevens, largura, vencimento, custo, prejuízo e POP).
+    A busca refaz o cruzamento com as mesmas duas estruturas, o mesmo encaixe e a proporção da linha, trazendo até 120 linhas de cada estrutura da Busca de Operações,
+    e mostra as variações com o mesmo formato. No ajuste fino o pré-filtro do encaixe não é aplicado (a forma já foi escolhida; os seus limites mandam);
+    o filtro de ganhar das partes continua valendo se estiver marcado.</p>
   <div class="risco">O cruzamento usa os preços e as regras da Busca de Operações para escolher as peças; o resultado conjunto (POP, perda, margem) é recalculado aqui.
-    O ajuste fino não vale para os cruzamentos (o botão “Atualizar” reprecifica as pernas na cadeia).</div>
+    O botão “Atualizar” de um cruzamento reprecifica as pernas na cadeia.</div>
 
   <h3>Filtros da busca</h3>
   <table class="no-datatable">

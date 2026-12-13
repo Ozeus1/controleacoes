@@ -9937,7 +9937,7 @@ def api_complexos(ticker):
     # linhas com o pré-filtro do modo de encaixe e avalia só os pares coerentes.
     cz_a, cz_b = (request.args.get('cz_a') or '').strip(), (request.args.get('cz_b') or '').strip()
     cz_out = None
-    if (cz_a or cz_b) and not refino:
+    if cz_a or cz_b:                                        # no ajuste fino de um cruzamento a tela manda os mesmos parâmetros
         if cz_a not in _cx.CZ_OP or cz_b not in _cx.CZ_OP:
             return jsonify({'error': 'Escolha as duas estruturas do cruzamento.'}), 400
         fa, fb = _cx.CZ_OP[cz_a][1], _cx.CZ_OP[cz_b][1]
@@ -9947,14 +9947,14 @@ def api_complexos(ticker):
         modo = (request.args.get('cz_modo') or regra['modos'][0]).strip()
         if modo not in regra['modos']:
             return jsonify({'error': 'Modo de encaixe não disponível para este par.'}), 400
-        esp = (request.args.get('cz_esp') or '').strip()
+        esp = (request.args.get('cz_esp') if request.args.get('cz_esp') is not None else regra.get('edef') or '').strip()
         if esp and esp not in regra['esp']:
             return jsonify({'error': 'Encaixe específico não disponível para este par.'}), 400
         lado = (request.args.get('cz_lado') or regra['lado'].get(modo) or 'qualquer').strip()
         if lado not in ('qualquer', 'acima', 'abaixo'):
             lado = 'qualquer'
         pz = dict(regra.get('pdef') or {})
-        for k in ('sobre', 'tol', 'fin', 'dist', 'custo', 'tol_esp', 'plato'):
+        for k in ('sobre', 'tol', 'fin', 'dist', 'custo', 'cob', 'tol_esp', 'plato'):
             v = _num('cz_' + k, None)
             if v is not None:
                 pz[k] = max(0.0, v)
@@ -9977,8 +9977,9 @@ def api_complexos(ticker):
         opcoes['__ACAO__'] = {'symbol': ticker, 'strike': round(spot, 2), 'bid': round(spot, 2), 'ask': round(spot, 2),
                               'tipo': 'ACAO', 'exp': exp, 'T': t_front, 'src': 'book', 'vol_fin': 0}
         try:
-            mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi, exp2=exp2)
-            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi, exp2=exp2)
+            n_cz = 120 if refino else 40                    # ajuste fino: mais linhas de cada busca para achar variações
+            mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=n_cz, exp2=exp2)
+            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=n_cz, exp2=exp2)
         except Exception:
             app.logger.exception('api_complexos cruzamento (busca de operações) error for %s', ticker)
             return jsonify({'error': 'Erro ao rodar a Busca de Operações das estruturas escolhidas.'}), 500
@@ -9991,12 +9992,13 @@ def api_complexos(ticker):
                 return jsonify({'error': f'A busca “{nm}” não achou montagens no vencimento {vtxt} '
                                          '(com as regras da Busca de Operações). Escolha outro vencimento ou outra estrutura.',
                                 'expirations': exps_out}), 404
+        dom = request.args.get('cz_dom') != '0'
         params['combos'] = set()
         params['cruzar'] = {'A': mods_a, 'B': mods_b, 'fam_a': fa, 'fam_b': fb, 'modo': modo, 'lado': lado, 'esp': esp,
-                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b}
+                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b, 'dom': dom}
         cz_out = {'a': cz_a, 'b': cz_b, 'nome_a': nome_a, 'nome_b': nome_b, 'modo': modo, 'lado': lado, 'esp': esp,
                   'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b),
-                  'cal': bool(usa_cal)}
+                  'cal': bool(usa_cal), 'dom': dom}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
                                    (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)
@@ -10009,6 +10011,8 @@ def api_complexos(ticker):
     if cz_out is not None:                                  # cruzamento: os 10 melhores, no máx. 3 por montagem de A e 3 por de B
         cz_out['pares'] = params['_info'].get('cz_pares', 0)
         cz_out['aprov'] = params['_info'].get('cz_aprov', 0)
+        cz_out['n_dom'] = params['_info'].get('cz_dom', 0)
+    if cz_out is not None and not refino:
         usa = {}
         for x in rows:
             ka = ('A',) + tuple(sorted(o['symbol'] for s, o, q, i in x['plegs'] if i == 0))
@@ -10020,7 +10024,7 @@ def api_complexos(ticker):
             saida.append(x)
             if len(saida) >= 10:
                 break
-    for x in ([] if cz_out is not None else rows):          # diversidade: no máximo 60 por combinação
+    for x in ([] if (cz_out is not None and not refino) else rows):     # diversidade: no máximo 60 por combinação
         n = por_combo.get(x['cid'], 0)
         if n >= (300 if refino else 60):
             continue

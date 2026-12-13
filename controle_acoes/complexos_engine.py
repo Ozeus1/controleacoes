@@ -93,11 +93,14 @@ def iv(S, K, T, r, prem, call):
 
 def _payoff_fn(legs, spot, r, t_front, sig_default):
     """f(S) por ação no vencimento mais curto. Pernas de vencimento mais longo são marcadas por Black-Scholes
-    com a VI da própria série (ou a do ativo)."""
+    com a VI da própria série (ou a do ativo). Perna de ação (tipo 'ACAO', preço = spot) vale S."""
     parts = []
     for side, o, q in legs:
         sg = 1 if side == 'C' else -1
         px = o['ask'] if side == 'C' else o['bid']
+        if o['tipo'] == 'ACAO':
+            parts.append((sg * q, 0.0, None, 0.0, None, px))
+            continue
         call = o['tipo'] == 'CALL'
         rem = (o['T'] - t_front) if o['T'] > t_front + 1e-9 else 0.0
         v = None
@@ -109,7 +112,10 @@ def _payoff_fn(legs, spot, r, t_front, sig_default):
     def f(S):
         tot = 0.0
         for w, K, call, rem, v, px in parts:
-            val = bs(S, K, rem, v, call, r) if rem > 0 else (max(0.0, S - K) if call else max(0.0, K - S))
+            if call is None:
+                val = S
+            else:
+                val = bs(S, K, rem, v, call, r) if rem > 0 else (max(0.0, S - K) if call else max(0.0, K - S))
             tot += w * (val - px)
         return tot
     return f
@@ -120,7 +126,8 @@ def vega_legs(legs, spot, r, sig):
     Positivo = compra volatilidade (ganha se a VI subir); negativo = vende volatilidade."""
     tot = 0.0
     for s, o, q in legs:
-        tot += (1 if s == 'C' else -1) * q * vega_bs(spot, o['strike'], o['T'], sig, r)
+        if o['tipo'] != 'ACAO':
+            tot += (1 if s == 'C' else -1) * q * vega_bs(spot, o['strike'], o['T'], sig, r)
     return tot
 
 
@@ -162,7 +169,7 @@ def avalia(legs, spot, r, sig, t_front, ev_pts, calendario=False, f=None):
         pts = [0.01] + ks + [ks[-1] * 1.5 + 1]
     vals = [f(s) for s in pts]
     slope = f(pts[-1] + 1.0) - vals[-1]
-    cred = sum((o['bid'] if s == 'V' else -o['ask']) * q for s, o, q in legs)
+    cred = sum((o['bid'] if s == 'V' else -o['ask']) * q for s, o, q in legs if o['tipo'] != 'ACAO')
     ilim_g, ilim_p = slope > 1e-6, slope < -1e-6
     mx, mn = max(vals), min(vals)
     lucro = None if ilim_g else mx
@@ -201,7 +208,9 @@ def avalia(legs, spot, r, sig, t_front, ev_pts, calendario=False, f=None):
 
     mC = mP = 0.0
     for s, o, q in legs:
-        if s == 'V':
+        if s == 'V' and o['tipo'] == 'ACAO':
+            mC += q * spot                              # venda de ação a descoberto: garantia ≈ o valor do papel
+        elif s == 'V':
             m = q * (0.15 * spot + o['bid'])
             if o['tipo'] == 'CALL':
                 mC += m
@@ -222,8 +231,10 @@ def avalia(legs, spot, r, sig, t_front, ev_pts, calendario=False, f=None):
 # ── módulos ───────────────────────────────────────────────────────────────
 
 def _mod(legs):
-    net = sum((o['bid'] if s == 'V' else -o['ask']) * q for s, o, q in legs)
-    ks = [o['strike'] for _, o, _ in legs]
+    """Módulo = pernas + saldo (crédito > 0). A perna de ação (tipo 'ACAO') fica fora do saldo: o papel entra pelo spot e o
+    saldo da montagem é o das opções."""
+    net = sum((o['bid'] if s == 'V' else -o['ask']) * q for s, o, q in legs if o['tipo'] != 'ACAO')
+    ks = [o['strike'] for _, o, _ in legs if o['tipo'] != 'ACAO'] or [o['strike'] for _, o, _ in legs]
     return {'legs': legs, 'net': net, 'lo': min(ks), 'hi': max(ks)}
 
 
@@ -1034,13 +1045,18 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
         for qa, qb in cz['props']:
             for Ma, A_ in PA:
                 for Mb, B_ in PB:
+                    # a mesma montagem dos dois lados (só multiplica) ou a mesma série/ação comprada de um lado e vendida do
+                    # outro (as pernas se anulam) não é par
+                    if Ma is Mb or _merge(Ma, Mb) is None:
+                        continue
                     info['cz_pares'] += 1
                     if not cz_par_ok(A_, B_, qa, qb, cz, spot):
                         continue
                     info['cz_aprov'] += 1
                     ma = dict(_escala(Ma, qa), nome=('%d× ' % qa if qa > 1 else '') + Ma['nome'])
                     mb = dict(_escala(Mb, qb), nome=('%d× ' % qb if qb > 1 else '') + Mb['nome'])
-                    tenta(0, 'neutro', [ma, mb], ' (%d:%d)' % (qa, qb), sub='%s + %s (%d:%d)' % (Ma['nome'], Mb['nome'], qa, qb))
+                    tenta(0, 'neutro', [ma, mb], ' (%d:%d)' % (qa, qb), calendario=bool(Ma.get('cal') or Mb.get('cal')),
+                          sub='%s + %s (%d:%d)' % (Ma['nome'], Mb['nome'], qa, qb))
 
     return rows, contagem
 
@@ -1057,7 +1073,7 @@ CZ_FAM = {
     'RT': 'Ratio (uma cauda descoberta)',
 }
 
-# (op da Busca de Operações, nome, família). Fase 1: sem as estruturas com ação, as de dois vencimentos, box e sintéticos.
+# (op da Busca de Operações, nome, família). Fora: box e sintéticos (sem formato de lucro próprio para cruzar).
 CZ_OPS = [
     ('call_seco', 'CALL a seco', 'DA'), ('trava_alta', 'Trava de alta débito', 'DA'), ('seagull', 'Seagull (Gaivota)', 'DA'),
     ('seagull_alta', 'Seagull de alta (Δ)', 'DA'), ('adj_call_seagull', 'Seagull alta ajustada', 'DA'),
@@ -1082,8 +1098,32 @@ CZ_OPS = [
     ('slide_estrutural', 'Slide estrutural c/ CALL', 'RT'), ('slide_estrutural_put', 'Slide estrutural c/ PUT', 'RT'),
     ('monster_slide', 'Monster Slide', 'RT'), ('broken_wings_short_put', 'Broken Wings Short Put', 'RT'),
     ('broken_wings_short_call', 'Broken Wings Short Call', 'RT'),
+    ('strangle_cobertura', 'Strangle de Cobertura', 'NC'),
 ]
-CZ_OP = {op: (nome, fam) for op, nome, fam in CZ_OPS}
+# Com ação: o papel entra pelo spot e a família sai do formato equivalente em opções (ação + PUT = CALL; ação − CALL = PUT vendida…).
+CZ_OPS_ACAO = [
+    ('collar', 'Collar (ação + PUT − CALL)', 'DA'), ('protective_put', 'Protective Put (ação + PUT)', 'DA'),
+    ('collar_baixa', 'Collar de baixa', 'DB'),
+    ('venda_coberta', 'Venda coberta (ação − CALL)', 'CA'),
+    ('covered_put', 'Covered Put (−ação − PUT)', 'CB'),
+]
+# Dois vencimentos (curto → longo): família pelo FORMATO no vencimento curto (pernas longas marcadas por Black-Scholes), não
+# pela intenção — calendário de alta/baixa e Booster têm formato de tenda (perdem nas duas pontas) e entram como neutra vendida.
+CZ_OPS_CAL = [
+    ('calendar_spread', 'Calendário', 'NV'), ('neutral_calendar', 'Calendário neutro', 'NV'),
+    ('double_calendar', 'Double Calendar', 'NV'), ('double_diagonal', 'Double Diagonal', 'NV'),
+    ('bull_calendar', 'Calendário de alta', 'NV'), ('bear_calendar', 'Calendário de baixa', 'NV'),
+    ('booster_leao_call', 'Booster Leão CALL', 'NV'), ('booster_leao_put', 'Booster Leão PUT', 'NV'),
+    ('straddle_strangle_swap', 'Straddle × Strangle (swap)', 'NV'), ('straddle_ha_dual', 'Straddle HA duplo', 'NV'),
+    ('diagonal_spread', 'Diagonal', 'DA'), ('pmcc', 'PMCC (Poor Man’s Covered Call)', 'DA'),
+    ('bull_straddle_ha', 'Straddle HA de alta', 'DA'),
+    ('pmcp', 'PMCP (Poor Man’s Covered Put)', 'DB'), ('bear_straddle_ha', 'Straddle HA de baixa', 'DB'),
+    ('straddle_long_put', 'Straddle + PUT longa', 'CB'),
+    ('short_call_calendar', 'Calendário vendido (CALL)', 'NC'),
+]
+CZ_GRUPO = dict([(op, 'acao') for op, _, _ in CZ_OPS_ACAO] + [(op, 'cal') for op, _, _ in CZ_OPS_CAL])
+CZ_OPS = CZ_OPS + CZ_OPS_ACAO + CZ_OPS_CAL
+CZ_OP = {op: (nome, fam, CZ_GRUPO.get(op) == 'cal') for op, nome, fam in CZ_OPS}
 
 CZ_MODOS = {
     'sobrepor': 'Sobrepor — as zonas de lucro se cruzam e os ganhos se somam na faixa comum',
@@ -1164,6 +1204,9 @@ def _cz_perfil(m, spot, r, t, sig):
     f = _payoff_fn(legs, spot, r, t, sig)
     ks = sorted({o['strike'] for _, o, _ in legs})
     pts = [0.01] + ks + [ks[-1] * 1.5 + 1]
+    if any(o['T'] > t + 1e-9 for _, o, _ in legs):     # perna de vencimento longo (BS): curva não é linear entre strikes
+        lo_, hi_ = spot * 0.35, spot * 2.2
+        pts = sorted(set(pts + [lo_ + (hi_ - lo_) * i / 160 for i in range(161)]))
     vals = [f(s) for s in pts]
     slope = f(pts[-1] + 1.0) - vals[-1]
     bes = []
@@ -1188,12 +1231,12 @@ def _cz_perfil(m, spot, r, t, sig):
             alvo.append([lo, b])
     qv = {}
     for s, o, q in legs:
-        if s == 'V':
+        if s == 'V' and o['tipo'] != 'ACAO':
             qv[o['strike']] = qv.get(o['strike'], 0) + q
     corpo = max(qv, key=lambda k: (qv[k], -abs(k - spot))) if qv else None
     return {'f': f, 'pos': pos, 'neg': neg, 'bes': sorted(bes), 'net': m['net'],
             'lucro': _INF if slope > 1e-9 else max(vals), 'corpo': corpo,
-            'vend': sorted(qv), 'comp': sorted({o['strike'] for s, o, _ in legs if s == 'C'}),
+            'vend': sorted(qv), 'comp': sorted({o['strike'] for s, o, _ in legs if s == 'C' and o['tipo'] != 'ACAO'}),
             'vend_put': sorted({o['strike'] for s, o, _ in legs if s == 'V' and o['tipo'] == 'PUT'}),
             'vend_call': sorted({o['strike'] for s, o, _ in legs if s == 'V' and o['tipo'] == 'CALL'})}
 

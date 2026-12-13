@@ -582,7 +582,21 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
   <h4>Famílias e pares</h4>
   <p>Cada estrutura pertence a uma família, pela forma do payoff: <strong>DA</strong> direcional comprada de alta · <strong>DB</strong> de baixa ·
     <strong>CA</strong> crédito de alta · <strong>CB</strong> crédito de baixa · <strong>NV</strong> neutra vendida (platô no meio) · <strong>NC</strong> neutra comprada (V) ·
-    <strong>RT</strong> ratio com uma ponta descoberta. Estruturas com ação, de dois vencimentos, box e sintéticas ficam para a próxima fase.</p>
+    <strong>RT</strong> ratio com uma ponta descoberta. Box e sintéticos ficam fora (não têm formato de lucro próprio para cruzar). O Strangle de Cobertura (🦁) entra como NC.</p>
+  <h4>Estruturas com ação (📈) e de dois vencimentos (📅)</h4>
+  <ul>
+    <li><strong>Com ação</strong> — Collar, Protective Put, Collar de baixa, Venda coberta e Covered Put. A família vem do formato equivalente em opções:
+      ação + PUT = CALL comprada (DA); ação − CALL = PUT vendida (CA); collar = trava de alta (DA); collar de baixa = trava de baixa (DB);
+      −ação − PUT = CALL vendida (CB). O papel entra <strong>pelo spot</strong> e o gráfico, o lucro, o prejuízo e a POP são os da posição inteira;
+      já o <strong>saldo da montagem</strong> (crédito/débito, e o filtro de custo) conta <strong>só as opções</strong> — como se você já tivesse o papel.
+      Na tabela de pernas a linha AÇÃO aceita o seu preço médio (coluna Prêmio). Ação comprada num lado e vendida no outro se anula: o par não é montado.</li>
+    <li><strong>Dois vencimentos</strong> — Calendário (e neutro, de alta, de baixa), Double Calendar, Diagonal, Double Diagonal, PMCC, PMCP, Booster Leão (CALL e PUT),
+      Straddle × Strangle, Straddle HA (alta, baixa, duplo), Straddle + PUT longa e Calendário vendido. Usam o par <strong>Vencimento → 2º vencimento</strong> da
+      tela (o campo aparece quando A ou B é de dois vencimentos), com as regras de montagem da Busca de Operações nesse par.
+      A família sai do <strong>formato no vencimento curto</strong>, com as pernas longas marcadas por Black-Scholes, e não da intenção da estrutura:
+      calendário de alta/baixa e Booster têm formato de tenda (perdem nas duas pontas) e entram como NV; Straddle + PUT longa ganha na queda e no meio (CB);
+      Calendário vendido tem formato de V (NC). Assimetric Wings fica fora (escolhe o próprio vencimento longo).</li>
+  </ul>
   <table class="no-datatable">
     <tr><th style="width:22%;">Par</th><th style="width:26%;">Modos</th><th>Encaixes específicos / observação</th></tr>
     <tr><td>NV × NV</td><td>encadear, sobrepor</td><td>corpo no strike vendido, centros alinhados</td></tr>

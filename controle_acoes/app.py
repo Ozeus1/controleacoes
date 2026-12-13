@@ -5897,8 +5897,8 @@ def api_busca_operacoes(ticker):
         # Toggle desmarcado, ou não há semanais na janela → apenas mensais
         selected_exps = monthly_lim
         mode = 'mensal'
-    if _pool:
-        selected_exps = [e for e in all_exps if e == _pool['exp']]
+    if _pool:                                   # chamada interna (Complexos › Cruzar): só o(s) vencimento(s) pedido(s)
+        selected_exps = [e for e in all_exps if e in (_pool['exp'], _pool.get('exp2'))]
 
     def _diversify(rows_list, key_fn, per_key=2, limit=10):
         """Evita linhas quase idênticas: no máx. per_key linhas por perna-âncora."""
@@ -6079,7 +6079,11 @@ def api_busca_operacoes(ticker):
                     continue
                 pairs.append((selected_exps[i], selected_exps[j], dc_s, dc_l))
         pairs = pairs[:4]
-        if op in _BOOSTER:
+        if _pool:                              # Cruzar estruturas: o par curto→longo é o que o usuário escolheu
+            _e1, _e2 = _pool['exp'], _pool.get('exp2')
+            pairs = [(_e1, _e2, (_date.fromisoformat(_e1) - today).days, (_date.fromisoformat(_e2) - today).days)] \
+                if (_e2 and _e2 > _e1 and op not in _ASYM) else []
+        if op in _BOOSTER and not _pool:
             # Pares (semanal, mensal) do Booster Leão: a trava ITM→ATM é montada no PRÓXIMO mensal e no mensal SEGUINTE
             # (dois blocos de resultado), sempre com a venda no mesmo semanal — o primeiro semanal com no mínimo 6 dias
             # úteis até o vencimento (contando hoje), anterior ao próximo mensal; é o prazo para a venda "pagar a conta".
@@ -6097,7 +6101,7 @@ def api_busca_operacoes(ticker):
                         pairs.append((w_exp, m2, (_date.fromisoformat(w_exp) - today).days,
                                       (_date.fromisoformat(m2) - today).days))
                     break
-        if op in _ASYM:
+        if op in _ASYM and not _pool:
             # Blocos: próximo mensal e mensal seguinte (as PUTs ATM vendidas). O vencimento da PUT comprada é escolhido por
             # linha (o mais longo possível que o crédito paga); exp_l/dc_l aqui são só provisórios (corrigidos depois).
             _mens = [e for e in all_exps if _is_monthly_cal(e) and (_date.fromisoformat(e) - today).days >= 1]
@@ -6462,7 +6466,7 @@ def api_busca_operacoes(ticker):
                 rows.sort(key=lambda x: (-x['max_gain'], -x['net']))
             else:
                 rows.sort(key=lambda x: -(x['ratio'] or 0))
-            rows = rows[:8]
+            rows = rows[:(_pool['n'] if _pool else 8)]
             if op in _ASYM and rows:           # cabeçalho do bloco: vencimento longo da melhor linha
                 exp_l = rows[0]['exp_long']
                 dc_l = (_date.fromisoformat(exp_l) - today).days
@@ -9531,15 +9535,19 @@ def complexos():
     ranking_vol = _ranking_dropdown_rows(current_user.id)
     off = _complexos_desligados(current_user.id)
     combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
-    cz = {'ops': [{'op': op, 'nome': nm, 'fam': fam} for op, nm, fam in _cx.CZ_OPS], 'fam': _cx.CZ_FAM,
+    cz = {'ops': [{'op': op, 'nome': nm, 'fam': fam, 'g': _cx.CZ_GRUPO.get(op, '')} for op, nm, fam in _cx.CZ_OPS],
+          'fam': _cx.CZ_FAM,
           'regras': _cx.CZ_REGRAS, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP}
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos, cz=cz)
 
 
 def _cz_legs(op, r):
     """Pernas (símbolo, quantidade com sinal: + compra, − venda) de uma linha da Busca de Operações — o mesmo mapeamento
-    que a tela faz para abrir na Cadeia de Opções (cadeiaLegs). Linha com ação (STOCK) ou formato desconhecido → []."""
+    que a tela faz para abrir na Cadeia de Opções (cadeiaLegs). A perna de ação vem como ('__ACAO__', q); formato
+    desconhecido → []."""
     x = r.get
+    if op in ('collar', 'collar_baixa'):
+        return [('__ACAO__', 1), (x('put_symbol'), 1), (x('call_symbol'), -1)]
     if op == 'iron_condor':
         return [(x('put_buy_symbol'), 1), (x('put_sell_symbol'), -1), (x('call_sell_symbol'), -1), (x('call_buy_symbol'), 1)]
     if op in ('fence_alavancada', 'seagull_alavancada'):
@@ -9570,17 +9578,22 @@ def _cz_legs(op, r):
     if isinstance(x('legs'), list):
         out = []
         for l in r['legs']:
-            if str(l.get('tp') or '').upper() == 'STOCK' or not l.get('sym'):
+            if str(l.get('tp') or '').upper() == 'STOCK':
+                out.append(('__ACAO__', l.get('q') or 0))
+                continue
+            if not l.get('sym'):
                 return []
             out.append((l['sym'], l.get('q') or 0))
         return out
     return []
 
 
-def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40):
-    """Roda a Busca de Operações da estrutura `op` (com as regras de montagem dela) só no vencimento `exp`, reaproveitando a
-    cadeia já baixada, e devolve as linhas como módulos do complexos_engine, repreçados pela cadeia `opcoes` (símbolo → opção)."""
+def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40, exp2=None):
+    """Roda a Busca de Operações da estrutura `op` (com as regras de montagem dela) só no vencimento `exp` (e, nas de dois
+    vencimentos, no par exp → exp2), reaproveitando a cadeia já baixada, e devolve as linhas como módulos do complexos_engine,
+    repreçados pela cadeia `opcoes` (símbolo → opção). A perna de ação entra pelo spot (opcoes['__ACAO__'])."""
     import complexos_engine as _cx
+    cal = _cx.CZ_OP[op][2]
     usuario = current_user._get_current_object()
     qs = {'op': op, 'weekly': '1', 'days': '180'}
     if usar_brapi:
@@ -9588,7 +9601,7 @@ def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40):
     fn = getattr(api_busca_operacoes, '__wrapped__', api_busca_operacoes)     # o login já foi conferido nesta requisição
     with app.test_request_context('/api/busca-operacoes/' + ticker, query_string=qs):
         g._login_user = usuario
-        g._bo_pool = {'opt_list': opt_list, 'exp': exp, 'n': n, 'spot': spot}
+        g._bo_pool = {'opt_list': opt_list, 'exp': exp, 'exp2': exp2 if cal else None, 'n': n, 'spot': spot}
         try:
             resp = fn(ticker)
         finally:
@@ -9598,7 +9611,7 @@ def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40):
     data = resp.get_json(silent=True) or {}
     out, vistos = [], set()
     for e in data.get('expirations') or []:
-        if e.get('exp') != exp:
+        if e.get('exp') != exp or (cal and e.get('exp_long') != exp2):
             continue
         for row in e.get('rows') or []:
             ml = []
@@ -9613,13 +9626,13 @@ def _cz_busca_mods(op, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=40):
                     ml = None
                     break
                 ml.append((s, o, abs(q)))
-            if not ml:
+            if not ml or all(o['tipo'] == 'ACAO' for _, o, _ in ml):
                 continue
             key = tuple(sorted((s, o['symbol'], q) for s, o, q in ml))
             if key in vistos:
                 continue
             vistos.add(key)
-            out.append(dict(_cx._mod(ml), nome=_cx.CZ_OP[op][0]))
+            out.append(dict(_cx._mod(ml), nome=_cx.CZ_OP[op][0], cal=any(o['exp'] != exp for _, o, _ in ml)))
     return out[:n]                                          # algumas buscas (slide) não passam pelo corte de linhas
 
 
@@ -9954,24 +9967,36 @@ def api_complexos(ticker):
             if (a_, b_) in ((1, 1), (1, 2), (2, 1)) and (a_, b_) not in props:
                 props.append((a_, b_))
         props = props or [(1, 1)]
-        opcoes = {o['symbol']: o for tp in ('CALL', 'PUT') for o in by_exp[exp][tp]}
+        usa_cal = _cx.CZ_OP[cz_a][2] or _cx.CZ_OP[cz_b][2]
+        if usa_cal and not exp2:
+            return jsonify({'error': 'Estrutura de dois vencimentos: não há 2º vencimento depois do escolhido.',
+                            'expirations': exps_out}), 404
+        opcoes = {o['symbol']: o for e_ in ((exp, exp2) if usa_cal else (exp,)) for tp in ('CALL', 'PUT')
+                  for o in by_exp[e_][tp]}
+        # perna de ação: entra pelo spot; o saldo da montagem (crédito/débito) conta só as opções
+        opcoes['__ACAO__'] = {'symbol': ticker, 'strike': round(spot, 2), 'bid': round(spot, 2), 'ask': round(spot, 2),
+                              'tipo': 'ACAO', 'exp': exp, 'T': t_front, 'src': 'book', 'vol_fin': 0}
         try:
-            mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi)
-            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi)
+            mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi, exp2=exp2)
+            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi, exp2=exp2)
         except Exception:
             app.logger.exception('api_complexos cruzamento (busca de operações) error for %s', ticker)
             return jsonify({'error': 'Erro ao rodar a Busca de Operações das estruturas escolhidas.'}), 500
         nome_a, nome_b = _cx.CZ_OP[cz_a][0], _cx.CZ_OP[cz_b][0]
-        for nm, ms in ((nome_a, mods_a), (nome_b, mods_b)):
+        for op_, nm, ms in ((cz_a, nome_a, mods_a), (cz_b, nome_b, mods_b)):
             if not ms:
-                return jsonify({'error': f'A busca “{nm}” não achou montagens no vencimento {exp[8:10]}/{exp[5:7]}/{exp[:4]} '
+                vtxt = f'{exp[8:10]}/{exp[5:7]}/{exp[:4]}'
+                if _cx.CZ_OP[op_][2]:
+                    vtxt = f'par {vtxt} → {exp2[8:10]}/{exp2[5:7]}/{exp2[:4]}'
+                return jsonify({'error': f'A busca “{nm}” não achou montagens no vencimento {vtxt} '
                                          '(com as regras da Busca de Operações). Escolha outro vencimento ou outra estrutura.',
                                 'expirations': exps_out}), 404
         params['combos'] = set()
         params['cruzar'] = {'A': mods_a, 'B': mods_b, 'fam_a': fa, 'fam_b': fb, 'modo': modo, 'lado': lado, 'esp': esp,
                             'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b}
         cz_out = {'a': cz_a, 'b': cz_b, 'nome_a': nome_a, 'nome_b': nome_b, 'modo': modo, 'lado': lado, 'esp': esp,
-                  'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b)}
+                  'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b),
+                  'cal': bool(usa_cal)}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
                                    (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)

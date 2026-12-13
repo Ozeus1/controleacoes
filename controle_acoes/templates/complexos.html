@@ -805,7 +805,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
           '<td>' + sel('cx-leg-tp', li, optv('CALL', 'CALL', l.tipo === 'CALL') + optv('PUT', 'PUT', l.tipo === 'PUT')) + '</td>' +
           '<td><input type="number" step="1" min="0" class="cx-leg-in cx-leg-q" data-i="' + li + '" value="' + (Math.round(l.qty * q * 100) / 100) + '"></td>' +
           '<td>' + sel('cx-leg-ex', li, ex.map(function(e) { return optv(e, rotuloExp(e), e === l.exp); }).join('')) + '</td>' +
-          '<td>' + sel('cx-leg-k', li, ks.map(function(k) { return optv(k, 'R$ ' + fmt(k) + (k === near ? ' (próximo do spot)' : ''), Math.abs(k - l.strike) < 0.005); }).join('')) + '</td>' +
+          '<td>' + sel('cx-leg-k', li, ks.map(function(k) { return optK(l, k, k === near, Math.abs(k - l.strike) < 0.005); }).join('')) + '</td>' +
           '<td>' + l.symbol + '</td>' +
           '<td><input type="number" step="0.01" min="0" class="cx-leg-in cx-leg-p" data-i="' + li + '" value="' + fmt(l.preco).replace(/\./g, '').replace(',', '.') + '"> <span class="mut">(' + fonte + ')</span></td>' +
           '<td class="' + (l.acao === 'C' ? 'neg' : 'pos') + '">' + brl(l.preco * l.qty * q) + '</td>' +
@@ -906,6 +906,14 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var arr = CH && CH.pronta && CH.exps[l.exp] ? CH.exps[l.exp][l.tipo] : [], ks = arr.map(function(o) { return o.strike; });
     if (!ks.some(function(k) { return Math.abs(k - l.strike) < 0.005; })) ks.push(l.strike);
     return ks.sort(function(a, b) { return a - b; });
+  }
+  // opção da lista de strikes: strike · último · bid · ask · mid · teórico (Black-Scholes com a VI ATM); o strike ATM fica destacado
+  function optK(l, k, atm, on) {
+    var o = achaOpt(l.exp, l.tipo, k), n = function(x) { return x ? fmt(x) : '—'; };
+    var T = Math.max(0, (D.dc + dias(D.exp, l.exp))) / 365, teo = bs(D.spot, k, T, (D.sig || 30) / 100, l.tipo === 'CALL');
+    var b = o ? o.bid_eff : null, a = o ? o.ask_eff : null, mid = (a && b) ? (a + b) / 2 : (o ? o.mid : null);
+    var txt = (atm ? '◆ ATM ' : '') + 'R$ ' + fmt(k) + (o ? '  ·  últ ' + n(o.close) + '  ·  bid ' + n(b) + '  ·  ask ' + n(a) + '  ·  mid ' + n(mid) : '') + '  ·  teór ' + fmt(teo);
+    return '<option value="' + k + '"' + (on ? ' selected' : '') + (atm ? ' style="background:#1e3a8a;color:#fff;font-weight:700;"' : '') + '>' + txt + '</option>';
   }
   function ehMensal(e) {
     var x = ((D && D.expirations) || []).filter(function(y) { return y.exp === e; })[0]; if (x) return !!x.mensal;

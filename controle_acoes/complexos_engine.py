@@ -46,8 +46,6 @@ COMBOS = {
     29: ('CALL ou PUT comprada financiada por straddle ATM vendido', '+CALL ou +PUT (strike livre) + −PUT −CALL no strike mais perto do spot'),
     32: ('Straddle ATM comprado financiado por CALL ou PUT vendida', '+CALL +PUT no strike mais perto do spot, pagos pela venda de uma CALL (1ª busca) ou de uma PUT (2ª busca)'),
     33: ('Strangle comprado financiado por CALL ou PUT vendida', '+PUT Kp +CALL Kc (Kp < Kc), pagos pela venda de uma PUT ou de uma CALL'),
-    31: ('Escada zig zag de CALLs', 'três borboletas de CALLs encadeadas: +1 K1 −2 K2 +2 K3 −2 K4 +2 K5 −2 K6 +1 K7 (a curva sobe e desce em degraus)'),
-    30: ('Borboletas encadeadas (breakevens coincidentes)', 'duas borboletas de PUTs (ou de CALLs) que dividem a asa do meio: +1 K1 −2 K2 +2 K3 −2 K4 +1 K5; os corpos vendidos K2 e K4 não coincidem'),
 }
 
 # trava → (viés, nome)
@@ -892,35 +890,6 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 for o in _pd(otm, K, 20, lambda q: q['strike']) + _pd(itm, K, 6, lambda q: q['strike']):
                     mo = dict(_mod([('C', o, 1)]), nome=tipo + ' a seco')
                     tenta(29, v, [mo, S_], ' (' + tipo + ' + straddle ATM vendido)', sub=tipo + ' comprada + straddle ATM vendido')
-    # 30 · duas borboletas encadeadas: a ponta de cima da inferior é a ponta de baixo da superior (toques com zero coincidem),
-    #      corpos vendidos em strikes diferentes → +1 K1 −2 K2 +2 K3 −2 K4 +1 K5
-    if quer(30):
-        for tipo, lst in (('PUT', puts), ('CALL', calls)):
-            bfs = _pt(_borboletas(lst, wmax), spot, 400)
-            por_lo = {}
-            for b in bfs:
-                por_lo.setdefault(round(b['lo'], 2), []).append(b)
-            for A in bfs:
-                for B in por_lo.get(round(A['hi'], 2), []):
-                    if not livre and B['hi'] - A['lo'] > 2 * wmax + 1e-9:
-                        continue
-                    nA = dict(A, nome='Borboleta de ' + tipo + 's inferior')
-                    nB = dict(B, nome='Borboleta de ' + tipo + 's superior')
-                    tenta(30, 'neutro', [nA, nB], ' (' + tipo + 's)', sub='Borboletas de ' + tipo + 's encadeadas')
-    # 31 · Escada zig zag de CALLs: três borboletas de CALLs encadeadas (dividem as asas) → +1 −2 +2 −2 +2 −2 +1; a curva sobe e desce em zig zag
-    if quer(31):
-        bfs = _pt(_borboletas(calls, wmax), spot, 400)
-        por_lo = {}
-        for b in bfs:
-            por_lo.setdefault(round(b['lo'], 2), []).append(b)
-        for A in bfs:
-            for B in por_lo.get(round(A['hi'], 2), []):
-                for C in por_lo.get(round(B['hi'], 2), []):
-                    if not livre and C['hi'] - A['lo'] > 2 * wmax + 1e-9:
-                        continue
-                    tenta(31, 'neutro', [dict(A, nome='Zig zag · borboleta 1'), dict(B, nome='Zig zag · borboleta 2'), dict(C, nome='Zig zag · borboleta 3')],
-                          '', sub='Escada zig zag de CALLs')
-
     # 32/33 · straddle (ATM) ou strangle COMPRADO financiado pela venda de uma CALL (1ª busca) ou de uma PUT (2ª busca)
     def comprado_financiado(cid, so_straddle):
         todos = _strangles(puts, calls, spot, wmax, False, livre, cp(80))

@@ -75,7 +75,9 @@
     <a href="#c28">#28 CALL ou PUT comprada financiada por trava de crédito</a><br>
     <a href="#c29">#29 CALL ou PUT comprada financiada por straddle ATM vendido</a><br>
     <a href="#c32">#32 Straddle ATM comprado financiado por CALL ou PUT vendida</a><br>
-    <a href="#c33">#33 Strangle comprado financiado por CALL ou PUT vendida</a>
+    <a href="#c33">#33 Strangle comprado financiado por CALL ou PUT vendida</a><br>
+    <a href="#c34">#34 Seagull alavancada + trava</a><br>
+    <a href="#c35">#35 Fence alavancada + trava</a>
   </div>
 
   <h3 id="metricas">Como ler as métricas</h3>
@@ -508,6 +510,25 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <li><strong>Quando usar:</strong> espera de movimento direcional forte com direção incerta, mas com um lado considerado menos provável.</li>
   </ul>
   <div class="risco">Prejuízo máximo e margem variam muito conforme o strike vendido; confira os números de cada linha.</div>
+
+  <h3 id="c34">#34 Seagull alavancada + trava <span class="tag alta">ALTA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="34"></div>
+  <span class="mont">Seagull alavancada:  VENDE 1 PUT no 2º strike ITM (acima do spot) · N × (COMPRA CALL K · VENDE CALL K+2)
++ 1 trava de alta ou de baixa (crédito ou débito)</span>
+  <p><strong>Ideia:</strong> a mesma regra da Busca de Operações: o prêmio alto da PUT ITM vendida paga N travas de alta com CALLs de asa fixa de 2 pontos,
+    N = piso(prêmio da PUT ÷ custo da trava) — o máximo de travas que o crédito cobre. A CALL comprada fica entre 98% e 105% do spot.
+    A trava extra ajusta o formato: uma trava de crédito aumenta o crédito/protege um lado; uma de débito alonga o ganho.</p>
+  <ul><li><strong>Quando usar:</strong> alta esperada até o limite das travas, aceitando ficar exercido (comprado no ativo) na queda.</li></ul>
+  <div class="risco">Abaixo do strike da PUT vendida a perda cresce com a queda (exercício), parcialmente coberta só se a trava extra for de PUTs.</div>
+
+  <h3 id="c35">#35 Fence alavancada + trava <span class="tag baixa">BAIXA</span><span class="tag cred">CUSTO BAIXO</span></h3>
+  <div class="cxa-ex" data-ex="35"></div>
+  <span class="mont">Fence alavancada:  VENDE 1 CALL no 2º strike ITM (abaixo do spot) · N × (COMPRA PUT K · VENDE PUT K−2)
++ 1 trava de alta ou de baixa (crédito ou débito)</span>
+  <p><strong>Ideia:</strong> o espelho do #34: o prêmio da CALL ITM vendida paga N travas de baixa com PUTs de asa fixa de 2 pontos (PUT comprada entre 95% e 102% do spot),
+    N = piso(prêmio da CALL ÷ custo da trava). A trava extra ajusta o formato.</p>
+  <ul><li><strong>Quando usar:</strong> queda esperada até o limite das travas; com a ação em carteira, a CALL vendida fica coberta.</li></ul>
+  <div class="risco">Sem a ação, a CALL vendida fica descoberta: perda ilimitada na alta (a não ser que a trava extra seja de CALLs compradas acima).</div>
   <div class="risco">Perda máxima se o ativo se mover muito até o primeiro vencimento mais o valor perdido da diferença de prêmios; depois dele resta o strangle longo, que pode ser vendido ou mantido.</div>
 
   <h3>Filtros da busca</h3>
@@ -564,6 +585,8 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     29: [['V','P',100,1,0], ['V','C',100,1,0], ['C','C',108,1,0]],
     32: [['C','C',100,1,0], ['C','P',100,1,0], ['V','C',94,1,0]],
     33: [['C','C',106,1,0], ['C','P',94,1,0], ['V','P',98,1,0]],
+    34: [['V','P',104,1,0], ['C','C',100,3,0], ['V','C',102,3,0], ['V','P',94,1,0], ['C','P',90,1,0]],
+    35: [['V','C',96,1,0], ['C','P',100,3,0], ['V','P',98,3,0], ['V','C',106,1,0], ['C','C',110,1,0]],
   };
   function N(x) { var t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
     var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }

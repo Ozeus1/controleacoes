@@ -9537,7 +9537,8 @@ def complexos():
     combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
     cz = {'ops': [{'op': op, 'nome': nm, 'fam': fam, 'g': _cx.CZ_GRUPO.get(op, '')} for op, nm, fam in _cx.CZ_OPS],
           'fam': _cx.CZ_FAM,
-          'regras': _cx.CZ_REGRAS, 'regras_vx': _cx.CZ_REGRAS_VX, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP}
+          'regras': _cx.CZ_REGRAS, 'regras_vx': _cx.CZ_REGRAS_VX, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP,
+          'cal_ajuste': list(_cx.CZ_CAL_AJUSTE)}
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos, cz=cz)
 
 
@@ -9954,6 +9955,10 @@ def api_complexos(ticker):
         esp = (request.args.get('cz_esp') if request.args.get('cz_esp') is not None else regra.get('edef') or '').strip()
         if esp and esp not in regra['esp']:
             return jsonify({'error': 'Encaixe específico não disponível para este par.'}), 400
+        if esp == 'cal_vendido' and (vx or not ((cz_a in _cx.CZ_CAL_AJUSTE) != (cz_b in _cx.CZ_CAL_AJUSTE))
+                                     or _cx.CZ_OP[cz_b if cz_a in _cx.CZ_CAL_AJUSTE else cz_a][2]):
+            return jsonify({'error': 'Calendário no strike vendido: escolha um Calendário (simples, neutro ou Double Calendar) de um lado '
+                                     'e uma estrutura de um vencimento do outro, sem vencimentos cruzados.'}), 400
         lado = (request.args.get('cz_lado') or regra['lado'].get(modo) or 'qualquer').strip()
         if lado not in ('qualquer', 'acima', 'abaixo'):
             lado = 'qualquer'
@@ -9991,6 +9996,53 @@ def api_complexos(ticker):
             app.logger.exception('api_complexos cruzamento (busca de operações) error for %s', ticker)
             return jsonify({'error': 'Erro ao rodar a Busca de Operações das estruturas escolhidas.'}), 500
         nome_a, nome_b = _cx.CZ_OP[cz_a][0], _cx.CZ_OP[cz_b][0]
+        if esp == 'cal_vendido':
+            # o calendário é montado direto em cada strike vendido da outra estrutura (vende a série curta e compra a longa no
+            # mesmo strike e tipo); no Double Calendar, um de cada lado quando a outra vende PUT e CALL
+            cal_a = cz_a in _cx.CZ_CAL_AJUSTE
+            outra, op_cal = (mods_b, cz_a) if cal_a else (mods_a, cz_b)
+            serie = {(o['exp'], o['tipo'], o['strike']): o for o in opcoes.values() if o['tipo'] != 'ACAO'}
+            nm_cal = _cx.CZ_OP[op_cal][0]
+
+            def _cal_k(tp, k):
+                f_, b_ = serie.get((exp, tp, k)), serie.get((exp2, tp, k))
+                return [('V', f_, 1), ('C', b_, 1)] if (f_ and b_ and f_['bid'] and b_['ask']) else None
+            gerados, vistos_c = [], set()
+            for X in outra:
+                vend = sorted({(o['tipo'], o['strike']) for s_, o, _ in X['legs'] if s_ == 'V' and o['tipo'] != 'ACAO'
+                               and (lado == 'qualquer' or (o['strike'] > spot if lado == 'acima' else o['strike'] < spot))})
+                grupos = []
+                if op_cal == 'double_calendar':
+                    ps = [v for v in vend if v[0] == 'PUT']
+                    cs = [v for v in vend if v[0] == 'CALL']
+                    grupos = [[p_, c_] for p_ in ps for c_ in cs]
+                else:
+                    grupos = [[v] for v in vend]
+                for gr in grupos:
+                    legs_c = []
+                    for tp, k in gr:
+                        lc = _cal_k(tp, k)
+                        if not lc:
+                            legs_c = None
+                            break
+                        legs_c += lc
+                    if not legs_c:
+                        continue
+                    key = tuple(sorted((s_, o['symbol']) for s_, o, _ in legs_c))
+                    if key in vistos_c:
+                        continue
+                    vistos_c.add(key)
+                    gerados.append(dict(_cx._mod(legs_c), cal=True,
+                                        nome=nm_cal + ' (' + ' / '.join('%s %s' % (tp[0], ('%.2f' % k).rstrip('0').rstrip('.').replace('.', ','))
+                                                                       for tp, k in gr) + ')'))
+            if cal_a:
+                mods_a = gerados
+            else:
+                mods_b = gerados
+            if not gerados:
+                return jsonify({'error': 'Calendário no strike vendido: não há série no 2º vencimento (com preço) nos strikes vendidos de '
+                                         + (nome_b if cal_a else nome_a) + ' — escolha outro 2º vencimento ou outra estrutura.',
+                                'expirations': exps_out}), 404
         for op_, nm, ms in ((cz_a, nome_a, mods_a), (cz_b, nome_b, mods_b)):
             if not ms:
                 e_ = exp2 if (vx and ms is mods_b) else exp
@@ -10003,13 +10055,16 @@ def api_complexos(ticker):
         dom = request.args.get('cz_dom') != '0'
         cz_vega = _num('cz_vega', None)                     # neutralizar vega: resíduo máx. em % (proporção automática)
         cz_vega = None if cz_vega is None else max(0.0, cz_vega)
+        cz_delta = _num('cz_delta', None)                   # neutralizar delta: resíduo máx. em % (proporção automática)
+        cz_delta = None if cz_delta is None else max(0.0, cz_delta)
         params['combos'] = set()
         params['deadline'] = params['deadline'] or (time.monotonic() + 60)     # pares demais: devolve o que já achou
         params['cruzar'] = {'A': mods_a, 'B': mods_b, 'fam_a': fa, 'fam_b': fb, 'modo': modo, 'lado': lado, 'esp': esp,
-                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b, 'dom': dom, 'vega': cz_vega}
+                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b, 'dom': dom, 'vega': cz_vega,
+                            'delta': cz_delta}
         cz_out = {'a': cz_a, 'b': cz_b, 'nome_a': nome_a, 'nome_b': nome_b, 'modo': modo, 'lado': lado, 'esp': esp,
                   'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b),
-                  'cal': bool(usa_cal or vx), 'vx': vx, 'dom': dom, 'vega': cz_vega}
+                  'cal': bool(usa_cal or vx), 'vx': vx, 'dom': dom, 'vega': cz_vega, 'delta': cz_delta}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
                                    (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)
@@ -10023,7 +10078,7 @@ def api_complexos(ticker):
         cz_out['pares'] = params['_info'].get('cz_pares', 0)
         cz_out['aprov'] = params['_info'].get('cz_aprov', 0)
         cz_out['n_dom'] = params['_info'].get('cz_dom', 0)
-        cz_out['n_vega'] = params['_info'].get('cz_vega', 0)
+        cz_out['n_auto'] = params['_info'].get('cz_auto', 0)
     if cz_out is not None and not refino:
         usa = {}
         for x in rows:

@@ -216,6 +216,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         <input type="checkbox" id="cz-vega-on"> ⚖ Neutralizar vega (proporção automática, theta positivo)</label>
       <label class="cx-chk" id="cz-vega-f" style="display:none;" title="Vega que pode sobrar no par, em % do vega da parte maior (0 = só vega zerado; 20 = sobra até 1/5)">resíduo máx.
         <input id="cz-vega" type="number" step="5" min="0" max="100" value="20" style="width:4.2rem;margin-left:.3rem;"> %</label>
+      <label class="cx-chk" title="Escolhe sozinho a proporção A:B (de 1:4 a 4:1) que deixa o delta do par mais perto de zero — o par passa a não ganhar nem perder com pequenos movimentos do papel. Descarta o par se o delta que sobra passar do resíduo. Pode ser usado junto com Neutralizar vega (a proporção precisa servir aos dois)">
+        <input type="checkbox" id="cz-delta-on"> Δ Neutralizar delta (proporção automática)</label>
+      <label class="cx-chk" id="cz-delta-f" style="display:none;" title="Delta que pode sobrar no par, em % do delta da parte maior (até 0,03 por unidade — 3 ações por lote de 100 — já conta como zero)">resíduo máx.
+        <input id="cz-delta" type="number" step="5" min="0" max="100" value="20" style="width:4.2rem;margin-left:.3rem;"> %</label>
     </div>
     <label class="cx-chk" style="margin-top:.35rem;" title="Descarta o par que não ganha de cada parte sozinha em POP ou em retorno/risco na faixa provável do vencimento — nesse caso é melhor montar só aquela parte (o cruzamento só alavancaria a mesma aposta)">
       <input type="checkbox" id="cz-dom" checked> Só cruzamentos que ganham de cada parte sozinha (POP ou retorno/risco)</label>
@@ -480,6 +484,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       var m = $('cz-modo').value, props = [].slice.call(document.querySelectorAll('.cz-prop')).filter(function(c) { return c.checked; }).map(function(c) { return c.value; });
       if (czVx()) q.set('cz_vx', '1');
       if ($('cz-vega-on').checked) { q.set('cz_vega', $('cz-vega').value || '0'); if (!props.length) props = ['1:1']; }
+      if ($('cz-delta-on').checked) { q.set('cz_delta', $('cz-delta').value || '0'); if (!props.length) props = ['1:1']; }
       if (!props.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma proporção.'; $('cx-error').style.display = 'block'; return; }
       q.set('cz_a', $('cz-a').value); q.set('cz_b', $('cz-b').value); q.set('cz_modo', m); q.set('cz_props', props.join(','));
       if ($('cz-lado-f').style.display !== 'none') q.set('cz_lado', $('cz-lado').value);
@@ -528,12 +533,18 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var k = a && b ? [a.fam, b.fam].sort().join('|') : null;
     return k ? ((czVx() && CZ.regras_vx[k]) || CZ.regras[k]) : null;
   }
-  var LADO_LBL = {encadear: 'B fica (em relação a A)', financiar: 'Risco de quem paga', proteger: 'Ponta protegida', vendido_fora: 'Lado do strike vendido'};
+  var LADO_LBL = {encadear: 'B fica (em relação a A)', financiar: 'Risco de quem paga', proteger: 'Ponta protegida', vendido_fora: 'Lado do strike vendido', cal_vendido: 'Strike vendido do calendário'};
+  // “calendário no strike vendido”: um Calendário (simples, neutro ou duplo) de um lado e uma estrutura de um vencimento do outro
+  function czCalVend() {
+    var a = $('cz-a').value, b = $('cz-b').value, ca = CZ.cal_ajuste.indexOf(a) >= 0, cb = CZ.cal_ajuste.indexOf(b) >= 0;
+    var outro = CZOP[ca ? b : a];
+    return ca !== cb && outro && outro.g !== 'cal' && !$('cz-vx').checked;
+  }
   function czModo(reset) {
     var rg = czRegra(); if (!rg || rg.bloq) return;
     var m = $('cz-modo').value, esp = $('cz-esp').value;
     document.querySelectorAll('.cz-pm').forEach(function(el) { el.style.display = el.getAttribute('data-m') === m ? '' : 'none'; });
-    var usaLado = m === 'encadear' || m === 'financiar' || m === 'proteger' || esp === 'vendido_fora';
+    var usaLado = m === 'encadear' || m === 'financiar' || m === 'proteger' || esp === 'vendido_fora' || esp === 'cal_vendido';
     $('cz-lado-f').style.display = usaLado ? '' : 'none';
     $('cz-lado-lbl').textContent = LADO_LBL[m] || LADO_LBL[esp] || 'Lado';
     if (reset) $('cz-lado').value = (rg.lado && rg.lado[m]) || 'qualquer';
@@ -543,7 +554,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       var pd = rg.pdef || {};
       $('cz-cob').value = pd.cob != null ? pd.cob : 50; $('cz-dist').value = pd.dist != null ? pd.dist : 1; $('cz-custo').value = pd.custo != null ? pd.custo : 30;
     }
-    $('cz-tolesp-f').style.display = esp ? '' : 'none';
+    $('cz-tolesp-f').style.display = esp && esp !== 'cal_vendido' ? '' : 'none';     // o calendário é montado no próprio strike
     $('cz-plato-f').style.display = esp === 'plato' ? '' : 'none';
     $('cz-desc').textContent = (CZ.modos[m] || '') + (esp ? ' · ' + CZ.esp[esp] : '');
   }
@@ -566,8 +577,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var m0 = $('cz-modo').value, e0 = $('cz-esp').value;
     $('cz-modo').innerHTML = rg.modos.map(function(m) { return '<option value="' + m + '">' + m.charAt(0).toUpperCase() + m.slice(1) + '</option>'; }).join('');
     if (rg.modos.indexOf(m0) >= 0) $('cz-modo').value = m0;
-    $('cz-esp').innerHTML = '<option value="">nenhum</option>' + rg.esp.map(function(k) { return '<option value="' + k + '">' + CZ.esp[k] + '</option>'; }).join('');
-    if (rg.esp.indexOf(e0) >= 0 && CZ_PAR === czChave()) $('cz-esp').value = e0;
+    var espOk = rg.esp.filter(function(k) { return k !== 'cal_vendido' || czCalVend(); });
+    $('cz-esp').innerHTML = '<option value="">nenhum</option>' + espOk.map(function(k) { return '<option value="' + k + '">' + CZ.esp[k] + '</option>'; }).join('');
+    if (espOk.indexOf(e0) >= 0 && CZ_PAR === czChave()) $('cz-esp').value = e0;
     else $('cz-esp').value = rg.edef || '';                    // par novo: o encaixe padrão do par (degrau nas escadas, platô no CA×CB)
     CZ_PAR = czChave();
     $('cz-par').innerHTML = fams + '· modos possíveis: ' + rg.modos.join(', ') + (rg.esp.length ? ' · encaixes específicos: ' + rg.esp.length : '') +
@@ -577,12 +589,14 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   }
   czOpts($('cz-a'), 'straddle_vendido'); czOpts($('cz-b'), 'venda_put_itm');
   $('cz-a').addEventListener('change', czAtualiza); $('cz-b').addEventListener('change', czAtualiza); $('cz-vx').addEventListener('change', czAtualiza);
-  $('cz-vega-on').addEventListener('change', function() {
-    var on = $('cz-vega-on').checked;
-    $('cz-vega-f').style.display = on ? '' : 'none';
-    $('cz-props-box').style.opacity = on ? '.45' : '';                          // a proporção sai do vega
+  function czAuto() {                                       // vega e/ou delta neutro: a proporção é escolhida pelo motor
+    var v = $('cz-vega-on').checked, d = $('cz-delta-on').checked, on = v || d;
+    $('cz-vega-f').style.display = v ? '' : 'none';
+    $('cz-delta-f').style.display = d ? '' : 'none';
+    $('cz-props-box').style.opacity = on ? '.45' : '';
     document.querySelectorAll('.cz-prop').forEach(function(c) { c.disabled = on; });
-  });
+  }
+  $('cz-vega-on').addEventListener('change', czAuto); $('cz-delta-on').addEventListener('change', czAuto);
   $('cz-modo').addEventListener('change', function() { czModo(true); });
   $('cz-esp').addEventListener('change', function() { czModo(false); });
   czAtualiza();
@@ -661,7 +675,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       $('cx-info').innerHTML += '<br>🔀 <strong>' + z.nome_a + '</strong> (' + z.n_a + ' linha(s) da busca) × <strong>' + z.nome_b + '</strong> (' + z.n_b + ') · ' +
         z.modo + (z.lado && z.lado !== 'qualquer' ? ' (' + z.lado + ')' : '') + (z.esp ? ' + ' + (CZ.esp[z.esp] || z.esp).toLowerCase() : '') +
         (z.vx ? ' · 📅 B no 2º vencimento (' + vencTxt(D.exp2) + ')' : '') +
-        (z.vega != null && !D.refino ? ' · ⚖ vega neutro: proporção automática, resíduo ≤ ' + fmt(z.vega, 0) + '% e theta > 0 (' + (z.n_vega || 0) + ' par(es) sem como fechar o vega)' : ' · proporções ' + z.props.join(', ')) +
+        ((z.vega != null || z.delta != null) && !D.refino ? ' · proporção automática — ' +
+          [z.vega != null ? '⚖ vega neutro (resíduo ≤ ' + fmt(z.vega, 0) + '%, theta > 0)' : '', z.delta != null ? 'Δ delta neutro (resíduo ≤ ' + fmt(z.delta, 0) + '%)' : '']
+            .filter(Boolean).join(' e ') + ' (' + (z.n_auto || 0) + ' par(es) sem proporção que feche)' : ' · proporções ' + z.props.join(', ')) +
         ' · <strong>' + z.pares + '</strong> pares → <strong>' + z.aprov + '</strong> no pré-filtro → <strong>' + D.total +
         '</strong> nos filtros' + (z.dom ? ' e ganham de cada parte sozinha (' + (z.n_dom || 0) + ' descartados por não ganharem)' : ' (sem o filtro de ganhar das partes)') +
         (D.refino ? '' : ' → mostrando as ' + D.rows.length + ' melhores (no máx. 3 por montagem de A e 3 por montagem de B)');
@@ -685,7 +701,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (!LISTA.length) {
       $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">' + (D.refino && D0 ?
         'Nenhuma variação atende às faixas do ajuste fino.' + refVazioTxt() + '<br>Amplie as faixas, o custo ou a faixa de strikes, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca”.' :
-        (D.cz ? (D.cz.pares && D.cz.vega != null && D.cz.n_vega >= D.cz.pares ? 'Nenhum par fecha o vega: as duas estruturas compram (ou vendem) volatilidade, ou seria preciso mais de 4 de uma para 1 da outra, ou o par perderia com o tempo (theta ≤ 0). Aumente o resíduo, troque uma das estruturas ou desmarque “Neutralizar vega”.' : !D.cz.pares ? 'As duas estruturas não formam par: é a mesma montagem dos dois lados, ou a mesma ação/série fica comprada de um lado e vendida do outro (as pernas se anulam). Escolha outro par.' : 'Nenhum par passou ' + (D.cz.aprov ? 'nos filtros (custo, prejuízo, POP, viés, volatilidade): amplie-os.' : 'no pré-filtro do encaixe: aumente as tolerâncias, troque o modo ou o encaixe específico, marque mais proporções ou escolha outro vencimento.')) :
+        (D.cz ? (D.cz.pares && (D.cz.vega != null || D.cz.delta != null) && D.cz.n_auto >= D.cz.pares ? 'Nenhum par fecha ' + (D.cz.vega != null && D.cz.delta != null ? 'o vega e o delta ao mesmo tempo' : D.cz.vega != null ? 'o vega' : 'o delta') + ': ' +
+          (D.cz.vega != null ? 'as duas estruturas compram (ou vendem) volatilidade, o par perderia com o tempo (theta ≤ 0), ' : 'as duas ganham para o mesmo lado, ') + 'ou seria preciso mais de 4 de uma para 1 da outra. Aumente o resíduo, troque uma das estruturas ou desmarque a neutralização.' : !D.cz.pares ? 'As duas estruturas não formam par: é a mesma montagem dos dois lados, ou a mesma ação/série fica comprada de um lado e vendida do outro (as pernas se anulam). Escolha outro par.' : 'Nenhum par passou ' + (D.cz.aprov ? 'nos filtros (custo, prejuízo, POP, viés, volatilidade): amplie-os.' : 'no pré-filtro do encaixe: aumente as tolerâncias, troque o modo ou o encaixe específico, marque mais proporções ou escolha outro vencimento.')) :
         'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.')) + '</div>';
       return;
     }
@@ -1031,6 +1048,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Risco : Retorno', rrTxt(r)) + box('POP', fmt(r.pop, 1) + '%') +
       box('Valor esperado', brl(r.ev * q), r.ev >= 0 ? 'pos' : 'neg') +
       box('Vega (por 1 p.p. de VI)', brl(r.vega * q) + ' · ' + VG_NOME[r.vtipo], r.vega >= 0 ? 'pos' : 'neg') +
+      (r.delta != null && !edt ? box('Delta (ações equivalentes)', (r.delta * q >= 0 ? '+' : '−') + fmt(Math.abs(r.delta * q), 0) + (Math.abs(r.delta) <= 0.03 ? ' · neutro' : (r.delta > 0 ? ' · ganha na alta' : ' · ganha na queda')), Math.abs(r.delta) <= 0.03 ? '' : (r.delta > 0 ? 'pos' : 'neg')) : '') +
       (r.theta != null && !edt ? box('Theta (por dia)', brl(r.theta * q) + (r.theta >= 0 ? ' · ganha com o tempo' : ' · perde com o tempo'), r.theta >= 0 ? 'pos' : 'neg') : '') +
       box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
       box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +

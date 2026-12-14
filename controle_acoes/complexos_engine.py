@@ -131,6 +131,24 @@ def vega_legs(legs, spot, r, sig):
     return tot
 
 
+def delta_legs(legs, spot, r, sig):
+    """Delta líquido da montagem por ação (Black-Scholes com a VI ATM): + ganha se o papel sobe, − se cai. Ação = ±1."""
+    tot = 0.0
+    for s, o, q in legs:
+        sg = (1 if s == 'C' else -1) * q
+        if o['tipo'] == 'ACAO':
+            tot += sg
+            continue
+        K, T, call = o['strike'], o['T'], o['tipo'] == 'CALL'
+        if T <= 0 or sig <= 0:
+            d = (1.0 if spot > K else 0.0) if call else (-1.0 if spot < K else 0.0)
+        else:
+            d1 = (math.log(spot / K) + (r + sig * sig / 2) * T) / (sig * math.sqrt(T))
+            d = ncdf(d1) if call else ncdf(d1) - 1.0
+        tot += sg * d
+    return tot
+
+
 def theta_legs(legs, spot, r, sig):
     """Theta líquido da montagem por ação e por dia corrido (Black-Scholes com a VI ATM): quanto a posição ganha (+) ou
     perde (−) com a passagem de um dia, com o papel parado. A perna de ação não tem theta."""
@@ -1073,28 +1091,43 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 f = _payoff_fn(M['legs'], spot, r, t_front, sig)
                 mets_p[k] = {'pop': avalia(M['legs'], spot, r, sig, t_front, ev_pts, cal_, f)['pop'], 'rrw': rr_faixa(f)}
             return mets_p[k]
-        info['cz_vega'] = 0
+        info['cz_auto'] = 0
         gv = {}
 
-        def gregas(M):                                   # vega e theta da parte com quantidade 1 (escalam com a proporção)
+        def gregas(M):                                   # vega, theta e delta da parte com quantidade 1 (escalam com a proporção)
             k = id(M)
             if k not in gv:
-                gv[k] = (vega_legs(M['legs'], spot, r, sig), theta_legs(M['legs'], spot, r, sig))
+                gv[k] = (vega_legs(M['legs'], spot, r, sig), theta_legs(M['legs'], spot, r, sig), delta_legs(M['legs'], spot, r, sig))
             return gv[k]
         v_res = cz.get('vega')                           # Neutralizar vega: resíduo máx. (% do vega da maior parte) ou None
-        auto_v = v_res is not None and not livre_cz
+        d_res = cz.get('delta')                          # Neutralizar delta: idem para o delta
+        auto_v = (v_res is not None or d_res is not None) and not livre_cz
+        d_piso = 0.03                                    # delta líquido até 0,03 por unidade (3 ações por lote de 100) já é neutro
 
         def props_par(Ma, Mb):
+            """Proporção automática: a que deixa vega e/ou delta mais perto de zero dentro do resíduo; [] = nenhuma serve."""
             if not auto_v:
                 return cz['props']
-            (va, ta), (vb, tb) = gregas(Ma), gregas(Mb)
-            if va * vb >= 0:                             # as duas compram (ou vendem) volatilidade: não há como zerar o vega
+            (va, ta, da), (vb, tb, db) = gregas(Ma), gregas(Mb)
+            if v_res is not None and va * vb >= 0:       # as duas compram (ou vendem) volatilidade: não há como zerar o vega
                 return []
-            qa, qb = min(CZ_PROPS_VEGA, key=lambda p: (abs(p[0] * va + p[1] * vb), p[0] + p[1]))
-            res = abs(qa * va + qb * vb) / max(abs(qa * va), abs(qb * vb))
-            if res > v_res / 100 + 1e-9 or qa * ta + qb * tb <= 0:
-                return []                                # vega não fecha na tolerância, ou o par perde com o tempo (theta ≤ 0)
-            return [(qa, qb)]
+            melhor = None
+            for qa, qb in CZ_PROPS_VEGA:
+                nota = 0.0
+                if v_res is not None:
+                    rv = abs(qa * va + qb * vb) / max(abs(qa * va), abs(qb * vb))
+                    if rv > v_res / 100 + 1e-9 or qa * ta + qb * tb <= 0:
+                        continue                         # vega não fecha na tolerância, ou o par perde com o tempo (theta ≤ 0)
+                    nota = max(nota, rv / max(v_res / 100, 0.01))
+                if d_res is not None:
+                    dn = abs(qa * da + qb * db)
+                    lim = max(d_res / 100 * max(abs(qa * da), abs(qb * db)), d_piso)
+                    if dn > lim + 1e-9:
+                        continue
+                    nota = max(nota, dn / max(lim, 1e-6))
+                if melhor is None or (nota, qa + qb) < melhor[0]:
+                    melhor = ((nota, qa + qb), (qa, qb))
+            return [melhor[1]] if melhor else []
         for Ma, A_ in PA:
             for Mb, B_ in PB:
                 # a mesma montagem dos dois lados (só multiplica) ou a mesma série/ação comprada de um lado e vendida do
@@ -1104,7 +1137,7 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 pp = props_par(Ma, Mb)
                 if auto_v and not pp:
                     info['cz_pares'] += 1
-                    info['cz_vega'] += 1
+                    info['cz_auto'] += 1
                     continue
                 for qa, qb in pp:
                     info['cz_pares'] += 1
@@ -1122,6 +1155,7 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     # senão é melhor montar só aquela parte (o cruzamento só alavancaria a mesma aposta)
                     x = rows[-1]
                     x['m']['theta'] = theta_legs(x['legs'], spot, r, sig)
+                    x['m']['delta'] = delta_legs(x['legs'], spot, r, sig)
                     pa, pb = parte_m(Ma), parte_m(Mb)
                     rrc = rr_faixa(_payoff_fn(x['legs'], spot, r, t_front, sig))
                     x['cz_cmp'] = {'pop': [x['m']['pop'], pa['pop'], pb['pop']], 'rrw': [rrc, pa['rrw'], pb['rrw']]}
@@ -1207,6 +1241,7 @@ CZ_ESP = {
     'centro': 'Centros das zonas de lucro alinhados',
     'vendido_dentro': 'Strike(s) vendido(s) dentro da zona de lucro da neutra',
     'vendido_fora': 'Strike vendido além do breakeven da neutra',
+    'cal_vendido': 'Calendário no strike vendido (montado no strike vendido da outra estrutura)',
     'degrau': 'Degrau: uma começa logo acima de onde a outra termina (strikes encostados, sem sobrepor)',
     'plato': 'Platô mínimo entre a PUT vendida e a CALL vendida',
 }
@@ -1236,12 +1271,12 @@ def _rg(a, b, modos=None, esp=(), bloq=None, pdef=None, dica='', edef=''):
 
 _ESCADA = ('sem degrau é só alavancar a mesma aposta (as perdas se somam na mesma ponta); com degrau — uma começa onde a outra '
            'termina — vira uma escada, com ganho em etapas')
-_rg('NV', 'NV', ('sobrepor', 'encadear'), ('corpo_vendido', 'centro'),
+_rg('NV', 'NV', ('sobrepor', 'encadear'), ('corpo_vendido', 'centro', 'cal_vendido'),
     dica='Sobrepor engrossa o lucro no meio (as perdas das pontas se somam); encadear alarga o platô. Fica melhor com uma das '
          'duas de risco definido (borboleta, condor, calendário) — duas vendas a descoberto só dobram o risco.')
-_rg('NV', 'CA', ('sobrepor',), ('vendido_dentro', 'vendido_fora'),
+_rg('NV', 'CA', ('sobrepor',), ('vendido_dentro', 'vendido_fora', 'cal_vendido'),
     dica='Inclina o platô para cima: mais ganho se o papel não cair. As perdas da queda se somam — limite o prejuízo nos filtros.')
-_rg('NV', 'CB', ('sobrepor',), ('vendido_dentro', 'vendido_fora'),
+_rg('NV', 'CB', ('sobrepor',), ('vendido_dentro', 'vendido_fora', 'cal_vendido'),
     dica='Inclina o platô para baixo: mais ganho se o papel não subir. As perdas da alta se somam — limite o prejuízo nos filtros.')
 _rg('NV', 'DA', ('proteger', 'sobrepor'),
     dica='Proteger: a direcional de alta cobre a ponta de cima da neutra (ex.: a CALL vendida do strangle) — uma trava, com ganho '
@@ -1250,7 +1285,7 @@ _rg('NV', 'DA', ('proteger', 'sobrepor'),
 _rg('NV', 'DB', ('proteger', 'sobrepor'),
     dica='Proteger: a direcional de baixa cobre a ponta de baixo da neutra (ex.: a PUT vendida do strangle). Sobrepor: soma a '
          'aposta de baixa ao platô.')
-_rg('NV', 'RT', ('sobrepor',), ('vendido_dentro',),
+_rg('NV', 'RT', ('sobrepor',), ('vendido_dentro', 'cal_vendido'),
     dica='O ratio alarga um lado do platô, mas a ponta descoberta dele continua (e soma com a da neutra): use prejuízo máximo nos '
          'filtros ou uma neutra de risco definido.')
 _rg('NV', 'NC', bloq='No mesmo vencimento vira Iron Condor ou Iron Butterfly — use essas buscas (aba Comuns/Avançadas).')
@@ -1320,6 +1355,8 @@ for _k, _v in CZ_REGRAS.items():
         CZ_REGRAS_VX[_k] = dict(_v, pdef=dict(_v['pdef'], dist=5, custo=60))
 del _base, _k, _v
 # Neutralizar vega: proporções testadas (A:B) para fechar o vega do par
+# Calendários que o encaixe “calendário no strike vendido” monta direto no strike (não vêm da Busca de Operações)
+CZ_CAL_AJUSTE = ('calendar_spread', 'neutral_calendar', 'double_calendar')
 CZ_PROPS_VEGA = [(1, 1), (1, 2), (2, 1), (1, 3), (3, 1), (2, 3), (3, 2), (1, 4), (4, 1), (3, 4), (4, 3)]
 
 
@@ -1483,6 +1520,14 @@ def cz_par_ok(A, B, qa, qb, cz, spot):
                 if any(lado == 'qualquer' or (k > spot if lado == 'acima' else k < spot) for k in fora):
                     return True
         return False
+    if esp == 'cal_vendido':                            # calendário (lado com perna longa) no strike vendido da outra
+        for C, X in ((A, B), (B, A)):
+            if not C.get('cal') or X.get('cal'):
+                continue
+            ks = [k for k in X['vend'] if lado == 'qualquer' or (k > spot if lado == 'acima' else k < spot)]
+            if any(abs(kc - kx) <= 0.011 for kc in C['vend'] for kx in ks):
+                return True
+        return False
     if esp == 'degrau':                                 # strikes encostados sem sobrepor (strike igual anularia as pernas)
         ka, kb = A['vend'] + A['comp'], B['vend'] + B['comp']
         return 0.005 < min(kb) - max(ka) <= tol_e or 0.005 < min(ka) - max(kb) <= tol_e
@@ -1522,6 +1567,7 @@ def linha_json(row, spot):
         'ks': sorted({o['strike'] for _, o, _ in row['legs'] if o['tipo'] != 'ACAO'}),
         'cz_prop': row.get('cz_prop'),
         'theta': round(m['theta'], 4) if m.get('theta') is not None else None,
+        'delta': round(m['delta'], 4) if m.get('delta') is not None else None,
         'cz_cmp': ({'pop': [round(v * 100, 1) for v in row['cz_cmp']['pop']], 'rrw': [round(v, 2) for v in row['cz_cmp']['rrw']]}
                    if row.get('cz_cmp') else None),
         # sem perda nenhuma = arbitragem aparente (quase sempre preço de último negócio defasado)

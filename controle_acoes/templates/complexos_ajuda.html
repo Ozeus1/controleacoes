@@ -588,6 +588,11 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <li><strong>Centros alinhados</strong> (neutra × neutra): o centro das duas zonas de lucro coincide (ex.: condor centrado no straddle).</li>
     <li><strong>Strike vendido dentro / além do BE da neutra</strong> (neutra × crédito ou ratio): ex.: no straddle vendido + venda de PUT, a PUT dentro da zona de lucro reforça o meio; além do breakeven estende o lado, mas dobra o risco ali.</li>
     <li><strong>Degrau</strong> (escadas do mesmo sentido): uma começa logo acima de onde a outra termina, com strikes encostados e sem sobrepor (strike igual anularia as pernas).</li>
+    <li><strong>Calendário no strike vendido</strong> (neutra vendida, crédito ou ratio × Calendário, Calendário neutro ou Double Calendar): o ajuste clássico
+      do condor/strangle ameaçado — um calendário <em>exatamente</em> no strike vendido. O calendário não vem da Busca de Operações: é montado direto em cada strike
+      vendido da outra estrutura (vende a série curta e compra a do 2º vencimento, mesmo strike e tipo); no Double Calendar, um na PUT vendida e outro na CALL
+      vendida. Reduz o delta e aumenta o theta naquele lado, e acrescenta vega comprado (o condor/strangle vende vega). Com “Strike vendido do calendário”
+      escolha só a ponta de cima ou a de baixo (a ponta ameaçada). Aparece só quando um lado é um desses calendários e o outro é de um vencimento.</li>
     <li><strong>Platô mínimo</strong> (crédito de alta × crédito de baixa): distância mínima entre a PUT vendida e a CALL vendida (padrão 3% do preço).</li>
   </ul>
   <p>Tolerância dos encaixes: em % do preço (padrão 1%), nunca menos que 1 strike.</p>
@@ -611,10 +616,10 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
   </ul>
   <table class="no-datatable">
     <tr><th style="width:22%;">Par</th><th style="width:26%;">Modos</th><th>Encaixes específicos / observação</th></tr>
-    <tr><td>NV × NV</td><td>sobrepor, encadear</td><td>corpo no strike vendido, centros alinhados</td></tr>
-    <tr><td>NV × CA, NV × CB</td><td>sobrepor</td><td>strike vendido dentro / além do BE</td></tr>
+    <tr><td>NV × NV</td><td>sobrepor, encadear</td><td>corpo no strike vendido, centros alinhados, calendário no strike vendido</td></tr>
+    <tr><td>NV × CA, NV × CB</td><td>sobrepor</td><td>strike vendido dentro / além do BE, calendário no strike vendido</td></tr>
     <tr><td>NV × DA, NV × DB</td><td>proteger, sobrepor</td><td>a direcional cobre a ponta do strangle/condor</td></tr>
-    <tr><td>NV × RT</td><td>sobrepor</td><td>strike vendido dentro</td></tr>
+    <tr><td>NV × RT</td><td>sobrepor</td><td>strike vendido dentro, calendário no strike vendido</td></tr>
     <tr><td>NC × CA, NC × CB</td><td>financiar</td><td>o crédito paga o straddle/strangle comprado</td></tr>
     <tr><td>DA × DA, DB × DB, CA × CA, CB × CB</td><td>sobrepor</td><td>degrau (escada) — já vem marcado</td></tr>
     <tr><td>DA × CA, DB × CB</td><td>financiar</td><td>degrau</td></tr>
@@ -657,12 +662,19 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     que pediriam mais de 4 de uma para 1 da outra (ex.: Iron Condor, de vega pequeno, contra um strangle comprado), são descartados — o resumo diz quantos.
     O detalhe da estrutura mostra o <strong>theta por dia</strong> (quanto a posição ganha com um dia a menos, com o papel parado), ao lado do vega.
     Combina bem com os vencimentos cruzados (venda curta + compra longa) e com as estruturas 📅 (calendários contra condor/borboleta).</p>
+  <h4>Δ Neutralizar delta</h4>
+  <p>Mesma ideia para o <strong>delta</strong>: escolhe a proporção A:B (de 1:4 a 4:1) que deixa o par mais perto de não ganhar nem perder com pequenos
+    movimentos do papel. Fica se o delta que sobra for no máximo o resíduo (padrão 20% do delta da parte maior; até 0,03 por unidade — 3 ações por lote de
+    100 — já conta como zero). Serve para pares de sentidos opostos (ex.: strangle vendido que ficou inclinado + uma venda de PUT; condor + calendário na
+    ponta ameaçada). Pode ser marcado junto com ⚖ Neutralizar vega: a proporção precisa fechar os dois, e entre as que fecham fica a que deixa vega e delta
+    mais perto de zero. O detalhe mostra o <strong>Delta</strong> em ações equivalentes do lote (+ ganha na alta, − ganha na queda).</p>
   <h4>Ajuste fino dos cruzamentos</h4>
   <p>Como nas combinações prontas: abra uma linha e use o painel 🎯 Ajuste fino (pontos de virada, breakevens, largura, vencimento, custo, prejuízo e POP).
     A busca refaz o cruzamento com as mesmas duas estruturas, o mesmo encaixe e a proporção da linha, trazendo até 120 linhas de cada estrutura da Busca de Operações,
     e mostra as variações com o mesmo formato. No ajuste fino o pré-filtro do encaixe não é aplicado (a forma já foi escolhida; os seus limites mandam);
     o filtro de ganhar das partes continua valendo se estiver marcado. Nos vencimentos cruzados, B continua no 2º vencimento; com ⚖ Neutralizar vega, o ajuste
-    fino mantém a proporção da linha (não escolhe outra).</p>
+    fino mantém a proporção da linha (não escolhe outra; vale também para Δ Neutralizar delta). No calendário no strike vendido, os calendários são
+    montados de novo nos strikes vendidos de cada variação.</p>
   <div class="risco">O cruzamento usa os preços e as regras da Busca de Operações para escolher as peças; o resultado conjunto (POP, perda, margem) é recalculado aqui.
     O botão “Atualizar” de um cruzamento reprecifica as pernas na cadeia.</div>
 

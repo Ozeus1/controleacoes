@@ -131,6 +131,20 @@ def vega_legs(legs, spot, r, sig):
     return tot
 
 
+def theta_legs(legs, spot, r, sig):
+    """Theta líquido da montagem por ação e por dia corrido (Black-Scholes com a VI ATM): quanto a posição ganha (+) ou
+    perde (−) com a passagem de um dia, com o papel parado. A perna de ação não tem theta."""
+    dt, tot = 1 / 365, 0.0
+    for s, o, q in legs:
+        if o['tipo'] == 'ACAO':
+            continue
+        call, K, T = o['tipo'] == 'CALL', o['strike'], o['T']
+        hoje = bs(spot, K, T, sig, call, r)
+        amanha = bs(spot, K, T - dt, sig, call, r) if T > dt else (max(0.0, spot - K) if call else max(0.0, K - spot))
+        tot += (1 if s == 'C' else -1) * q * (amanha - hoje)
+    return tot
+
+
 def vega_bs(S, K, T, v, r):
     if T <= 0 or v <= 0 or S <= 0 or K <= 0:
         return 0.0
@@ -1059,13 +1073,40 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                 f = _payoff_fn(M['legs'], spot, r, t_front, sig)
                 mets_p[k] = {'pop': avalia(M['legs'], spot, r, sig, t_front, ev_pts, cal_, f)['pop'], 'rrw': rr_faixa(f)}
             return mets_p[k]
-        for qa, qb in cz['props']:
-            for Ma, A_ in PA:
-                for Mb, B_ in PB:
-                    # a mesma montagem dos dois lados (só multiplica) ou a mesma série/ação comprada de um lado e vendida do
-                    # outro (as pernas se anulam) não é par
-                    if Ma is Mb or _merge(Ma, Mb) is None:
-                        continue
+        info['cz_vega'] = 0
+        gv = {}
+
+        def gregas(M):                                   # vega e theta da parte com quantidade 1 (escalam com a proporção)
+            k = id(M)
+            if k not in gv:
+                gv[k] = (vega_legs(M['legs'], spot, r, sig), theta_legs(M['legs'], spot, r, sig))
+            return gv[k]
+        v_res = cz.get('vega')                           # Neutralizar vega: resíduo máx. (% do vega da maior parte) ou None
+        auto_v = v_res is not None and not livre_cz
+
+        def props_par(Ma, Mb):
+            if not auto_v:
+                return cz['props']
+            (va, ta), (vb, tb) = gregas(Ma), gregas(Mb)
+            if va * vb >= 0:                             # as duas compram (ou vendem) volatilidade: não há como zerar o vega
+                return []
+            qa, qb = min(CZ_PROPS_VEGA, key=lambda p: (abs(p[0] * va + p[1] * vb), p[0] + p[1]))
+            res = abs(qa * va + qb * vb) / max(abs(qa * va), abs(qb * vb))
+            if res > v_res / 100 + 1e-9 or qa * ta + qb * tb <= 0:
+                return []                                # vega não fecha na tolerância, ou o par perde com o tempo (theta ≤ 0)
+            return [(qa, qb)]
+        for Ma, A_ in PA:
+            for Mb, B_ in PB:
+                # a mesma montagem dos dois lados (só multiplica) ou a mesma série/ação comprada de um lado e vendida do
+                # outro (as pernas se anulam) não é par
+                if Ma is Mb or _merge(Ma, Mb) is None:
+                    continue
+                pp = props_par(Ma, Mb)
+                if auto_v and not pp:
+                    info['cz_pares'] += 1
+                    info['cz_vega'] += 1
+                    continue
+                for qa, qb in pp:
                     info['cz_pares'] += 1
                     if not livre_cz and not cz_par_ok(A_, B_, qa, qb, cz, spot):
                         continue
@@ -1080,6 +1121,7 @@ def _busca(chain_front, spot, r, t_front, params, chain_back=None, t_back=None):
                     # Coerência: o par precisa ganhar de CADA parte sozinha em POP ou em retorno/risco na faixa provável —
                     # senão é melhor montar só aquela parte (o cruzamento só alavancaria a mesma aposta)
                     x = rows[-1]
+                    x['m']['theta'] = theta_legs(x['legs'], spot, r, sig)
                     pa, pb = parte_m(Ma), parte_m(Mb)
                     rrc = rr_faixa(_payoff_fn(x['legs'], spot, r, t_front, sig))
                     x['cz_cmp'] = {'pop': [x['m']['pop'], pa['pop'], pb['pop']], 'rrw': [rrc, pa['rrw'], pb['rrw']]}
@@ -1250,8 +1292,40 @@ _rg('RT', 'CB', ('financiar',),
 _rg('RT', 'RT', bloq='Dobra o risco descoberto.')
 
 
-def cz_regra(fa, fb):
-    return CZ_REGRAS.get('|'.join(sorted((fa, fb))))
+# Vencimentos cruzados (A no 1º vencimento, B no 2º): a parte longa é marcada por Black-Scholes no vencimento curto (ainda
+# tem valor de tempo), então alguns pares bloqueados no mesmo vencimento passam a fazer sentido. Só as diferenças:
+CZ_REGRAS_VX = {}
+_base = dict(CZ_REGRAS)
+_rg('NV', 'NC', ('proteger',), pdef={'cob': 50, 'dist': 5, 'custo': 60},
+    dica='Vende volatilidade no curto e compra no longo (a ideia do double diagonal): a compra longa protege as duas pontas da '
+         'venda curta e o vega fica perto de zero. Ganha com o papel no meio até o 1º vencimento; depois a parte longa segue '
+         'como opção comprada (zere ou venda outra curta em cima — a rolagem).')
+_rg('NC', 'RT', ('proteger',), pdef={'cob': 100, 'dist': 5, 'custo': 60},
+    dica='Ratio curto + straddle/strangle comprado longo: a compra longa cobre a ponta descoberta do ratio (e ainda ganha na outra '
+         'ponta). Parecido com o “ratio calendar”: o ratio paga parte do tempo da compra longa.')
+_rg('RT', 'DA', ('proteger',), pdef={'cob': 100, 'dist': 5, 'custo': 60},
+    dica='Ratio de CALL curto + backspread de CALL longo (o “ratio-backratio calendarizado”): a ponta descoberta de cima do ratio '
+         'curto é coberta pelas CALLs compradas a mais do backspread longo, que ainda têm tempo no 1º vencimento.')
+_rg('RT', 'DB', ('proteger',), pdef={'cob': 100, 'dist': 5, 'custo': 60},
+    dica='Ratio de PUT curto + backspread de PUT longo (o “ratio-backratio calendarizado”): a ponta descoberta de baixo do ratio '
+         'curto é coberta pelas PUTs compradas a mais do backspread longo, que ainda têm tempo no 1º vencimento.')
+for _k, _v in list(CZ_REGRAS.items()):
+    if _base.get(_k) is not _v:
+        CZ_REGRAS_VX[_k] = _v
+        CZ_REGRAS[_k] = _base[_k]
+# Nos demais pares com Proteger, a compra longa só passa a ganhar um pouco depois do breakeven (ainda carrega valor de tempo)
+# e o custo dela é o que perde até o 1º vencimento: distância e custo padrão mais folgados
+for _k, _v in CZ_REGRAS.items():
+    if _k not in CZ_REGRAS_VX and not _v.get('bloq') and 'proteger' in _v['modos']:
+        CZ_REGRAS_VX[_k] = dict(_v, pdef=dict(_v['pdef'], dist=5, custo=60))
+del _base, _k, _v
+# Neutralizar vega: proporções testadas (A:B) para fechar o vega do par
+CZ_PROPS_VEGA = [(1, 1), (1, 2), (2, 1), (1, 3), (3, 1), (2, 3), (3, 2), (1, 4), (4, 1), (3, 4), (4, 3)]
+
+
+def cz_regra(fa, fb, vx=False):
+    k = '|'.join(sorted((fa, fb)))
+    return (CZ_REGRAS_VX.get(k) if vx else None) or CZ_REGRAS.get(k)
 
 
 _INF = float('inf')
@@ -1293,7 +1367,7 @@ def _cz_perfil(m, spot, r, t, sig):
         if s == 'V' and o['tipo'] != 'ACAO':
             qv[o['strike']] = qv.get(o['strike'], 0) + q
     corpo = max(qv, key=lambda k: (qv[k], -abs(k - spot))) if qv else None
-    return {'f': f, 'pos': pos, 'neg': neg, 'bes': sorted(bes), 'net': m['net'],
+    return {'f': f, 'pos': pos, 'neg': neg, 'bes': sorted(bes), 'net': m['net'], 'cal': any(o['T'] > t + 1e-9 for _, o, _ in legs),
             'lucro': _INF if slope > 1e-9 else max(vals), 'corpo': corpo,
             'vend': sorted(qv), 'comp': sorted({o['strike'] for s, o, _ in legs if s == 'C' and o['tipo'] != 'ACAO'}),
             'vend_put': sorted({o['strike'] for s, o, _ in legs if s == 'V' and o['tipo'] == 'PUT'}),
@@ -1361,7 +1435,9 @@ def cz_par_ok(A, B, qa, qb, cz, spot):
         d = p.get('dist', 1.0) / 100 * spot
         ok = False
         for X, Y, qx, qy in ((A, B, qa, qb), (B, A, qb, qa)):
-            custo_y = max(0.0, -Y['net'] * qy)
+            # custo da proteção: o prêmio pago; com perna de vencimento longo, o que ela perde até o 1º vencimento com o papel
+            # parado (o resto do prêmio continua nela como valor de tempo)
+            custo_y = max(0.0, -(Y['f'](spot) if Y.get('cal') else Y['net']) * qy)
             lim = p.get('custo', 30) / 100 * (X['lucro'] * qx if X['lucro'] < _INF else _INF)
             if custo_y > lim + 1e-9:
                 continue
@@ -1445,6 +1521,7 @@ def linha_json(row, spot):
         'sig': assinatura(row['legs']),
         'ks': sorted({o['strike'] for _, o, _ in row['legs'] if o['tipo'] != 'ACAO'}),
         'cz_prop': row.get('cz_prop'),
+        'theta': round(m['theta'], 4) if m.get('theta') is not None else None,
         'cz_cmp': ({'pop': [round(v * 100, 1) for v in row['cz_cmp']['pop']], 'rrw': [round(v, 2) for v in row['cz_cmp']['rrw']]}
                    if row.get('cz_cmp') else None),
         # sem perda nenhuma = arbitragem aparente (quase sempre preço de último negócio defasado)

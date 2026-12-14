@@ -203,11 +203,19 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     </div>
     <div id="cz-par"></div>
     <div id="cz-desc"></div>
-    <div class="cz-props" title="Quantidade de A : quantidade de B. Cada proporção marcada é testada em todos os pares">Proporção A:B
+    <div class="cz-props" id="cz-props-box" title="Quantidade de A : quantidade de B. Cada proporção marcada é testada em todos os pares">Proporção A:B
       <label class="cx-chk"><input type="checkbox" class="cz-prop" value="1:1" checked> 1:1</label>
       <label class="cx-chk"><input type="checkbox" class="cz-prop" value="1:2" checked> 1:2</label>
       <label class="cx-chk"><input type="checkbox" class="cz-prop" value="2:1" checked> 2:1</label>
       <span class="mut" style="font-size:.72rem;">· cada estrutura traz até 40 linhas da Busca de Operações no vencimento escolhido; mostra as 10 melhores combinações (POP, depois valor esperado)</span>
+    </div>
+    <div class="cz-props" style="margin-top:.35rem;flex-wrap:wrap;">
+      <label class="cx-chk" id="cz-vx-f" title="A estrutura A fica no vencimento escolhido e a B roda a Busca de Operações no 2º vencimento (ex.: strangle vendido curto + strangle comprado longo; ratio curto + backspread longo). O gráfico é o do 1º vencimento, com as pernas longas marcadas por Black-Scholes. Só para estruturas de um vencimento">
+        <input type="checkbox" id="cz-vx"> 📅 Vencimentos cruzados: B no 2º vencimento</label>
+      <label class="cx-chk" title="Junta uma estrutura que vende volatilidade com uma que compra e escolhe sozinho a proporção A:B (de 1:4 a 4:1) que zera o vega; descarta o par se o vega que sobra passar do resíduo ou se o par perder com o tempo (theta ≤ 0). As proporções marcadas acima ficam de lado">
+        <input type="checkbox" id="cz-vega-on"> ⚖ Neutralizar vega (proporção automática, theta positivo)</label>
+      <label class="cx-chk" id="cz-vega-f" style="display:none;" title="Vega que pode sobrar no par, em % do vega da parte maior (0 = só vega zerado; 20 = sobra até 1/5)">resíduo máx.
+        <input id="cz-vega" type="number" step="5" min="0" max="100" value="20" style="width:4.2rem;margin-left:.3rem;"> %</label>
     </div>
     <label class="cx-chk" style="margin-top:.35rem;" title="Descarta o par que não ganha de cada parte sozinha em POP ou em retorno/risco na faixa provável do vencimento — nesse caso é melhor montar só aquela parte (o cruzamento só alavancaria a mesma aposta)">
       <input type="checkbox" id="cz-dom" checked> Só cruzamentos que ganham de cada parte sozinha (POP ou retorno/risco)</label>
@@ -256,6 +264,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <div class="cx-mets" id="cx-det-mets"></div>
     <canvas id="cx-canvas"></canvas>
     <div style="font-size:.7rem;color:var(--text-secondary);margin-top:.25rem;" id="cx-det-nota"></div>
+    <!-- Gráfico do ativo (MyChart) com os breakevens da estrutura, aberto sob demanda -->
+    <div id="cx-ativo-graf"></div>
     <div class="cx-btns">
       <button class="btn btn-sm btn-verde" id="cx-atual" title="Busca de novo os preços das pernas na OpLab (pregão aberto: venda pelo bid, compra pelo ask; fechado: último negócio) e recalcula as métricas">⟳ Atualizar</button>
       <button class="btn btn-sm btn-violeta" id="cx-calc" title="Abre esta estrutura pré-preenchida na página Cálculos de Opções (até 8 pernas; com mais, abre o editor da Cadeia)">🧮 Abrir em Cálculos</button>
@@ -297,10 +307,15 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 </div>
 
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 (function() {
   var $ = function(id) { return document.getElementById(id); };
   var D = null, LISTA = [], sortKey = null, sortDir = 1, filtroCid = null, selIdx = null;
+  if (window.AtivoGraf) AtivoGraf.mount($('cx-ativo-graf'), {             // gráfico do ativo com os breakevens da estrutura aberta
+    ticker: function() { return D ? D.ticker : ''; },
+    quote:  function() { return D && D.spot > 0 ? {price: D.spot, change: D.spot_change} : null; }
+  });
   var SELIC = {{ selic|float }} / 100, R = Math.log(1 + SELIC);
   var NOMES = {}; {% for c in combos %}NOMES[{{ c.id }}] = {{ c.nome|tojson }};{% endfor %}
   NOMES[0] = 'Cruzamento';
@@ -461,8 +476,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if ($('cx-mid').checked) q.set('mid', '1');
     if ($('cx-sem').checked) q.set('semanais', '1');
     if (ABA === 'cz') {
-      q.delete('combos'); if (!czCal()) q.delete('exp2');
+      q.delete('combos'); if (!czExp2()) q.delete('exp2');
       var m = $('cz-modo').value, props = [].slice.call(document.querySelectorAll('.cz-prop')).filter(function(c) { return c.checked; }).map(function(c) { return c.value; });
+      if (czVx()) q.set('cz_vx', '1');
+      if ($('cz-vega-on').checked) { q.set('cz_vega', $('cz-vega').value || '0'); if (!props.length) props = ['1:1']; }
       if (!props.length) { $('cx-error').textContent = '⚠️ Marque ao menos uma proporção.'; $('cx-error').style.display = 'block'; return; }
       q.set('cz_a', $('cz-a').value); q.set('cz_b', $('cz-b').value); q.set('cz_modo', m); q.set('cz_props', props.join(','));
       if ($('cz-lado-f').style.display !== 'none') q.set('cz_lado', $('cz-lado').value);
@@ -496,8 +513,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   // ── 🔀 Cruzar estruturas ──
   var FAM_ORD = ['NV', 'NC', 'DA', 'DB', 'CA', 'CB', 'RT'], CZ_G = {acao: '  · 📈 com ação', cal: '  · 📅 2 vencimentos'};
   var CZ_PAR = '';
-  function czChave() { return $('cz-a').value + '|' + $('cz-b').value; }
+  function czChave() { return $('cz-a').value + '|' + $('cz-b').value + (czVx() ? '|vx' : ''); }
   function czCal() { var a = CZOP[$('cz-a').value], b = CZOP[$('cz-b').value]; return !!((a && a.g === 'cal') || (b && b.g === 'cal')); }
+  function czVx() { return !czCal() && $('cz-vx').checked; }               // vencimentos cruzados: B no 2º vencimento
+  function czExp2() { return czCal() || czVx(); }
   function czOpts(sel, def) {
     sel.innerHTML = FAM_ORD.map(function(f) {
       return '<optgroup label="' + CZ.fam[f] + '">' + CZ.ops.filter(function(o) { return o.fam === f; }).map(function(o) {
@@ -506,7 +525,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   }
   function czRegra() {
     var a = CZOP[$('cz-a').value], b = CZOP[$('cz-b').value];
-    return a && b ? CZ.regras[[a.fam, b.fam].sort().join('|')] : null;
+    var k = a && b ? [a.fam, b.fam].sort().join('|') : null;
+    return k ? ((czVx() && CZ.regras_vx[k]) || CZ.regras[k]) : null;
   }
   var LADO_LBL = {encadear: 'B fica (em relação a A)', financiar: 'Risco de quem paga', proteger: 'Ponta protegida', vendido_fora: 'Lado do strike vendido'};
   function czModo(reset) {
@@ -519,7 +539,10 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (reset) $('cz-lado').value = (rg.lado && rg.lado[m]) || 'qualquer';
     if (reset && rg.pdef && rg.pdef.sobre != null) $('cz-sobre').value = rg.pdef.sobre;
     else if (reset && m === 'sobrepor') $('cz-sobre').value = 30;
-    if (reset && m === 'proteger') $('cz-cob').value = (rg.pdef && rg.pdef.cob != null) ? rg.pdef.cob : 50;
+    if (reset && m === 'proteger') {                          // padrões do par (vencimentos cruzados: distância e custo mais folgados)
+      var pd = rg.pdef || {};
+      $('cz-cob').value = pd.cob != null ? pd.cob : 50; $('cz-dist').value = pd.dist != null ? pd.dist : 1; $('cz-custo').value = pd.custo != null ? pd.custo : 30;
+    }
     $('cz-tolesp-f').style.display = esp ? '' : 'none';
     $('cz-plato-f').style.display = esp === 'plato' ? '' : 'none';
     $('cz-desc').textContent = (CZ.modos[m] || '') + (esp ? ' · ' + CZ.esp[esp] : '');
@@ -527,7 +550,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function czAtualiza() {
     var a = CZOP[$('cz-a').value], b = CZOP[$('cz-b').value], rg = czRegra();
     if (!a || !b) return;
-    if (ABA === 'cz') $('cx-exp2-f').style.display = czCal() ? '' : 'none';     // 2º vencimento só para as de dois vencimentos
+    if (ABA === 'cz') $('cx-exp2-f').style.display = czExp2() ? '' : 'none';    // 2º vencimento: as de dois vencimentos e os vencimentos cruzados
+    $('cz-vx-f').style.display = czCal() ? 'none' : '';
     var fams = '<span class="fam">A: ' + CZ.fam[a.fam] + '</span>×<span class="fam">B: ' + CZ.fam[b.fam] + '</span> ';
     var ctl = ['cz-modo', 'cz-esp'].map($);
     if (!rg || rg.bloq) {
@@ -547,11 +571,18 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     else $('cz-esp').value = rg.edef || '';                    // par novo: o encaixe padrão do par (degrau nas escadas, platô no CA×CB)
     CZ_PAR = czChave();
     $('cz-par').innerHTML = fams + '· modos possíveis: ' + rg.modos.join(', ') + (rg.esp.length ? ' · encaixes específicos: ' + rg.esp.length : '') +
-      (rg.dica ? '<div class="cz-dica">💡 ' + rg.dica + '</div>' : '');
+      (rg.dica ? '<div class="cz-dica">💡 ' + rg.dica + '</div>' : '') +
+      (czVx() ? '<div class="cz-dica">📅 Vencimentos cruzados: A no vencimento escolhido, B no 2º. O gráfico e as métricas são do 1º vencimento — a parte longa entra pelo valor que ainda terá (Black-Scholes), então a curva dela é arredondada e o custo de uma proteção longa é o que ela perde até lá, não o prêmio inteiro.</div>' : '');
     czModo(true);
   }
   czOpts($('cz-a'), 'straddle_vendido'); czOpts($('cz-b'), 'venda_put_itm');
-  $('cz-a').addEventListener('change', czAtualiza); $('cz-b').addEventListener('change', czAtualiza);
+  $('cz-a').addEventListener('change', czAtualiza); $('cz-b').addEventListener('change', czAtualiza); $('cz-vx').addEventListener('change', czAtualiza);
+  $('cz-vega-on').addEventListener('change', function() {
+    var on = $('cz-vega-on').checked;
+    $('cz-vega-f').style.display = on ? '' : 'none';
+    $('cz-props-box').style.opacity = on ? '.45' : '';                          // a proporção sai do vega
+    document.querySelectorAll('.cz-prop').forEach(function(c) { c.disabled = on; });
+  });
   $('cz-modo').addEventListener('change', function() { czModo(true); });
   $('cz-esp').addEventListener('change', function() { czModo(false); });
   czAtualiza();
@@ -562,7 +593,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       var cz = ABA === 'cz';
       $('cz-box').style.display = cz ? '' : 'none';
       $('cx-combos-box').style.display = cz ? 'none' : '';
-      $('cx-exp2-f').style.display = (cz && !czCal()) ? 'none' : '';
+      $('cx-exp2-f').style.display = (cz && !czExp2()) ? 'none' : '';
       $('cx-buscar').textContent = cz ? '🔀 Cruzar estruturas' : '🔍 Buscar complexos';
       if (cz) czAtualiza(); else $('cx-buscar').disabled = false;
     });
@@ -629,7 +660,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       var z = D.cz;
       $('cx-info').innerHTML += '<br>🔀 <strong>' + z.nome_a + '</strong> (' + z.n_a + ' linha(s) da busca) × <strong>' + z.nome_b + '</strong> (' + z.n_b + ') · ' +
         z.modo + (z.lado && z.lado !== 'qualquer' ? ' (' + z.lado + ')' : '') + (z.esp ? ' + ' + (CZ.esp[z.esp] || z.esp).toLowerCase() : '') +
-        ' · proporções ' + z.props.join(', ') + ' · <strong>' + z.pares + '</strong> pares → <strong>' + z.aprov + '</strong> no pré-filtro → <strong>' + D.total +
+        (z.vx ? ' · 📅 B no 2º vencimento (' + vencTxt(D.exp2) + ')' : '') +
+        (z.vega != null && !D.refino ? ' · ⚖ vega neutro: proporção automática, resíduo ≤ ' + fmt(z.vega, 0) + '% e theta > 0 (' + (z.n_vega || 0) + ' par(es) sem como fechar o vega)' : ' · proporções ' + z.props.join(', ')) +
+        ' · <strong>' + z.pares + '</strong> pares → <strong>' + z.aprov + '</strong> no pré-filtro → <strong>' + D.total +
         '</strong> nos filtros' + (z.dom ? ' e ganham de cada parte sozinha (' + (z.n_dom || 0) + ' descartados por não ganharem)' : ' (sem o filtro de ganhar das partes)') +
         (D.refino ? '' : ' → mostrando as ' + D.rows.length + ' melhores (no máx. 3 por montagem de A e 3 por montagem de B)');
     }
@@ -652,7 +685,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (!LISTA.length) {
       $('cx-results').innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">' + (D.refino && D0 ?
         'Nenhuma variação atende às faixas do ajuste fino.' + refVazioTxt() + '<br>Amplie as faixas, o custo ou a faixa de strikes, reduza a POP mínima, ou use o botão “Voltar ao resultado da busca”.' :
-        (D.cz ? (!D.cz.pares ? 'As duas estruturas não formam par: é a mesma montagem dos dois lados, ou a mesma ação/série fica comprada de um lado e vendida do outro (as pernas se anulam). Escolha outro par.' : 'Nenhum par passou ' + (D.cz.aprov ? 'nos filtros (custo, prejuízo, POP, viés, volatilidade): amplie-os.' : 'no pré-filtro do encaixe: aumente as tolerâncias, troque o modo ou o encaixe específico, marque mais proporções ou escolha outro vencimento.')) :
+        (D.cz ? (D.cz.pares && D.cz.vega != null && D.cz.n_vega >= D.cz.pares ? 'Nenhum par fecha o vega: as duas estruturas compram (ou vendem) volatilidade, ou seria preciso mais de 4 de uma para 1 da outra, ou o par perderia com o tempo (theta ≤ 0). Aumente o resíduo, troque uma das estruturas ou desmarque “Neutralizar vega”.' : !D.cz.pares ? 'As duas estruturas não formam par: é a mesma montagem dos dois lados, ou a mesma ação/série fica comprada de um lado e vendida do outro (as pernas se anulam). Escolha outro par.' : 'Nenhum par passou ' + (D.cz.aprov ? 'nos filtros (custo, prejuízo, POP, viés, volatilidade): amplie-os.' : 'no pré-filtro do encaixe: aumente as tolerâncias, troque o modo ou o encaixe específico, marque mais proporções ou escolha outro vencimento.')) :
         'Nenhuma combinação atende aos filtros. Amplie a faixa de custo (deixe vazio para sem limite), reduza a POP mínima, aumente a largura das travas ou a faixa de strikes.')) + '</div>';
       return;
     }
@@ -998,6 +1031,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       box('Risco : Retorno', rrTxt(r)) + box('POP', fmt(r.pop, 1) + '%') +
       box('Valor esperado', brl(r.ev * q), r.ev >= 0 ? 'pos' : 'neg') +
       box('Vega (por 1 p.p. de VI)', brl(r.vega * q) + ' · ' + VG_NOME[r.vtipo], r.vega >= 0 ? 'pos' : 'neg') +
+      (r.theta != null && !edt ? box('Theta (por dia)', brl(r.theta * q) + (r.theta >= 0 ? ' · ganha com o tempo' : ' · perde com o tempo'), r.theta >= 0 ? 'pos' : 'neg') : '') +
       box('Breakeven(s)', r.bes.length ? r.bes.map(function(b) { return fmt(b); }).join(' · ') : '—') +
       box('Margem aprox.', r.margem > 0 ? brl(r.margem * q) : 'R$ 0,00', r.margem > 0 ? 'neg' : '') +
       box('GM — ganho/margem', gmTxt(r), gm(r) != null ? 'pos' : '') +
@@ -1014,6 +1048,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       (r.legs.some(function(l) { return l.tipo === 'ACAO'; }) ? ' · a ação entra pelo preço da linha (spot na busca): o resultado é o da posição inteira, mas o saldo da montagem conta só as opções' : '') +
       ' · POP lognormal com VI ' + fmt(D.sig, 1) + '% · margem pela regra do SimFlex.';
     desenha(r);
+    if (window.AtivoGraf) AtivoGraf.update({bes: r.bes.slice()});         // breakevens acompanham a estrutura (e as edições)
     if (!manter) preencheRefino(r0);
     $('cx-ref').style.display = edt ? 'none' : '';                           // ajuste fino: prontas e cruzamentos (não na estrutura editada)
     var L = pernasL(r), nome = cidTxt(r.cid) + ' ' + r.nome + ' ' + D.ticker;
@@ -1329,7 +1364,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (r.cid === 0 && D.cz) {                                 // cruzamento: as mesmas duas estruturas, o mesmo encaixe e a proporção desta linha
       var z = D.cz;
       q.set('cz_a', z.a); q.set('cz_b', z.b); q.set('cz_modo', z.modo); q.set('cz_lado', z.lado || 'qualquer'); q.set('cz_esp', z.esp || '');
-      q.set('cz_props', r.cz_prop || z.props.join(',')); if (!z.dom) q.set('cz_dom', '0');
+      q.set('cz_props', r.cz_prop || z.props.join(',')); if (!z.dom) q.set('cz_dom', '0'); if (z.vx) q.set('cz_vx', '1');
       Object.keys(z.p || {}).forEach(function(k) { q.set('cz_' + k, z.p[k]); });
     }
     var b = this; b.disabled = true; b.textContent = '⏳ Buscando…';

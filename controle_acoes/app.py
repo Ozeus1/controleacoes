@@ -9537,7 +9537,7 @@ def complexos():
     combos = [{'id': k, 'nome': v[0], 'desc': v[1], 'on': k not in off} for k, v in sorted(_cx.COMBOS.items())]
     cz = {'ops': [{'op': op, 'nome': nm, 'fam': fam, 'g': _cx.CZ_GRUPO.get(op, '')} for op, nm, fam in _cx.CZ_OPS],
           'fam': _cx.CZ_FAM,
-          'regras': _cx.CZ_REGRAS, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP}
+          'regras': _cx.CZ_REGRAS, 'regras_vx': _cx.CZ_REGRAS_VX, 'modos': _cx.CZ_MODOS, 'esp': _cx.CZ_ESP}
     return render_template('complexos.html', ranking_vol=ranking_vol, selic=_selic(), combos=combos, cz=cz)
 
 
@@ -9941,7 +9941,11 @@ def api_complexos(ticker):
         if cz_a not in _cx.CZ_OP or cz_b not in _cx.CZ_OP:
             return jsonify({'error': 'Escolha as duas estruturas do cruzamento.'}), 400
         fa, fb = _cx.CZ_OP[cz_a][1], _cx.CZ_OP[cz_b][1]
-        regra = _cx.cz_regra(fa, fb) or {'bloq': 'Par não previsto.'}
+        # vencimentos cruzados: A no 1º vencimento e B no 2º (só estruturas de um vencimento)
+        vx = request.args.get('cz_vx') == '1'
+        if vx and (_cx.CZ_OP[cz_a][2] or _cx.CZ_OP[cz_b][2]):
+            return jsonify({'error': 'Vencimentos cruzados: escolha duas estruturas de um vencimento só (as de 📅 2 vencimentos já usam o 2º).'}), 400
+        regra = _cx.cz_regra(fa, fb, vx) or {'bloq': 'Par não previsto.'}
         if regra.get('bloq'):
             return jsonify({'error': 'Par bloqueado: ' + regra['bloq']}), 400
         modo = (request.args.get('cz_modo') or regra['modos'][0]).strip()
@@ -9964,14 +9968,14 @@ def api_complexos(ticker):
                 a_, b_ = (int(y) for y in x.split(':'))
             except ValueError:
                 continue
-            if (a_, b_) in ((1, 1), (1, 2), (2, 1)) and (a_, b_) not in props:
+            if (a_, b_) in _cx.CZ_PROPS_VEGA and (a_, b_) not in props:
                 props.append((a_, b_))
         props = props or [(1, 1)]
         usa_cal = _cx.CZ_OP[cz_a][2] or _cx.CZ_OP[cz_b][2]
-        if usa_cal and not exp2:
-            return jsonify({'error': 'Estrutura de dois vencimentos: não há 2º vencimento depois do escolhido.',
-                            'expirations': exps_out}), 404
-        opcoes = {o['symbol']: o for e_ in ((exp, exp2) if usa_cal else (exp,)) for tp in ('CALL', 'PUT')
+        if (usa_cal or vx) and not exp2:
+            return jsonify({'error': ('Vencimentos cruzados' if vx else 'Estrutura de dois vencimentos') +
+                                     ': não há 2º vencimento depois do escolhido.', 'expirations': exps_out}), 404
+        opcoes = {o['symbol']: o for e_ in ((exp, exp2) if (usa_cal or vx) else (exp,)) for tp in ('CALL', 'PUT')
                   for o in by_exp[e_][tp]}
         # perna de ação: entra pelo spot; o saldo da montagem (crédito/débito) conta só as opções
         opcoes['__ACAO__'] = {'symbol': ticker, 'strike': round(spot, 2), 'bid': round(spot, 2), 'ask': round(spot, 2),
@@ -9979,26 +9983,33 @@ def api_complexos(ticker):
         try:
             n_cz = 120 if refino else 40                    # ajuste fino: mais linhas de cada busca para achar variações
             mods_a = _cz_busca_mods(cz_a, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=n_cz, exp2=exp2)
-            mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=n_cz, exp2=exp2)
+            if vx:                                          # B roda a Busca de Operações no 2º vencimento
+                mods_b = [dict(m_, cal=True) for m_ in _cz_busca_mods(cz_b, ticker, exp2, opt_list, spot, opcoes, usar_brapi, n=n_cz)]
+            else:
+                mods_b = mods_a if cz_b == cz_a else _cz_busca_mods(cz_b, ticker, exp, opt_list, spot, opcoes, usar_brapi, n=n_cz, exp2=exp2)
         except Exception:
             app.logger.exception('api_complexos cruzamento (busca de operações) error for %s', ticker)
             return jsonify({'error': 'Erro ao rodar a Busca de Operações das estruturas escolhidas.'}), 500
         nome_a, nome_b = _cx.CZ_OP[cz_a][0], _cx.CZ_OP[cz_b][0]
         for op_, nm, ms in ((cz_a, nome_a, mods_a), (cz_b, nome_b, mods_b)):
             if not ms:
-                vtxt = f'{exp[8:10]}/{exp[5:7]}/{exp[:4]}'
+                e_ = exp2 if (vx and ms is mods_b) else exp
+                vtxt = f'{e_[8:10]}/{e_[5:7]}/{e_[:4]}'
                 if _cx.CZ_OP[op_][2]:
                     vtxt = f'par {vtxt} → {exp2[8:10]}/{exp2[5:7]}/{exp2[:4]}'
                 return jsonify({'error': f'A busca “{nm}” não achou montagens no vencimento {vtxt} '
                                          '(com as regras da Busca de Operações). Escolha outro vencimento ou outra estrutura.',
                                 'expirations': exps_out}), 404
         dom = request.args.get('cz_dom') != '0'
+        cz_vega = _num('cz_vega', None)                     # neutralizar vega: resíduo máx. em % (proporção automática)
+        cz_vega = None if cz_vega is None else max(0.0, cz_vega)
         params['combos'] = set()
+        params['deadline'] = params['deadline'] or (time.monotonic() + 60)     # pares demais: devolve o que já achou
         params['cruzar'] = {'A': mods_a, 'B': mods_b, 'fam_a': fa, 'fam_b': fb, 'modo': modo, 'lado': lado, 'esp': esp,
-                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b, 'dom': dom}
+                            'p': pz, 'props': props, 'nome': nome_a + ' + ' + nome_b, 'dom': dom, 'vega': cz_vega}
         cz_out = {'a': cz_a, 'b': cz_b, 'nome_a': nome_a, 'nome_b': nome_b, 'modo': modo, 'lado': lado, 'esp': esp,
                   'p': pz, 'props': ['%d:%d' % pr for pr in props], 'n_a': len(mods_a), 'n_b': len(mods_b),
-                  'cal': bool(usa_cal), 'dom': dom}
+                  'cal': bool(usa_cal or vx), 'vx': vx, 'dom': dom, 'vega': cz_vega}
     try:
         rows, contagem = _cx.busca(front, spot, r, t_front, params, back,
                                    (max((_date.fromisoformat(exp2) - today).days, 1) / 365.0) if exp2 else None)
@@ -10012,6 +10023,7 @@ def api_complexos(ticker):
         cz_out['pares'] = params['_info'].get('cz_pares', 0)
         cz_out['aprov'] = params['_info'].get('cz_aprov', 0)
         cz_out['n_dom'] = params['_info'].get('cz_dom', 0)
+        cz_out['n_vega'] = params['_info'].get('cz_vega', 0)
     if cz_out is not None and not refino:
         usa = {}
         for x in rows:

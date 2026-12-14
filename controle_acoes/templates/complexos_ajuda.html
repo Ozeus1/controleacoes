@@ -115,6 +115,7 @@
   <h4>Editar o gráfico e a estrutura aberta</h4>
   <ul>
     <li><strong>Valores no gráfico:</strong> passe o mouse sobre o gráfico para ver o <strong>preço/strike</strong> e o <strong>resultado</strong> (R$ para o lote) naquele ponto; perto de um strike de perna ou de um breakeven o cursor “gruda” nele e mostra o nome do strike.</li>
+    <li><strong>📈 Gráfico do ativo:</strong> abaixo do payoff, clique em <em>Gráfico do ativo — TICKER</em> para abrir na própria página o gráfico do papel (candles, médias, volume, zoom e linhas, o mesmo do Simulador). Com <strong>Mostrar breakevens</strong> marcado, cada breakeven da estrutura aberta vira uma linha horizontal “BE” — e acompanha as edições das pernas e a troca de estrutura. A opção fica salva no navegador (a mesma do Simulador e do Payoff).</li>
     <li><strong>Ligar/desligar uma parte:</strong> clique na etiqueta colorida de uma parte (acima da tabela de pernas): todas as pernas dela ficam
       desmarcadas na tabela e a parte sai do gráfico, das métricas e das exportações (Simulador, Cálculos, Pnt, Salvar). Outro clique volta a marcá-las;
       voltando tudo ao original, a estrutura deixa de ser “editada” e o ajuste fino reaparece. A estrutura sempre mantém ao menos uma perna.</li>
@@ -622,7 +623,7 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <tr><td>RT × DA, RT × DB</td><td>proteger</td><td>cobre a ponta descoberta do ratio (cobertura padrão 100%)</td></tr>
     <tr><td>RT × CA, RT × CB</td><td>financiar</td><td></td></tr>
     <tr><td colspan="3"><strong>Bloqueados:</strong> NV × NC (vira Iron Condor/Butterfly) · NC × NC · NC × DA/DB (compra vol e direção sem quem pague; use Strap/Strip) ·
-      NC × RT · DA × DB (vira Condor comprado) · RT × RT (dobra o risco descoberto).</td></tr>
+      NC × RT · DA × DB (vira Condor comprado) · RT × RT (dobra o risco descoberto). Com 📅 vencimentos cruzados, NV × NC e NC × RT passam a valer (proteger).</td></tr>
   </table>
   <p>Ao escolher A e B, a tela mostra a <strong>dica do par</strong> (💡): para que ele serve e o cuidado principal. Resumo da revisão dos pares:</p>
   <ul>
@@ -633,11 +634,35 @@ ou  COMPRA PUT K  +  trava de baixa crédito de CALLs (VENDE CALL K2 · COMPRA C
     <li><strong>Encadear</strong> (NV×NV) é exigente: os breakevens precisam encostar; sobrepor passou a ser o modo padrão desse par.</li>
     <li>O <strong>Calendário vendido</strong> saiu da lista: é crédito com formato de V e não forma par com nenhuma família.</li>
   </ul>
+  <h4>📅 Vencimentos cruzados (B no 2º vencimento)</h4>
+  <p>Com a caixa <strong>Vencimentos cruzados</strong> marcada, a estrutura A é buscada no vencimento escolhido e a B roda a Busca de Operações no
+    <strong>2º vencimento</strong> (o campo aparece na tela). Vale para estruturas de um vencimento só — as de 📅 dois vencimentos já usam o 2º e a caixa some.
+    É a ideia de montagens conhecidas como o <em>double diagonal</em> (condor/strangle vendido curto + compras longas) e o <em>ratio-backratio calendarizado</em>
+    (ratio curto + backspread longo).</p>
+  <ul>
+    <li><strong>Gráfico e métricas</strong> são os do <strong>1º vencimento</strong>; a parte longa entra pelo valor que ainda terá nessa data (Black-Scholes com a VI
+      da série), por isso a curva dela é arredondada. Depois do 1º vencimento a parte longa continua aberta: zere, ou venda outra curta em cima (rolagem).</li>
+    <li><strong>Pares que mudam:</strong> NV × NC deixa de ser bloqueado (proteger: a compra longa cobre as pontas da venda curta; com
+      ⚖ Neutralizar vega vira um double diagonal/strangle-swap de vega zero); NC × RT também (a compra longa cobre a ponta descoberta do ratio);
+      RT × DA e RT × DB ganham a dica do ratio-backratio. Os demais pares seguem as mesmas regras do mesmo vencimento.</li>
+    <li><strong>Proteger com perna longa:</strong> o custo da proteção é o que ela <strong>perde até o 1º vencimento</strong> com o papel parado (o resto do prêmio
+      continua nela como valor de tempo), e ela só passa a ganhar um pouco depois do breakeven — por isso, nos vencimentos cruzados, os padrões de
+      “distância máx. do BE” e “custo” sobem para 5% e 60%.</li>
+    <li>Estruturas de risco já definido (Iron Condor, borboleta) não têm ponta aberta para proteger: com uma compra longa, use outro modo ou outro par.</li>
+  </ul>
+  <h4>⚖ Neutralizar vega</h4>
+  <p>Junta uma estrutura que <strong>vende volatilidade</strong> com uma que <strong>compra</strong> e escolhe sozinho, para cada par, a proporção A:B (de 1:4 a 4:1)
+    que mais aproxima o vega de zero. O par fica se o vega que sobra for no máximo o <strong>resíduo</strong> (padrão 20% do vega da parte maior) e se ele
+    <strong>ganha com o tempo</strong> (theta &gt; 0). As proporções marcadas ficam de lado. Pares em que as duas compram (ou as duas vendem) volatilidade, ou
+    que pediriam mais de 4 de uma para 1 da outra (ex.: Iron Condor, de vega pequeno, contra um strangle comprado), são descartados — o resumo diz quantos.
+    O detalhe da estrutura mostra o <strong>theta por dia</strong> (quanto a posição ganha com um dia a menos, com o papel parado), ao lado do vega.
+    Combina bem com os vencimentos cruzados (venda curta + compra longa) e com as estruturas 📅 (calendários contra condor/borboleta).</p>
   <h4>Ajuste fino dos cruzamentos</h4>
   <p>Como nas combinações prontas: abra uma linha e use o painel 🎯 Ajuste fino (pontos de virada, breakevens, largura, vencimento, custo, prejuízo e POP).
     A busca refaz o cruzamento com as mesmas duas estruturas, o mesmo encaixe e a proporção da linha, trazendo até 120 linhas de cada estrutura da Busca de Operações,
     e mostra as variações com o mesmo formato. No ajuste fino o pré-filtro do encaixe não é aplicado (a forma já foi escolhida; os seus limites mandam);
-    o filtro de ganhar das partes continua valendo se estiver marcado.</p>
+    o filtro de ganhar das partes continua valendo se estiver marcado. Nos vencimentos cruzados, B continua no 2º vencimento; com ⚖ Neutralizar vega, o ajuste
+    fino mantém a proporção da linha (não escolhe outra).</p>
   <div class="risco">O cruzamento usa os preços e as regras da Busca de Operações para escolher as peças; o resultado conjunto (POP, perda, margem) é recalculado aqui.
     O botão “Atualizar” de um cruzamento reprecifica as pernas na cadeia.</div>
 

@@ -189,6 +189,17 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       <input type="checkbox" id="ba-weekly" style="width:16px;height:16px;cursor:pointer;margin:0;">
       Incluir vencimentos <strong>semanais</strong>
     </label>
+    <!-- Estruturas de dois vencimentos: qual vencimento é o curto (automático = o mais próximo) -->
+    <div id="ba-expcurto-wrap" style="display:none;flex-direction:column;gap:.25rem;"
+         title="Vencimento da perna curta (a vendida). Automático = o mais próximo; escolha um mais longo quando o primeiro estiver perto demais do vencimento para valer a entrada. Os vencimentos longos são os seguintes a ele">
+      <label class="sim-hint">Vencimento curto</label>
+      <select id="ba-exp-curto"
+              style="background:var(--card-bg);color:var(--text-primary);
+                     border:1px solid var(--border-color);border-radius:5px;
+                     padding:.35rem .5rem;font-size:.85rem;">
+        <option value="">automático (o mais próximo)</option>
+      </select>
+    </div>
     <!-- Box 4 Pontas: crédito (captação) ou débito (aplicação sintética) -->
     <label id="ba-boxmode-wrap" style="display:none;align-items:center;gap:.45rem;
            font-size:.83rem;color:var(--text-secondary);cursor:pointer;padding-bottom:.4rem;">
@@ -270,6 +281,20 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
 (function() {
   var currentOp = 'call_seco';
   var currentTicker = '';
+  // estruturas de dois vencimentos (curto → longo): mostram o seletor de vencimento curto
+  var BA_CAL_OPS = ['calendar_spread', 'diagonal_spread', 'double_diagonal', 'short_call_calendar', 'straddle_strangle_swap',
+    'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put', 'booster_leao_call', 'booster_leao_put',
+    'assimetric_wings', 'neutral_calendar', 'double_calendar', 'pmcc', 'bull_calendar', 'pmcp', 'bear_calendar'];
+  function baEhCal() { return BA_CAL_OPS.indexOf(currentOp) >= 0; }
+  // lista de vencimentos curtos possíveis (vem da resposta); mantém a escolha se ela continuar na lista
+  function baPreencheExpCurto(d) {
+    var sel = document.getElementById('ba-exp-curto'), atual = sel.value;
+    if (!d.exps_curto) return;
+    sel.innerHTML = '<option value="">automático (o mais próximo)</option>' + d.exps_curto.map(function(e) {
+      return '<option value="' + e.exp + '"' + (e.exp === atual ? ' selected' : '') + '>' + dateBR(e.exp) + ' · ' + e.dc + 'd · ' +
+        (e.mensal ? 'mensal' : 'semanal') + '</option>'; }).join('');
+    if (atual && !d.exps_curto.some(function(e) { return e.exp === atual; })) sel.value = '';
+  }
 
   var loading = document.getElementById('ba-loading');
   var errBox  = document.getElementById('ba-error');
@@ -670,6 +695,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
 
   function render(d) {
     window.__baData = d;
+    baPreencheExpCurto(d);
     spotEl.innerHTML = d.ticker + ' ' + brl(d.spot) +
       (d.spot_change != null
         ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' +
@@ -876,6 +902,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   function load(ticker) {
     ticker = (ticker || '').trim().toUpperCase();
     if (!ticker) return;
+    if (ticker !== currentTicker) {                       // outro ativo: outros vencimentos — volta ao automático
+      document.getElementById('ba-exp-curto').innerHTML = '<option value="">automático (o mais próximo)</option>';
+    }
     currentTicker = ticker;
     baSetAtivo(ticker);
     loading.style.display = 'block';
@@ -897,6 +926,8 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     }
     if (document.getElementById('ba-usar-brapi').checked) extra += '&source=brapi';
     if (document.getElementById('ba-mid').checked) extra += '&mid=1';
+    var expCurto = document.getElementById('ba-exp-curto').value;
+    if (baEhCal() && expCurto) extra += '&exp_curto=' + encodeURIComponent(expCurto);
     fetch('/api/busca-operacoes/' + encodeURIComponent(ticker) +
           '?op=' + encodeURIComponent(currentOp) + '&weekly=' + weekly + '&days=' + days + extra)
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
@@ -932,6 +963,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       (currentOp === 'slide_estrutural' || currentOp === 'slide_estrutural_put') ? 'inline-flex' : 'none';
     document.getElementById('ba-asa-wrap').style.display =
       (currentOp === 'strangle_cobertura') ? 'inline-flex' : 'none';
+    document.getElementById('ba-expcurto-wrap').style.display = baEhCal() ? 'flex' : 'none';
   }
   syncOpFilters();
 
@@ -955,6 +987,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     if (currentTicker) load(currentTicker);
   });
   document.getElementById('ba-n-meses').addEventListener('change', function() {
+    if (currentTicker) load(currentTicker);
+  });
+  document.getElementById('ba-exp-curto').addEventListener('change', function() {
     if (currentTicker) load(currentTicker);
   });
   document.getElementById('ba-boxmode').addEventListener('change', function() {

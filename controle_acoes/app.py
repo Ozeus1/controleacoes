@@ -6108,6 +6108,32 @@ def api_busca_operacoes(ticker):
             pairs = [(m, _mens[-1], (_date.fromisoformat(m) - today).days, (_date.fromisoformat(_mens[-1]) - today).days)
                      for m in _mens[:2]] if len(_mens) >= 2 else []
 
+        # Vencimento curto escolhido na tela (?exp_curto=): em vez do mais próximo, os pares partem dele — útil quando o
+        # primeiro vencimento está perto demais para valer a entrada
+        _dcx = lambda e: (_date.fromisoformat(e) - today).days
+        exp_curto = (request.args.get('exp_curto') or '').strip()
+        if exp_curto and not _pool and exp_curto in all_exps and _dcx(exp_curto) >= 1:
+            dc_c = _dcx(exp_curto)
+            if op in _BOOSTER:                  # venda no curto escolhido; trava no próximo mensal depois dele e no seguinte
+                _mens = [e for e in all_exps if _is_monthly_cal(e) and e > exp_curto]
+                pairs = [(exp_curto, m2, dc_c, _dcx(m2)) for m2 in _mens[:2]]
+            elif op in _ASYM:                   # PUTs ATM vendidas no curto escolhido; a comprada no mais longo
+                _mens = [e for e in all_exps if _is_monthly_cal(e)]
+                pairs = [(exp_curto, _mens[-1], dc_c, _dcx(_mens[-1]))] if _mens and _mens[-1] > exp_curto else []
+            else:
+                lim = max(max_days, dc_c + 100)
+                pairs = []
+                for e in all_exps:
+                    if e <= exp_curto or _dcx(e) > lim or not (e in selected_exps or _is_monthly_cal(e)):
+                        continue
+                    if _dcx(e) < dc_c + min_gap or (op in _CAL_V4 and not _is_monthly_cal(e)):
+                        continue
+                    pairs.append((exp_curto, e, dc_c, _dcx(e)))
+                pairs = pairs[:4]
+        # vencimentos que podem ser o curto (a tela monta a lista): há ao menos um vencimento 7+ dias depois
+        exps_curto = [{'exp': e, 'dc': _dcx(e), 'mensal': _is_monthly_cal(e)} for e in all_exps
+                      if 1 <= _dcx(e) <= 180 and any(_dcx(e2) >= _dcx(e) + 7 for e2 in all_exps)]
+
         expirations = []
         for exp_s, exp_l, dc_s, dc_l in pairs:
             T_s, T_l = dc_s / 365.0, dc_l / 365.0
@@ -6485,6 +6511,7 @@ def api_busca_operacoes(ticker):
             'op': op, 'max_days': max_days, 'market_open': market_open,
             'selic': round(selic, 2), 'expirations': expirations,
             'source': 'brapi' if usar_brapi else 'oplab',
+            'exps_curto': exps_curto, 'exp_curto': pairs[0][0] if pairs else (exp_curto or None),
         })
 
     expirations = []

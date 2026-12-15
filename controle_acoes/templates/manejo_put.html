@@ -44,6 +44,10 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 .mp-legs input.mp-in-strike,.mp-legs input.mp-in-preco{width:75px;text-align:right;}
 .mp-legs input.mp-in-symbol{width:105px;text-transform:uppercase;}
 .mp-legs input.mp-in-exp{width:130px;}
+.mp-legs select{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:4px;padding:.18rem .25rem;font-size:.74rem;font-weight:600;}
+.mp-legs .mp-del{background:none;border:1px solid transparent;color:#f87171;cursor:pointer;font-size:.9rem;padding:.1rem .4rem;border-radius:4px;}
+.mp-legs .mp-del:hover{border-color:#f87171;background:rgba(248,113,113,.1);}
 .mp-toolbar{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.7rem;}
 .mp-toolbar button{white-space:nowrap;}
 .mp-legs-wrap{overflow-x:auto;margin-bottom:.7rem;-webkit-overflow-scrolling:touch;}
@@ -229,19 +233,34 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     return p[2] + '/' + p[1] + '/' + p[0];
   }
 
+  function mpTravada(acao) { return /^MANT/.test(acao || ''); }
   function legRow(l, stId, idx, defaultExp) {
     var expVal = l.exp || defaultExp || '';
-    return '<tr class="mp-leg-row" data-idx="' + idx + '">' +
-      '<td><span class="mp-badge ' + (l.acao === 'COMPRA' ? 'debit' : (l.acao === 'VENDE' || (MODO_VENDA && /^MANT/.test(l.acao)) ? 'credit' : '')) +
-        '">' + (MODO_VENDA && /^MANT/.test(l.acao) ? 'VENDE' : l.acao) + '</span></td>' +
-      '<td><span class="mp-badge ' + (l.tipo === 'CALL' ? 'call' : 'put') + '">' + l.tipo + '</span></td>' +
+    var trav = mpTravada(l.acao);
+    var acaoN = trav ? l.acao : (l.acao === 'COMPRA' ? 'COMPRA' : 'VENDE');
+    var celAcao = trav
+      ? '<span class="mp-badge ' + (MODO_VENDA ? 'credit' : '') + '">' + (MODO_VENDA ? 'VENDE' : l.acao) + '</span>'
+      : '<select class="mp-sel-acao" onchange="mpChgAcao(this,' + stId + ')" title="Compra ou venda desta perna">' +
+        '<option value="COMPRA"' + (acaoN === 'COMPRA' ? ' selected' : '') + '>COMPRA</option>' +
+        '<option value="VENDE"' + (acaoN === 'VENDE' ? ' selected' : '') + '>VENDE</option></select>';
+    var celTipo = trav
+      ? '<span class="mp-badge ' + (l.tipo === 'CALL' ? 'call' : 'put') + '">' + l.tipo + '</span>'
+      : '<select class="mp-sel-tipo" onchange="mpChgTipo(this,' + stId + ')" title="CALL ou PUT">' +
+        '<option value="CALL"' + (l.tipo === 'CALL' ? ' selected' : '') + '>CALL</option>' +
+        '<option value="PUT"' + (l.tipo === 'PUT' ? ' selected' : '') + '>PUT</option></select>';
+    var vz = l.novo;   // perna incluída agora: campos em branco até escolher a série
+    return '<tr class="mp-leg-row" data-idx="' + idx + '" data-acao="' + acaoN + '" data-tipo="' + l.tipo + '"' + (trav ? ' data-travada="1"' : '') + '>' +
+      '<td>' + celAcao + '</td>' +
+      '<td>' + celTipo + '</td>' +
       '<td><input class="mp-in-symbol" data-f="symbol" value="' + (l.symbol || '') + '"' +
-        (/^MANT/.test(l.acao) ? '' : ' list="mp-dl-' + l.tipo + '" autocomplete="off" title="Digite ou escolha outra série: strike, vencimento e preço são preenchidos e os cálculos refeitos" onchange="mpTrocaSerie(' + stId + ',' + idx + ',this)" oninput="mpTrocaSerie(' + stId + ',' + idx + ',this,true)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mpTrocaSerie(' + stId + ',' + idx + ',this);}"') + '></td>' +
-      '<td><input class="mp-in-strike" data-f="strike" value="' + fmt(l.strike) + '" onchange="mpRecalcCard(' + stId + ')"></td>' +
-      '<td><input class="mp-in-preco" data-f="preco" value="' + fmt(l.preco) + '" onchange="mpRecalcCard(' + stId + ')">' +
+        (trav ? '' : ' list="mp-dl-' + l.tipo + '" autocomplete="off" placeholder="série" title="Digite ou escolha outra série: strike, vencimento e preço são preenchidos e os cálculos refeitos" onchange="mpTrocaSerie(' + stId + ',' + idx + ',this)" oninput="mpTrocaSerie(' + stId + ',' + idx + ',this,true)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mpTrocaSerie(' + stId + ',' + idx + ',this);}"') + '></td>' +
+      '<td><input class="mp-in-strike" data-f="strike" value="' + (vz ? '' : fmt(l.strike)) + '" onchange="mpRecalcCard(' + stId + ')"></td>' +
+      '<td><input class="mp-in-preco" data-f="preco" value="' + (vz ? '' : fmt(l.preco)) + '" onchange="mpRecalcCard(' + stId + ')">' +
         (l.preco_src ? ' <span style="color:var(--text-secondary);font-size:.72rem;">(' + l.preco_src + ')</span>' : '') + '</td>' +
       '<td class="mp-delta">' + (l.delta != null ? fmt(l.delta, 1) : '—') + '</td>' +
       '<td><input type="date" class="mp-in-exp" data-f="exp" value="' + expVal + '" onchange="mpRecalcCard(' + stId + ')"></td>' +
+      '<td>' + (trav ? '<span title="Perna já existente: não é alterada" style="color:var(--text-secondary);font-size:.7rem;">🔒</span>'
+                     : '<button type="button" class="mp-del" onclick="mpDelLeg(this,' + stId + ')" title="Excluir esta perna">✕</button>') + '</td>' +
       '</tr>';
   }
 
@@ -366,7 +385,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
 
     var defaultExp = (ctx && ctx.exp) || '';
     var legsHtml = '<div class="mp-legs-wrap"><table class="mp-legs" id="mp-legs-' + st.id + '"><thead><tr>' +
-      '<th>Ação</th><th>Tipo</th><th>Série</th><th>Strike</th><th>Preço</th><th>Δ</th><th>Venc.</th>' +
+      '<th>Ação</th><th>Tipo</th><th>Série</th><th>Strike</th><th>Preço</th><th>Δ</th><th>Venc.</th><th></th>' +
       '</tr></thead><tbody>' + (st.legs || []).map(function(l, i) { return legRow(l, st.id, i, defaultExp); }).join('') +
       '</tbody></table></div>';
 
@@ -389,6 +408,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '<button type="button" class="btn btn-sm btn-azul"  ' +
       'onclick="mpEditarEmCadeia(' + st.id + ')" ' +
       'title="Abre o editor da Cadeia de Opções com estas pernas">🔗 Editar em Cadeia de Opções</button>' +
+      '<button type="button" class="btn btn-sm" onclick="mpAddLeg(' + st.id + ',\'CALL\')" title="Inclui uma nova perna CALL (escolha a série na coluna Série)">+ Call</button>' +
+      '<button type="button" class="btn btn-sm" onclick="mpAddLeg(' + st.id + ',\'PUT\')" title="Inclui uma nova perna PUT (escolha a série na coluna Série)">+ Put</button>' +
       '<span class="mp-serie-msg" id="mp-serie-msg-' + st.id + '" style="font-size:.8rem;color:var(--text-secondary);align-self:center;"></span>' +
       '</div>';
 
@@ -424,23 +445,16 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     var st = (mpLastData.strategies || []).filter(function(s) { return s.id === stId; })[0];
     if (!st) return [];
     var table = document.getElementById('mp-legs-' + stId);
-    var rows = table ? table.querySelectorAll('.mp-leg-row') : [];
-    return st.legs.map(function(l, i) {
-      var out = {acao: l.acao, tipo: l.tipo, symbol: l.symbol, strike: l.strike,
-                 preco: l.preco, preco_src: l.preco_src, delta: l.delta, exp: l.exp};
-      var row = rows[i];
-      if (row) {
-        var symEl = row.querySelector('[data-f=symbol]');
-        var skEl  = row.querySelector('[data-f=strike]');
-        var prEl  = row.querySelector('[data-f=preco]');
-        var expEl = row.querySelector('[data-f=exp]');
-        if (symEl && symEl.value) out.symbol = symEl.value.trim().toUpperCase();
-        if (skEl && skEl.value)   out.strike = parseVal(skEl.value);
-        if (prEl && prEl.value)   out.preco  = parseVal(prEl.value);
-        if (expEl && expEl.value) out.exp    = expEl.value;
-      }
-      return out;
+    if (!table) return st.legs.slice();
+    var out = [];
+    table.querySelectorAll('.mp-leg-row').forEach(function(row) {
+      var f = function(n) { var e = row.querySelector('[data-f=' + n + ']'); return e ? e.value : ''; };
+      var l = {acao: row.dataset.acao, tipo: row.dataset.tipo, symbol: (f('symbol') || '').trim().toUpperCase(),
+               strike: parseVal(f('strike')), preco: parseVal(f('preco')), exp: f('exp') || undefined};
+      if (!mpTravada(l.acao) && !(l.strike > 0)) return;   // perna nova ainda sem série/strike: ignora
+      out.push(l);
     });
+    return out;
   }
 
   function payoffPointsForStrategy(st, d, nPts) {
@@ -957,20 +971,21 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
   // Recalcula o payoff (e o crédito/débito total mostrado no 1º box) a partir
   // dos valores atuais dos inputs — chamado ao editar strike/preço na tabela.
   // Δ de cada perna nova (BS com a VI implícita do preço da perna), em pontos de 0–100.
-  function mpAtualizaDeltas(stId, legs) {
+  function mpAtualizaDeltas(stId) {
     var d = mpLastData, table = document.getElementById('mp-legs-' + stId);
     if (!table) return;
-    var rows = table.querySelectorAll('.mp-leg-row');
     var r = Math.log(1 + (d.selic || 14.25) / 100);
     var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-    legs.forEach(function(l, i) {
-      if (!rows[i] || /^MANT/.test(l.acao) || !(l.strike > 0) || !(l.preco > 0)) return;
-      var T = Math.max((new Date((l.exp || d.exp) + 'T00:00:00') - hoje) / 86400000, 0.5) / 365;
-      var call = l.tipo === 'CALL';
-      var v = bsVI(d.spot, l.strike, T, r, l.preco, call);
-      if (!v) return;
-      var cel = rows[i].querySelector('.mp-delta');
-      if (cel) cel.textContent = fmt(bsGregas(d.spot, l.strike, T, r, v, call).delta * 100, 1);
+    table.querySelectorAll('.mp-leg-row').forEach(function(row) {
+      if (mpTravada(row.dataset.acao)) return;
+      var cel = row.querySelector('.mp-delta');
+      var K = parseVal(row.querySelector('[data-f=strike]').value), P = parseVal(row.querySelector('[data-f=preco]').value);
+      var ex = row.querySelector('[data-f=exp]').value || d.exp;
+      var call = row.dataset.tipo === 'CALL';
+      var v = (K > 0 && P > 0) ? bsVI(d.spot, K, Math.max((new Date(ex + 'T00:00:00') - hoje) / 86400000, 0.5) / 365, r, P, call) : null;
+      if (!v) { if (cel && !(K > 0)) cel.textContent = '—'; return; }
+      var T = Math.max((new Date(ex + 'T00:00:00') - hoje) / 86400000, 0.5) / 365;
+      if (cel) cel.textContent = fmt(bsGregas(d.spot, K, T, r, v, call).delta * 100, 1);
     });
   }
   window.mpRecalcCard = function(stId) {
@@ -985,7 +1000,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     mpComparativo(stId);
     mpResumoVenda();
     var legs = mpReadLegs(stId);
-    mpAtualizaDeltas(stId, legs);
+    mpAtualizaDeltas(stId);
     var net = 0;
     // A perna MANTÉM/MANTÉM-VENDE é a put já vendida — o prêmio dela já
     // entrou no caixa no passado, então o resumo financeiro do card mostra
@@ -1012,6 +1027,48 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
         });
       }
     }
+  };
+
+  // ── Editar a estrutura: mudar C/V e tipo, incluir e excluir pernas ─────────
+  // A perna já existente (MANTÉM) fica travada. As demais podem ser trocadas,
+  // excluídas ou acrescentadas; tudo é refeito a cada alteração.
+  window.mpChgAcao = function(sel, stId) {
+    var row = sel.closest('tr'); row.dataset.acao = sel.value;
+    var inp = row.querySelector('[data-f=symbol]'), tk = (inp.value || '').trim().toUpperCase();
+    if (tk && mpChain && mpChain.by[tk]) mpTrocaSerie(stId, 0, inp);   // reaplica o preço do lado certo (bid/ask)
+    else mpRecalcCard(stId);
+  };
+  window.mpChgTipo = function(sel, stId) {
+    var row = sel.closest('tr'); row.dataset.tipo = sel.value;
+    var inp = row.querySelector('[data-f=symbol]');
+    inp.setAttribute('list', 'mp-dl-' + sel.value);
+    inp.style.outline = ''; delete row.dataset.serieOk;
+    var tk = (inp.value || '').trim().toUpperCase();
+    if (tk && !(mpChain && mpChain.by[tk] && mpChain.by[tk].kind === sel.value)) {   // a série não serve mais: a perna volta ao estado "em branco"
+      inp.value = '';
+      row.querySelector('[data-f=strike]').value = '';
+      row.querySelector('[data-f=preco]').value = '';
+      row.querySelector('.mp-delta').textContent = '—';
+    }
+    var msg = document.getElementById('mp-serie-msg-' + stId);
+    if (msg) { msg.textContent = '↻ escolha a série da ' + sel.value; msg.style.color = 'var(--text-secondary)'; }
+    mpRecalcCard(stId);
+    inp.focus();
+  };
+  window.mpDelLeg = function(btn, stId) {
+    var row = btn.closest('tr'); if (row) row.parentNode.removeChild(row);
+    var msg = document.getElementById('mp-serie-msg-' + stId); if (msg) msg.textContent = '';
+    mpRecalcCard(stId);
+  };
+  window.mpAddLeg = function(stId, tipo) {
+    var tb = document.querySelector('#mp-legs-' + stId + ' tbody'); if (!tb) return;
+    var idx = tb.querySelectorAll('.mp-leg-row').length;
+    tb.insertAdjacentHTML('beforeend', legRow({acao: 'COMPRA', tipo: tipo, symbol: '', strike: 0, preco: 0, novo: true}, stId, idx, mpLastData.exp));
+    var inp = tb.lastElementChild.querySelector('[data-f=symbol]');
+    mpCarregaCadeia(false).catch(function() {});
+    var msg = document.getElementById('mp-serie-msg-' + stId);
+    if (msg) { msg.textContent = '＋ escolha a série da nova ' + tipo + ' (e COMPRA/VENDE)'; msg.style.color = 'var(--text-secondary)'; }
+    inp.focus();
   };
 
   // ── Troca de série direto no card ────────────────────────────────────────
@@ -1073,8 +1130,8 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     if (!tk || !row) return;
     var msg = document.getElementById('mp-serie-msg-' + stId);
     function aviso(t, ok) { if (msg) { msg.textContent = t; msg.style.color = ok ? '#34d399' : '#f87171'; } }
-    var tipo = row.cells[1].textContent.trim();
-    var isSell = row.cells[0].textContent.indexOf('VENDE') !== -1;
+    var tipo = row.dataset.tipo;
+    var isSell = row.dataset.acao !== 'COMPRA';
     // enquanto digita (evento input) só age se já for uma série completa e conhecida
     if (digitando) {
       if (!mpChain || !mpChain.by[tk] || row.dataset.serieOk === tk) return;
@@ -1130,8 +1187,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
           if (!tk) return;
           var o = byTicker[tk];
           if (!o) { nMiss++; return; }
-          var isSell = row.cells[0].textContent.indexOf('VENDE') !== -1 ||
-                       row.cells[0].textContent.indexOf('MANTÉM') !== -1;
+          var isSell = row.dataset.acao !== 'COMPRA';
           var prem;
           if (mktOpen) {
             var lado = isSell ? o.bid : o.ask;

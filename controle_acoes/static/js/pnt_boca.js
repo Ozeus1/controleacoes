@@ -10,14 +10,16 @@
  *   colunasPerna: [{titulo, tip}],          // colunas extras da tabela (valores em pernas[i].cols)
  *   rotuloRef: 'Pelo atual',                // sugestão calculada com os preços "ref" das pernas
  *   resumoColunas: [{titulo, html:function(c, ctx)}],   // c = boca (coeficiente do Pnt) ou null
- *   notaResumo: 'texto'
+ *   notaResumo: 'texto',
+ *   alvo: {base, maximo}                    // opcional: permite definir a boca pelo ganho desejado (R$ ou % do ganho máximo);
+ *                                           // resultado total na boca c = base + cash(c); maximo = ganho máximo em R$ (ou null)
  * })
  * ctx = {qty1, cash(c), nf, brl, cd, sgn, pct}   cash(c) = fluxo de caixa total da ordem na boca c (+ recebe)
  */
 (function (global) {
     'use strict';
     var TAB = String.fromCharCode(9);
-    var S = { o: null, legs: [], books: null, meta: null, B: null };
+    var S = { o: null, legs: [], books: null, meta: null, B: null, ativo: null };
 
     function $(id) { return document.getElementById(id); }
     function nf(v, d) { d = d == null ? 2 : d; return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -37,6 +39,16 @@
     function precosMid() { return S.legs.map(function (l) { var b = bk(l); return (pos(b.bid) && pos(b.ask)) ? (b.bid + b.ask) / 2 : null; }); }
     function precosRef() { return S.legs.map(function (l) { return l.ref > 0 ? l.ref : null; }); }
     function maiorAbaixo(B) { return (Math.ceil(B * 100 - 1e-9) - 1) / 100; }          // maior múltiplo de R$ 0,01 estritamente menor que B
+    // número digitado em pt-BR: "1.234,56" · "87,5" · "87.5" · "-30"
+    function numBR(t) {
+        t = String(t == null ? '' : t).trim().replace(/[R$\s%]/g, '').replace('−', '-');
+        if (!t) return null;
+        if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+        var v = parseFloat(t); return isNaN(v) ? null : v;
+    }
+    function piso2(c) { return Math.floor(c * 100 + 1e-7) / 100; }          // boca no tick de R$ 0,01 que ainda garante o ganho pedido
+    function totalNaBoca(c) { return S.o.alvo.base - c * qty1(); }
+    function bocaDoTotal(T) { return piso2((S.o.alvo.base - T) / qty1()); }
     function coefDigitado() { var el = $('pb-coef'); var v = parseFloat(String(el ? el.value : '').replace(',', '.')); return isNaN(v) ? null : v; }
     function ctx() { return { qty1: qty1(), cash: function (c) { return -c * qty1(); }, nf: nf, brl: brl, cd: cd, sgn: sgn, pct: pct }; }
     function linhaPnt(c) {
@@ -122,7 +134,18 @@
         if (sug != null) h += '<button type="button" class="btn btn-secondary btn-sm" data-sug="' + coefTxt(sug) + '" title="Maior valor que ainda NÃO cruza o book (1 tick melhor que a boca)">Passivo: ' + coefTxt(sug) + '</button>';
         if (M != null) h += '<button type="button" class="btn btn-secondary btn-sm" data-sug="' + coefTxt(Math.round(M * 100) / 100) + '" title="Ponto médio entre bid e ask de cada perna">Médio: ' + coefTxt(Math.round(M * 100) / 100) + '</button>';
         if (R != null) h += '<button type="button" class="btn btn-secondary btn-sm" data-sug="' + coefTxt(R) + '" title="Calculado com os preços da tela (pode cruzar o book)">' + esc(o.rotuloRef || 'Pelo preço da tela') + ': ' + coefTxt(R) + '</button>';
-        h += '</div></div><div id="pb-valida" style="margin-bottom:.8rem;"></div>';
+        h += '</div></div>';
+        if (o.alvo) {
+            var mx = o.alvo.maximo > 0 ? o.alvo.maximo : null, est = 'width:110px;text-align:right;font-size:.95rem;font-weight:700;background:var(--input-bg,#0f172a);color:var(--text-primary);border:1px solid var(--border-color);border-radius:6px;padding:.3rem .5rem;';
+            h += '<div style="display:flex;gap:.9rem;flex-wrap:wrap;align-items:flex-end;margin:.1rem 0 .35rem;">' +
+                 '<div style="font-size:.78rem;color:var(--text-secondary);align-self:center;">🎯 Ou defina pelo ganho:</div>' +
+                 '<div><div style="font-size:.74rem;color:var(--text-secondary);" title="Resultado total da operação (saldo da montagem + encerramento), como na tabela 4">Ganho desejado (R$)</div>' +
+                 '<input id="pb-ganho" type="text" inputmode="decimal" placeholder="ex.: 200" style="' + est + '"></div>' +
+                 (mx ? '<div><div style="font-size:.74rem;color:var(--text-secondary);">% do ganho máximo (' + brl(mx) + ')</div>' +
+                       '<input id="pb-pct" type="text" inputmode="decimal" placeholder="ex.: 50" style="' + est + '"></div>' : '') +
+                 '</div><div id="pb-alvo-info" style="font-size:.8rem;margin-bottom:.4rem;color:var(--text-secondary);"></div>';
+        }
+        h += '<div id="pb-valida" style="margin-bottom:.8rem;"></div>';
 
         // 4) resumo financeiro
         var cols = o.resumoColunas || [];
@@ -140,7 +163,22 @@
         h += '<div style="margin:.8rem 0 .35rem;font-weight:700;">5) Linha para o Pnt</div><pre id="pb-linha" style="margin:0;background:var(--bg-color,#0f172a);border:1px solid var(--border-color);border-radius:6px;padding:.55rem .7rem;overflow-x:auto;font-size:.82rem;"></pre>';
         $('pb-body').innerHTML = h;
         $('pb-body').querySelectorAll('[data-sug]').forEach(function (b) { b.addEventListener('click', function () { $('pb-coef').value = b.dataset.sug; atualiza(); }); });
-        $('pb-coef').addEventListener('input', atualiza);
+        $('pb-coef').addEventListener('input', function () { S.ativo = null; atualiza(); });
+        if (o.alvo) {
+            // digitar o ganho (R$ ou %) calcula a boca; digitar a boca (ou clicar nas sugestões) mostra o ganho correspondente
+            var porGanho = function (origem) {
+                S.ativo = origem;
+                var v = numBR($(origem === 'ganho' ? 'pb-ganho' : 'pb-pct').value), T = null;
+                if (v != null) T = origem === 'ganho' ? v : (o.alvo.maximo > 0 ? v / 100 * o.alvo.maximo : null);
+                if (T != null) $('pb-coef').value = coefTxt(bocaDoTotal(T));
+                atualiza();
+            };
+            $('pb-ganho').addEventListener('input', function () { porGanho('ganho'); });
+            if ($('pb-pct')) $('pb-pct').addEventListener('input', function () { porGanho('pct'); });
+            $('pb-ganho').addEventListener('blur', function () { S.ativo = null; atualiza(); });
+            if ($('pb-pct')) $('pb-pct').addEventListener('blur', function () { S.ativo = null; atualiza(); });
+        }
+        $('pb-body').querySelectorAll('[data-sug]').forEach(function (b) { b.addEventListener('click', function () { S.ativo = null; }); });
         S.B = B;
         atualiza();
     }
@@ -154,6 +192,21 @@
         else if (c >= B - 1e-9) v.innerHTML = '<span style="color:#f87171;font-weight:700;">⛔ Cruza o book: executaria na hora (compra/venda imediata) e o Pnt não aceita. Use no máximo ' + coefTxt(maiorAbaixo(B)) + '.</span>';
         else v.innerHTML = '<span style="color:#34d399;font-weight:700;">✓ Não cruza o book: a ordem fica no livro. ' + coefTxt(B - c) + ' abaixo da boca atual (' + coefTxt(B) + ').</span>';
         $('pb-linha').textContent = linhaPnt(c).split(TAB).join('    ');
+        sincAlvo(c);
+    }
+
+    // Mostra, para a boca escolhida, o ganho em R$ e em % do ganho máximo (sem sobrescrever o campo que está sendo digitado).
+    function sincAlvo(c) {
+        var al = S.o.alvo; if (!al || !$('pb-ganho')) return;
+        var info = $('pb-alvo-info'), mx = al.maximo > 0 ? al.maximo : null;
+        if (c == null) { if (S.ativo !== 'ganho') $('pb-ganho').value = ''; if ($('pb-pct') && S.ativo !== 'pct') $('pb-pct').value = ''; info.innerHTML = ''; return; }
+        var T = totalNaBoca(c), p = mx ? T / mx * 100 : null;
+        if (S.ativo !== 'ganho') $('pb-ganho').value = nf(T);
+        if ($('pb-pct') && S.ativo !== 'pct') $('pb-pct').value = nf(p, 1);
+        info.innerHTML = 'Na boca <strong style="color:var(--text-primary);">' + coefTxt(c) + '</strong>: ganho <strong style="color:' +
+            (T >= 0 ? 'var(--success-color,#34d399)' : 'var(--danger-color,#f87171)') + ';">' + sgn(T) + '</strong>' +
+            (mx ? ' = <strong style="color:var(--text-primary);">' + nf(p, 1) + '%</strong> do ganho máximo (' + brl(mx) + ')' : '') +
+            ' <span style="font-size:.72rem;">· a boca é arredondada em R$ 0,01 sem ficar abaixo do ganho pedido</span>';
     }
 
     function carrega() {

@@ -1858,7 +1858,7 @@ window.pfAplicaBE = function () {
 </script>
 {% endif %}
 {# ── Reverter: ordem inversa da montagem, no formato do Pnt (modal compartilhado: static/js/pnt_boca.js) ── #}
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=3"></script>
 <script>
 (function () {
     var ROLL_ADJ = {{ roll_adjustment|default(0)|tojson }};
@@ -1893,6 +1893,8 @@ window.pfAplicaBE = function () {
                     (ROLL_ADJ ? ' &nbsp;·&nbsp; Resultado carregado das rolagens: <strong>' + x.cd(ROLL_ADJ) + '</strong> (entra no resultado total)' : '');
             },
             pernas: legs,
+            // ganho desejado → boca: resultado total = saldo da montagem + rolagens + encerramento; ganho máximo = o "Lucro máx." da tela
+            alvo: { base: nOpen + ROLL_ADJ, maximo: PntBoca.lerBRL('m-max-gain', false) },
             colunasPerna: [{ titulo: 'Entrada', tip: 'Preço da montagem (entrada)' }, { titulo: 'Atual', tip: 'Cotação atual da tela' }],
             rotuloRef: 'Pelo atual',
             resumoColunas: [

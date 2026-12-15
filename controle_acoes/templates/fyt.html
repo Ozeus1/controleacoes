@@ -6509,7 +6509,19 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
 
   // Pré-seleção via URL (?ticker=XXXX) — não dispara a busca sozinha
   var qTicker = new URLSearchParams(location.search).get('ticker');
-  if (qTicker) setTicker(qTicker);
+  if (qTicker) {
+    qTicker = qTicker.trim().toUpperCase();
+    var tkTem = [].some.call(elTicker.options, function(o) { return o.value.toUpperCase() === qTicker; });
+    if (tkTem) {
+      elTicker.value = qTicker;
+      elTicker.dispatchEvent(new Event('change'));          // preenche o seletor e carrega a faixa de volatilidade do ativo
+    } else {                                                // ativo fora do ranking: usa o campo livre
+      elTicker.value = '__outro__';
+      elTicker.dispatchEvent(new Event('change'));
+      elTickerL.value = qTicker;
+      elTickerL.dispatchEvent(new Event('change'));
+    }
+  }
 
   // Pré-seleção da estrutura via URL (?estrutura=thl), usada pela Ajuda de
   // Operações — também não dispara a busca sozinha.

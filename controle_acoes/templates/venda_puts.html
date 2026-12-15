@@ -2121,6 +2121,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
 
     // ✕ Fechar: volta para a tela anterior (ou fecha a aba aberta pela busca)
     window.estruturaFechar = function() {
+        if (window.__appTab) { window.close(); return; }                 // sub-aba do modo aplicativo: fecha a aba
         if (history.length > 1) { history.back(); return; }
         window.close();
         setTimeout(function() { location.href = '/opcoes'; }, 300);

@@ -9,26 +9,151 @@
     })();
 </script>
 <script>
-    // Modo aplicativo (PWA instalado, no micro ou no celular): as telas do próprio sistema abrem na MESMA janela, em vez de
-    // sempre criar outra janela à parte (window.open e links target="_blank"). Páginas externas (TradingView etc.) e
-    // Ctrl/Shift/Cmd + clique continuam abrindo em outra janela. No navegador comum nada muda.
+    // Modo aplicativo (PWA instalado, no micro ou no celular): as telas do próprio sistema que abririam em outra janela
+    // (window.open e links target="_blank") abrem como SUB-ABAS dentro do app, numa faixa de abas abaixo do menu.
+    // A tela de origem continua viva na aba "principal" (resultados e dados digitados preservados); cada sub-aba é a
+    // própria página carregada num quadro, sem repetir o cabeçalho. Páginas externas (TradingView etc.) e
+    // Ctrl/Shift/Cmd + clique continuam abrindo em outra janela. No navegador comum nada muda (abre em nova guia).
     (function() {
-        var app = false;
+        var emb = false;                                    // esta página está dentro de uma sub-aba?
+        try { emb = window.top !== window.self && !!window.parent.AppTabs; } catch (e) {}
+        var app = emb;
         try {
-            app = ['standalone', 'minimal-ui', 'window-controls-overlay', 'fullscreen'].some(function(m) {
+            app = app || ['standalone', 'minimal-ui', 'window-controls-overlay', 'fullscreen'].some(function(m) {
                 return window.matchMedia('(display-mode: ' + m + ')').matches;
             }) || window.navigator.standalone === true;
         } catch (e) {}
-        window.__appMode = app;                     // as telas podem consultar (ex.: não pré-abrir janela em branco)
+        window.__appMode = app;
+        window.__appTab = emb;
         if (!app) return;
         function interna(u) {
             try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; }
         }
-        var abreOriginal = window.open;
+        var abreOriginal = window.open, abrirAba;
+
+        if (emb) {
+            abrirAba = function(u) { window.parent.AppTabs.abrir(u); };
+            window.close = function() { window.parent.AppTabs.fechar(window); };       // "Voltar/Fechar" das telas fecha a sub-aba
+            var st = document.createElement('style');
+            st.textContent = 'html.app-embed .indicators-bar, html.app-embed .container > header, ' +
+                             'html.app-embed #pwa-update-banner, html.app-embed #pwa-install-banner { display: none !important; }';
+            document.documentElement.appendChild(st);
+            document.documentElement.classList.add('app-embed');
+        } else {
+            var MAX = 8, tabs = [], ativa = null, barra = null, quadros = null;
+            var sufixo = /\s*[—–|-]\s*MyInvest.*$/i;
+            function rotulo(doc, url) {
+                var t = '';
+                try {
+                    var m = doc.querySelector('meta[name="page-title"]');          // título da tela (bloco title de cada página)
+                    t = ((m && m.content) || doc.title || '').replace(sufixo, '').trim();
+                } catch (e) {}
+                if (!t || /^MyInvest$/i.test(t)) {
+                    t = (url || '').split('?')[0].replace(/^\/+/, '').replace(/[-_\/]+/g, ' ').trim();
+                    t = t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Nova aba';
+                }
+                return t;
+            }
+            function ui() {
+                if (barra) return true;
+                var main = document.getElementById('app-main'), head = document.querySelector('.container > header');
+                if (!main || !head) return false;
+                var css = document.createElement('style');
+                css.textContent =
+                    '#app-tabs{display:none;gap:.3rem;align-items:flex-end;overflow-x:auto;overflow-y:hidden;white-space:nowrap;margin:.2rem 0 .7rem;' +
+                    'border-bottom:1px solid var(--border-color,#222c3d);scrollbar-width:thin;-webkit-overflow-scrolling:touch}' +
+                    '#app-tabs.on{display:flex}' +
+                    '#app-tabs .at{display:inline-flex;align-items:center;gap:.45rem;padding:.5rem .85rem;cursor:pointer;flex:0 0 auto;' +
+                    'font-size:.82rem;font-weight:600;color:var(--text-secondary,#8b9bb4);border:1px solid transparent;border-bottom:none;' +
+                    'border-radius:8px 8px 0 0;max-width:260px;user-select:none}' +
+                    '#app-tabs .at:hover{color:var(--text-primary,#f2f6fc)}' +
+                    '#app-tabs .at.sel{color:var(--nav-accent,#60a5fa);background:var(--card-bg,#10151f);border-color:var(--border-color,#222c3d);margin-bottom:-1px}' +
+                    '#app-tabs .at .t{overflow:hidden;text-overflow:ellipsis}' +
+                    '#app-tabs .at .x{opacity:.55;font-size:1rem;line-height:1;padding:0 .25rem;border-radius:4px}' +
+                    '#app-tabs .at .x:hover{opacity:1;background:rgba(248,113,113,.25)}' +
+                    '#app-frames iframe{display:none;width:100%;border:0;background:transparent;color-scheme:normal}' +
+                    '#app-frames iframe.sel{display:block}' +
+                    'html.app-tab-ativa .container > header, html.app-tab-ativa .indicators-bar{display:none}' +
+                    'html.app-tab-ativa, html.app-tab-ativa body{overflow:hidden}';       // quem rola é a sub-aba (sem barra dupla)
+                document.head.appendChild(css);
+                barra = document.createElement('div'); barra.id = 'app-tabs'; barra.setAttribute('role', 'tablist');
+                head.insertAdjacentElement('afterend', barra);
+                quadros = document.createElement('div'); quadros.id = 'app-frames';
+                main.insertAdjacentElement('afterend', quadros);
+                window.addEventListener('resize', ajusta);
+                return true;
+            }
+            function ajusta() {
+                if (!quadros || !ativa) return;
+                var topo = quadros.getBoundingClientRect().top + window.pageYOffset;
+                ativa.frame.style.height = Math.max(320, window.innerHeight - topo - 8) + 'px';
+            }
+            function avisaResize(w) { try { w.dispatchEvent(new Event('resize')); } catch (e) {} }
+            function render() {
+                if (!barra) return;
+                barra.innerHTML = '';
+                barra.classList.toggle('on', tabs.length > 0);
+                if (!tabs.length) return;
+                function aba(texto, sel, onClick, onClose) {
+                    var d = document.createElement('div');
+                    d.className = 'at' + (sel ? ' sel' : ''); d.setAttribute('role', 'tab'); d.title = texto;
+                    var t = document.createElement('span'); t.className = 't'; t.textContent = texto; d.appendChild(t);
+                    d.addEventListener('click', onClick);
+                    if (onClose) {
+                        var x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Fechar esta aba';
+                        x.addEventListener('click', function(ev) { ev.stopPropagation(); onClose(); });
+                        d.appendChild(x);
+                        d.addEventListener('auxclick', function(ev) { if (ev.button === 1) { ev.preventDefault(); onClose(); } });
+                    }
+                    barra.appendChild(d);
+                }
+                aba('🏠 ' + rotulo(document, location.pathname), ativa === null, function() { ativar(null); }, null);
+                tabs.forEach(function(t) { aba(t.titulo, ativa === t, function() { ativar(t); }, function() { fechar(t); }); });
+            }
+            function ativar(t) {
+                ativa = t;
+                var main = document.getElementById('app-main');
+                if (main) main.style.display = t ? 'none' : '';
+                document.documentElement.classList.toggle('app-tab-ativa', !!t);
+                tabs.forEach(function(k) { k.frame.classList.toggle('sel', k === t); });
+                render();
+                window.scrollTo(0, 0);
+                if (t) { ajusta(); avisaResize(t.frame.contentWindow); } else avisaResize(window);   // gráficos escondidos remedem o tamanho
+            }
+            function fechar(arg) {
+                var t = null;
+                tabs.forEach(function(k) { if (k === arg || (arg && k.frame.contentWindow === arg)) t = k; });
+                if (!t) return;
+                var i = tabs.indexOf(t); tabs.splice(i, 1);
+                t.frame.parentNode.removeChild(t.frame);
+                if (ativa === t) ativar(tabs[i - 1] || tabs[i] || null); else render();
+            }
+            function abrir(url) {
+                var u = new URL(url, location.href), chave = u.pathname + u.search;
+                if (!ui()) return false;
+                var t = null;
+                tabs.forEach(function(k) { if (k.chave === chave) t = k; });
+                if (t) { try { t.frame.contentWindow.location.replace(u.href); } catch (e) { t.frame.src = u.href; } ativar(t); return true; }   // mesma tela: recarrega com os dados novos
+                if (tabs.length >= MAX) { alert('Há ' + MAX + ' sub-abas abertas. Feche alguma antes de abrir outra.'); return false; }
+                var f = document.createElement('iframe');
+                t = { chave: chave, frame: f, titulo: rotulo(null, u.pathname) };
+                f.addEventListener('load', function() {
+                    try { t.titulo = rotulo(f.contentDocument, f.contentWindow.location.pathname); } catch (e) {}
+                    render();
+                });
+                f.src = u.href;
+                quadros.appendChild(f); tabs.push(t);
+                ativar(t);
+                return true;
+            }
+            window.AppTabs = { abrir: abrir, fechar: fechar };
+            abrirAba = function(u) { if (!abrir(u)) { /* sem a faixa de abas (página fora do layout): abre na mesma janela */ if (!barra) location.assign(u); } };
+        }
+
         window.open = function(url, alvo) {
             var u = url == null ? '' : String(url);
             if (u && u.indexOf('about:') !== 0 && (!alvo || alvo === '_blank') && interna(u)) {
-                location.assign(u);
+                abrirAba(new URL(u, location.href).href);
                 return window;                      // truthy: quem chama trata como "abriu"
             }
             return abreOriginal.apply(window, arguments);
@@ -40,7 +165,7 @@
             var h = a.getAttribute('href');
             if (!h || h.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(h) || !interna(a.href)) return;
             ev.preventDefault();
-            location.assign(a.href);
+            abrirAba(a.href);
         });
     })();
 </script>
@@ -50,6 +175,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="receberbem-num" content="{{ receberbem_num_global }}">
     <title>MyInvest</title>
+    <meta name="page-title" content="{% block title %}{% endblock %}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
@@ -457,6 +583,7 @@
 
         </header>
 
+        <div id="app-main">
         {% with messages = get_flashed_messages() %}
         {% if messages %}
         <div class="card" style="border-left: 4px solid var(--accent-color);">
@@ -491,6 +618,7 @@
         </script>
 
         {% block content %}{% endblock %}
+        </div>{# /app-main #}
     </div>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
     <script src="https://code.jquery.com/jquery-3.7.0.min.js" crossorigin="anonymous"></script>

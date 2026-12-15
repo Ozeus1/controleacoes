@@ -137,7 +137,7 @@
         };
         btn.addEventListener('click', function(ev) {
             ev.preventDefault();
-            if (window.opener && !window.opener.closed) {
+            if ((window.opener && !window.opener.closed) || window.__appTab) {      // aba aberta pela busca / sub-aba do app
                 window.close();
                 setTimeout(irOrigem, 250);      // só roda se a aba não fechou
             } else irOrigem();

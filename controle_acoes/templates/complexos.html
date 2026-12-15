@@ -670,7 +670,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       (vf ? ' · 🌡 ' + vf + (D.vol_req === 'auto' ? ' (automático pelo IV Rank)' : '') : '') +
       ' · custo ' + (D.c_min == null ? 'sem mín.' : brl(D.c_min)) + ' a ' + (D.c_max == null ? 'sem máx.' : brl(D.c_max)) +
       (D.perda_max != null ? ' · prejuízo até ' + brl(D.perda_max) : '') + ' (por ação)' +
-      ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length && !D.cz ? ' (mostrando ' + D.rows.length + ', até 60 por tipo)' : '') +
+      ' · <strong>' + D.total + '</strong> combinação(ões) atendem aos filtros' + (D.total > D.rows.length && !D.cz ? ' (mostrando ' + D.rows.length + ', até 30 por tipo)' : '') +
       ' · valores para lote de ' + lote();
     if (D.cz) {
       var z = D.cz;

@@ -10184,13 +10184,13 @@ def api_complexos(ticker):
             saida.append(x)
             if len(saida) >= 10:
                 break
-    for x in ([] if (cz_out is not None and not refino) else rows):     # diversidade: no máximo 60 por combinação
+    for x in ([] if (cz_out is not None and not refino) else rows):     # diversidade: no máximo 30 por combinação
         n = por_combo.get(x['cid'], 0)
-        if n >= (300 if refino else 60):
+        if n >= (600 if refino else 30):
             continue
         por_combo[x['cid']] = n + 1
         saida.append(x)
-        if len(saida) >= 300:
+        if len(saida) >= 600:
             break
     return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'refino': bool(refino),
                     'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc, 'exp2': exp2,

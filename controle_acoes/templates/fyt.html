@@ -3434,6 +3434,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
       '<th>Tickers</th><th title="Strike da opção comprada">Comprada</th><th title="Strike da opção vendida">Vendida</th>' +
       '<th title="Risco : retorno líquido — ganho máximo ÷ perda máxima">Risco/Retorno líquido</th>' +
+      '<th title="Probabilidade de terminar com lucro no vencimento (Black-Scholes, IV estimada pelas pernas)">POP</th>' +
       '<th title="Distância entre os strikes">Tamanho</th>' +
       '<th title="Preço líquido pelos últimos negócios (positivo = débito)">Último</th>' +
       '<th title="Preço líquido pela boca: compra no ask, venda no bid (positivo = débito, negativo = crédito)">Boca</th></tr></thead><tbody>';
@@ -3444,7 +3445,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       h += '<tr data-i="' + i + '"' + sep + ' title="Clique para ver o detalhamento">' +
         '<td style="text-align:left;"><span class="fyt-badge buy">+' + r.buy_symbol + '</span> <span class="fyt-badge sell">−' + r.sell_symbol + '</span></td>' +
         '<td><strong>' + brl(r.buy_strike) + '</strong></td><td>' + brl(r.sell_strike) + '</td>' +
-        '<td>' + (r.rr != null ? '1 : ' + fmt(r.rr, 1) : '—') + '</td><td>' + brl(r.width) + '</td>' +
+        '<td>' + (r.rr != null ? '1 : ' + fmt(r.rr, 1) : '—') + '</td>' +
+        '<td>' + (r.pop != null ? fmt(r.pop, 1) + '%' : '—') + '</td><td>' + brl(r.width) + '</td>' +
         '<td>' + (r.ultimo == null ? '—' : '<span class="' + (r.ultimo <= 0 ? 'pos' : '') + '">' + brl(r.ultimo) + '</span>') + '</td>' +
         '<td><strong class="' + (r.custo <= 0 ? 'pos' : '') + '">' + brl(r.custo) + '</strong>' +
           ((r.buy_src === 'ultimo' || r.sell_src === 'ultimo') ? '<br><span style="font-size:.7rem;color:var(--text-secondary);">últ.</span>' : '') + '</td></tr>';
@@ -4200,6 +4202,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="Lucro máximo por ação — atingido no alvo">Lucro máx.</th>' +
       '<th title="Prejuízo máximo por ação — atingido no stop">Prejuízo máx.</th>' +
       '<th title="1 : lucro máx. ÷ prejuízo máx.">Risco:Retorno</th>' +
+      '<th title="Probabilidade de terminar com lucro no vencimento (Black-Scholes, IV estimada pelas pernas)">POP</th>' +
       '<th>Breakeven</th><th title="Distância do breakeven ao preço do ativo">Dist. BE</th>' +
       '<th title="Distância do strike ao alvo (0 = no alvo)">Folga alvo</th><th title="Distância do strike ao stop (0 = no stop)">Folga stop</th></tr></thead><tbody>';
     d.rows.forEach(function(r, i) {
@@ -4213,6 +4216,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
           (r.src === 'ultimo' ? ' <span style="font-size:.7rem;color:var(--text-secondary);">últ.</span>' : '') + '</td>' +
         '<td class="pos">' + brl(r.ganho) + '</td><td class="neg">' + brl(r.perda) + '</td>' +
         '<td><strong>' + rrProp(r.rr) + '</strong></td>' +
+        '<td>' + (r.pop != null ? fmt(r.pop, 1) + '%' : '—') + '</td>' +
         '<td>' + brl(r.be) + '</td><td>' + (r.be_dist >= 0 ? '+' : '') + fmt(r.be_dist) + '%</td>' +
         '<td>' + brl(r.folga_alvo) + '</td><td>' + brl(r.folga_stop) + '</td></tr>';
     });
@@ -4230,6 +4234,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       ['Lucro máximo (no alvo ' + brl(lastData.alvo) + ')', brl(r.ganho * q), 'pos'],
       ['Prejuízo máximo (no stop ' + brl(lastData.stop) + ')', brl(r.perda * q), 'neg'],
       ['Risco : Retorno', rrProp(r.rr), ''],
+      ['POP (prob. de lucro no vencimento)', r.pop != null ? fmt(r.pop, 1) + '%' : '—', ''],
       ['Breakeven', brl(r.be) + ' (' + (r.be_dist >= 0 ? '+' : '') + fmt(r.be_dist) + '%)', ''],
       ['Prazo', lastData.dc + ' d.c.', '']
     ];

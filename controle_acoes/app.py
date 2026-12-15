@@ -19886,6 +19886,29 @@ def api_fyt_risco_retorno(ticker):
     rows.sort(key=lambda x: (-x['rr'], x['folga_alvo'] + x['folga_stop'], -x['ganho']))
     total = len(rows)
     rows = rows[:200]
+
+    # POP (Black-Scholes): trava de alta ganha acima do breakeven, a de baixa abaixo. IV estimada pelo prêmio de uma das
+    # pernas (comprada, senão vendida); sem IV utilizável, 35%.
+    T_pop = dc / 365.0
+    r_pop = math.log(1 + _selic() / 100.0)
+    for r in rows:
+        is_call = r['opt_type'] == 'CALL'
+        iv = None
+        for k, px in ((r['buy_strike'], r['buy_ask']), (r['sell_strike'], r['sell_bid'])):
+            intr = max(0.0, (spot - k) if is_call else (k - spot))
+            if px and px > intr * 1.005:
+                v = _implied_vol(spot, k, T_pop, r_pop, px, is_call)
+                if 0.005 < v < 4.9:
+                    iv = v
+                    break
+        iv = iv or 0.35
+        be = r['be']
+        if be > 0:
+            d2 = (math.log(spot / be) + (r_pop - 0.5 * iv * iv) * T_pop) / (iv * math.sqrt(T_pop))
+            p_acima = _norm_cdf(d2) * 100
+            r['pop'] = round(p_acima if alta else 100 - p_acima, 1)
+        else:
+            r['pop'] = None
     return jsonify({'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
                     'source': 'brapi' if usar_brapi else 'oplab', 'exp': exp, 'dc': dc,
                     'expirations': exps_out, 'market_open': market_open,

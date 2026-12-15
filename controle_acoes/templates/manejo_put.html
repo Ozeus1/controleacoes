@@ -236,7 +236,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
         '">' + (MODO_VENDA && /^MANT/.test(l.acao) ? 'VENDE' : l.acao) + '</span></td>' +
       '<td><span class="mp-badge ' + (l.tipo === 'CALL' ? 'call' : 'put') + '">' + l.tipo + '</span></td>' +
       '<td><input class="mp-in-symbol" data-f="symbol" value="' + (l.symbol || '') + '"' +
-        (/^MANT/.test(l.acao) ? '' : ' list="mp-dl-' + l.tipo + '" autocomplete="off" title="Digite ou escolha outra série: strike, vencimento e preço são preenchidos e os cálculos refeitos" onchange="mpTrocaSerie(' + stId + ',' + idx + ',this)"') + '></td>' +
+        (/^MANT/.test(l.acao) ? '' : ' list="mp-dl-' + l.tipo + '" autocomplete="off" title="Digite ou escolha outra série: strike, vencimento e preço são preenchidos e os cálculos refeitos" onchange="mpTrocaSerie(' + stId + ',' + idx + ',this)" oninput="mpTrocaSerie(' + stId + ',' + idx + ',this,true)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mpTrocaSerie(' + stId + ',' + idx + ',this);}"') + '></td>' +
       '<td><input class="mp-in-strike" data-f="strike" value="' + fmt(l.strike) + '" onchange="mpRecalcCard(' + stId + ')"></td>' +
       '<td><input class="mp-in-preco" data-f="preco" value="' + fmt(l.preco) + '" onchange="mpRecalcCard(' + stId + ')">' +
         (l.preco_src ? ' <span style="color:var(--text-secondary);font-size:.72rem;">(' + l.preco_src + ')</span>' : '') + '</td>' +
@@ -389,6 +389,7 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
       '<button type="button" class="btn btn-sm btn-azul"  ' +
       'onclick="mpEditarEmCadeia(' + st.id + ')" ' +
       'title="Abre o editor da Cadeia de Opções com estas pernas">🔗 Editar em Cadeia de Opções</button>' +
+      '<span class="mp-serie-msg" id="mp-serie-msg-' + st.id + '" style="font-size:.8rem;color:var(--text-secondary);align-self:center;"></span>' +
       '</div>';
 
     var saveHtml = '<div class="mp-save-row" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem;">' +
@@ -1066,25 +1067,35 @@ canvas.mp-payoff{width:100%;max-width:640px;height:220px;}
     });
     host.innerHTML = '<datalist id="mp-dl-CALL">' + h.CALL + '</datalist><datalist id="mp-dl-PUT">' + h.PUT + '</datalist>';
   }
-  window.mpTrocaSerie = function(stId, idx, inp) {
+  window.mpTrocaSerie = function(stId, idx, inp, digitando) {
     var tk = (inp.value || '').trim().toUpperCase();
-    inp.value = tk;
     var row = inp.closest('tr');
     if (!tk || !row) return;
+    var msg = document.getElementById('mp-serie-msg-' + stId);
+    function aviso(t, ok) { if (msg) { msg.textContent = t; msg.style.color = ok ? '#34d399' : '#f87171'; } }
     var tipo = row.cells[1].textContent.trim();
     var isSell = row.cells[0].textContent.indexOf('VENDE') !== -1;
+    // enquanto digita (evento input) só age se já for uma série completa e conhecida
+    if (digitando) {
+      if (!mpChain || !mpChain.by[tk] || row.dataset.serieOk === tk) return;
+    } else {
+      inp.value = tk;
+    }
     inp.style.outline = '';
+    aviso('⏳ buscando ' + tk + '…', true);
     mpCarregaCadeia(false).then(function(ch) {
       var o = ch.by[tk];
-      if (!o) { inp.style.outline = '2px solid #f87171'; inp.title = 'Série ' + tk + ' não encontrada na cadeia de ' + ch.ticker; return; }
-      if (o.kind !== tipo) { inp.style.outline = '2px solid #f87171'; inp.title = tk + ' é uma ' + o.kind + ' e esta perna é ' + tipo; return; }
+      if (!o) { inp.style.outline = '2px solid #f87171'; inp.title = 'Série ' + tk + ' não encontrada na cadeia de ' + ch.ticker; aviso('⚠️ série ' + tk + ' não encontrada na cadeia de ' + ch.ticker, false); return; }
+      if (o.kind !== tipo) { inp.style.outline = '2px solid #f87171'; inp.title = tk + ' é uma ' + o.kind + ' e esta perna é ' + tipo; aviso('⚠️ ' + tk + ' é uma ' + o.kind + ' e esta perna é ' + tipo, false); return; }
+      row.dataset.serieOk = tk;
       row.querySelector('[data-f=strike]').value = fmt(o.strike);
       row.querySelector('[data-f=exp]').value = o.exp;
       var prem = mpPrecoSerie(o, isSell);
       if (prem > 0) row.querySelector('[data-f=preco]').value = fmt(prem);
       inp.title = o.symbol + ' · K ' + fmt(o.strike) + ' · ' + dateBR(o.exp);
       mpRecalcCard(stId);
-    }).catch(function(e) { alert('Não foi possível consultar a cadeia: ' + (e.message || e)); });
+      aviso('✓ ' + o.symbol + ' aplicada · K ' + fmt(o.strike) + ' · ' + dateBR(o.exp) + (prem > 0 ? ' · ' + fmt(prem) : '') + ' — cálculos atualizados', true);
+    }).catch(function(e) { aviso('⚠️ não foi possível consultar a cadeia: ' + (e.message || e), false); });
   };
 
   // ── Atualizar prêmios via OpLab (mesma cadeia usada na busca original) ────

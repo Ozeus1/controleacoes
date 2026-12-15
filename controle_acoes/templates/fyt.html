@@ -995,6 +995,57 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   <div id="fyt-error"></div>
   <div id="fyt-hint">Escolha um ativo e clique em <strong>Buscar</strong> para varrer a cadeia.</div>
   <div id="fyt-results"></div>
+<style>
+#fyt-results table.fyt-tab thead th{cursor:pointer;user-select:none;}
+#fyt-results table.fyt-tab thead th:hover{color:var(--text-primary);}
+#fyt-results table.fyt-tab thead th.fyt-ord-desc::after{content:' ▼';font-size:.7em;color:#a78bfa;}
+#fyt-results table.fyt-tab thead th.fyt-ord-asc::after{content:' ▲';font-size:.7em;color:#a78bfa;}
+</style>
+<script>
+// Planilha de resultados: clique no nome da coluna para classificar (1º clique: maior → menor, 2º: menor → maior; colunas de texto
+// começam de A a Z). Vale para todas as estruturas: a ordem muda só no que está na tela (o clique na linha continua abrindo a mesma montagem).
+(function () {
+  var box = document.getElementById('fyt-results');
+  if (!box) return;
+  function num(s) { return parseFloat(String(s).replace(/\./g, '').replace(',', '.')); }
+  // valor de uma célula: {t:'n', v:número} | {t:'s', v:texto} | null (vazio, "—": vai sempre para o fim)
+  function valor(td, hdr) {
+    var t = (td.textContent || '').replace(/\s+/g, ' ').trim(), m;
+    if (!t || /^[—–-]$/.test(t)) return null;
+    if (/[A-Z]{3,}\d/.test(t)) return { t: 's', v: t.replace(/^[+\-−\d×\s]+/, '').toUpperCase() };      // tickers
+    if ((m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/))) return { t: 'n', v: +(m[3] + m[2] + m[1]) };           // data dd/mm/aaaa
+    if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*:\s*(\d+(?:[.,]\d+)?)/))) {                                   // razão a : b
+      var a = num(m[1]), b = num(m[2]);
+      return { t: 'n', v: /propor/i.test(hdr) ? a / b : b / a };                                          // proporção 2:3 → 0,67 · risco/retorno 1 : 3,1 → 3,1
+    }
+    if ((m = t.match(/^([+\-−]?)\s*(?:R\$)?\s*([+\-−]?)\s*(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)/))) {
+      var v = num(m[3]); if (m[1] === '−' || m[1] === '-' || m[2] === '−' || m[2] === '-') v = -v;
+      return { t: 'n', v: v };
+    }
+    return { t: 's', v: t.toUpperCase() };
+  }
+  box.addEventListener('click', function (e) {
+    var th = e.target.closest && e.target.closest('table.fyt-tab thead th');
+    if (!th || !box.contains(th)) return;
+    var tab = th.closest('table'), tb = tab.tBodies[0], ths = [].slice.call(th.parentNode.children), col = ths.indexOf(th);
+    if (!tb || tab.tHead.rows.length !== 1) return;
+    var rows = [].slice.call(tb.rows);
+    if (!rows.length || rows.some(function (r) { return r.cells.length !== ths.length || [].some.call(r.cells, function (c) { return c.colSpan > 1 || c.rowSpan > 1; }); })) return;   // tabelas especiais: não ordena
+    var hdr = th.textContent || '', vals = rows.map(function (r, i) { return { r: r, i: i, x: valor(r.cells[col], hdr) }; });
+    var texto = vals.filter(function (o) { return o.x && o.x.t === 's'; }).length > vals.filter(function (o) { return o.x && o.x.t === 'n'; }).length;
+    var dir = th.classList.contains('fyt-ord-desc') ? 'asc' : th.classList.contains('fyt-ord-asc') ? 'desc' : (texto ? 'asc' : 'desc');
+    var k = dir === 'asc' ? 1 : -1;
+    vals.sort(function (a, b) {
+      if (!a.x || !b.x) return a.x ? -1 : b.x ? 1 : a.i - b.i;                  // vazios sempre no fim
+      var c = (texto || a.x.t !== 'n' || b.x.t !== 'n') ? String(a.x.v).localeCompare(String(b.x.v), 'pt-BR', { numeric: true }) : a.x.v - b.x.v;
+      return c ? c * k : a.i - b.i;
+    });
+    ths.forEach(function (h) { h.classList.remove('fyt-ord-asc', 'fyt-ord-desc'); });
+    th.classList.add(dir === 'asc' ? 'fyt-ord-asc' : 'fyt-ord-desc');
+    vals.forEach(function (o) { o.r.style.borderTop = ''; tb.appendChild(o.r); });      // (a linha-limite do spot deixa de fazer sentido fora da ordem original)
+  });
+})();
+</script>
 
 
 

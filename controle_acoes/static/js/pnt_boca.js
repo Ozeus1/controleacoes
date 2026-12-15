@@ -13,6 +13,7 @@
  *   notaResumo: 'texto',
  *   quadro: {pago, recebido, rolagens}      // opcional: quadro resumo do que foi pago/recebido para entrar (compras/vendas da
  *                                           // montagem) e para sair (na boca agora e no preço que vai ser enviado)
+ *   pagar: true                              // opcional: painel "quanto quero pagar ou receber" → calcula a boca (montagem)
  *   payoff: {S:[...], P:[...], spot, be:[...]}   // opcional: payoff da operação no vencimento (mostra um gráfico simplificado)
  *   alvo: {base, maximo}                    // opcional: permite definir a boca pelo ganho desejado (R$ ou % do ganho máximo);
  *                                           // resultado total na boca c = base + cash(c); maximo = ganho máximo em R$ (ou null)
@@ -98,24 +99,34 @@
         S.legs.forEach(function (l, i) { if (temBook) { if (l.acao === 'BUY') pagoB += l.qty * pb[i]; else recB += l.qty * pb[i]; } });
         var td = 'style="text-align:right;padding:.3rem .5rem;"', th = 'style="text-align:right;padding:.25rem .5rem;font-size:.74rem;font-weight:600;color:var(--text-secondary);"';
         var vazio = '<span style="color:var(--text-secondary);">—</span>';
-        var h = '<div style="flex:1 1 440px;min-width:0;overflow-x:auto;"><div style="margin-bottom:.35rem;font-weight:700;">📊 Quadro resumo — entrada e saída</div>' +
+        var mont = q.modo === 'montagem';       // montagem: preços da tela × boca agora × preço enviado (sem "saída")
+        var h = '<div style="flex:1 1 440px;min-width:0;overflow-x:auto;"><div style="margin-bottom:.35rem;font-weight:700;">' +
+            (mont ? '📊 Quadro resumo — o que pago e o que recebo para montar' : '📊 Quadro resumo — entrada e saída') + '</div>' +
             '<table style="width:100%;min-width:0;border-collapse:collapse;font-size:.82rem;white-space:normal;"><thead><tr><th style="text-align:left;padding:.25rem .5rem;"></th><th ' + th + '>Paguei</th><th ' + th + '>Recebi</th><th ' + th + '>Saldo</th></tr></thead><tbody>' +
-            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;"><strong>Entrada</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(montagem)</span></td>' +
+            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">' + (mont ? '<strong>Preços informados</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(tela)</span>' : '<strong>Entrada</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(montagem)</span>') + '</td>' +
             '<td ' + td + '>' + brl(q.pago) + '</td><td ' + td + '>' + brl(q.recebido) + '</td><td ' + td + '><strong>' + cd(q.recebido - q.pago) + '</strong></td></tr>' +
-            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">Saída na boca agora <span style="color:var(--text-secondary);font-size:.72rem;">(imediata)</span></td>' +
+            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">' + (mont ? 'Na boca agora' : 'Saída na boca agora') + ' <span style="color:var(--text-secondary);font-size:.72rem;">(imediata)</span></td>' +
             '<td ' + td + '>' + (temBook ? brl(pagoB) : vazio) + '</td><td ' + td + '>' + (temBook ? brl(recB) : vazio) + '</td><td ' + td + '>' + (B != null ? cd(-B * qty1()) : vazio) + '</td></tr>' +
-            '<tr style="border-top:1px solid var(--border-color);background:rgba(96,165,250,.07);"><td style="padding:.3rem .5rem;"><strong>Saída no preço que vou enviar</strong></td>' +
+            '<tr style="border-top:1px solid var(--border-color);background:rgba(96,165,250,.07);"><td style="padding:.3rem .5rem;"><strong>' + (mont ? 'No preço que vou enviar' : 'Saída no preço que vou enviar') + '</strong></td>' +
             '<td ' + td + ' title="A boca enviada define só o saldo líquido da saída">' + vazio + '</td><td ' + td + ' title="A boca enviada define só o saldo líquido da saída">' + vazio + '</td><td ' + td + ' id="pb-q-saida">—</td></tr>';
         if (q.rolagens) h += '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">Rolagens anteriores</td><td ' + td + '>' + vazio + '</td><td ' + td + '>' + vazio + '</td><td ' + td + '>' + cd(q.rolagens) + '</td></tr>';
-        h += '<tr style="border-top:2px solid var(--border-color);"><td style="padding:.35rem .5rem;"><strong>Resultado total</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(entrada + saída' + (q.rolagens ? ' + rolagens' : '') + ')</span></td>' +
+        h += '<tr style="border-top:2px solid var(--border-color);"><td style="padding:.35rem .5rem;">' + (mont
+            ? '<strong>Diferença p/ os preços informados</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(+ = paga menos / recebe mais)</span>'
+            : '<strong>Resultado total</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(entrada + saída' + (q.rolagens ? ' + rolagens' : '') + ')</span>') + '</td>' +
             '<td colspan="3" ' + td + ' id="pb-q-total">—</td></tr></tbody></table></div>';
         return h;
     }
     function atualizaQuadro(c) {
         var q = S.o.quadro, s = $('pb-q-saida'), t = $('pb-q-total'); if (!q || !s) return;
         if (c == null) { s.textContent = '—'; t.textContent = '—'; return; }
-        var saida = -c * qty1(), saldoEnt = q.recebido - q.pago, total = saldoEnt + (q.rolagens || 0) + saida, p = saldoEnt !== 0 ? total / Math.abs(saldoEnt) * 100 : null;
+        var saida = -c * qty1(), saldoEnt = q.recebido - q.pago;
         s.innerHTML = '<strong>' + cd(saida) + '</strong>';
+        if (q.modo === 'montagem') {
+            var dif = saida - saldoEnt;
+            t.innerHTML = '<span style="font-weight:700;color:' + (dif > 0.004 ? 'var(--success-color,#34d399)' : dif < -0.004 ? 'var(--danger-color,#f87171)' : 'inherit') + ';">' + sgn(dif) + '</span>';
+            return;
+        }
+        var total = saldoEnt + (q.rolagens || 0) + saida, p = saldoEnt !== 0 ? total / Math.abs(saldoEnt) * 100 : null;
         t.innerHTML = '<span style="font-weight:700;color:' + (total >= 0 ? 'var(--success-color,#34d399)' : 'var(--danger-color,#f87171)') + ';">' + sgn(total) + '</span>' + (p != null ? ' (' + pct(p) + ' do saldo da entrada)' : '');
     }
 
@@ -217,6 +228,18 @@
                        '<input id="pb-pct" type="text" inputmode="decimal" placeholder="ex.: 50" style="' + est + '"></div>' : '') +
                  '</div><div id="pb-alvo-info" style="font-size:.84rem;margin-top:.5rem;color:var(--text-secondary);"></div></div>';
         }
+        if (o.pagar) {
+            var estP = 'width:170px;text-align:right;font-size:1.25rem;font-weight:800;background:var(--input-bg,#0f172a);color:var(--text-primary);border:2px solid var(--accent-color,#34d399);border-radius:8px;padding:.4rem .6rem;box-shadow:0 0 0 3px var(--accent-soft,rgba(52,211,153,.12));';
+            h += '<div style="margin:.5rem 0 .6rem;padding:.7rem .9rem;border:1px solid var(--accent-color,#34d399);border-radius:10px;background:var(--accent-soft,rgba(52,211,153,.10));">' +
+                 '<div style="font-weight:800;margin-bottom:.45rem;color:var(--accent-color,#34d399);">💰 Defina quanto quer pagar ou receber <span style="font-weight:400;color:var(--text-secondary);font-size:.78rem;">— a boca a enviar é calculada sozinha</span></div>' +
+                 '<div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:flex-end;">' +
+                 '<div><div style="font-size:.78rem;font-weight:700;margin-bottom:.15rem;">Quero</div>' +
+                 '<select id="pb-modo" style="font-size:1.05rem;font-weight:700;background:var(--input-bg,#0f172a);color:var(--text-primary);border:2px solid var(--accent-color,#34d399);border-radius:8px;padding:.5rem .6rem;">' +
+                 '<option value="pagar">Pagar (débito)</option><option value="receber">Receber (crédito)</option></select></div>' +
+                 '<div><div style="font-size:.78rem;font-weight:700;margin-bottom:.15rem;" title="Valor líquido da montagem inteira (todas as pernas juntas)">Valor total da montagem (R$)</div>' +
+                 '<input id="pb-valor" type="text" inputmode="decimal" placeholder="ex.: 16" style="' + estP + '"></div>' +
+                 '</div><div id="pb-pagar-info" style="font-size:.84rem;margin-top:.5rem;color:var(--text-secondary);"></div></div>';
+        }
         h += '<div id="pb-valida" style="margin-bottom:.8rem;"></div>';
 
         // 4) resumo financeiro
@@ -250,6 +273,18 @@
             $('pb-ganho').addEventListener('blur', function () { S.ativo = null; atualiza(); });
             if ($('pb-pct')) $('pb-pct').addEventListener('blur', function () { S.ativo = null; atualiza(); });
         }
+        if (o.pagar) {
+            // digitar o valor a pagar/receber calcula a boca; digitar a boca (ou clicar nas sugestões) mostra o valor correspondente
+            var porValor = function () {
+                S.ativo = 'valor';
+                var v = numBR($('pb-valor').value);
+                if (v != null) $('pb-coef').value = coefTxt(piso2((($('pb-modo').value === 'pagar' ? 1 : -1) * Math.abs(v)) / qty1()));
+                atualiza();
+            };
+            $('pb-valor').addEventListener('input', porValor);
+            $('pb-modo').addEventListener('change', porValor);
+            $('pb-valor').addEventListener('blur', function () { S.ativo = null; atualiza(); });
+        }
         $('pb-body').querySelectorAll('[data-sug]').forEach(function (b) { b.addEventListener('click', function () { S.ativo = null; }); });
         S.B = B;
         atualiza();
@@ -265,7 +300,22 @@
         else v.innerHTML = '<span style="color:#34d399;font-weight:700;">✓ Não cruza o book: a ordem fica no livro. ' + coefTxt(B - c) + ' abaixo da boca atual (' + coefTxt(B) + ').</span>';
         $('pb-linha').textContent = linhaPnt(c).split(TAB).join('    ');
         sincAlvo(c);
+        sincPagar(c);
         atualizaQuadro(c);
+    }
+
+    // Painel "quanto quero pagar ou receber": mostra, para a boca escolhida, quanto se paga/recebe no total e a diferença p/ os preços da tela.
+    function sincPagar(c) {
+        if (!S.o.pagar || !$('pb-valor')) return;
+        var info = $('pb-pagar-info'), q = S.o.quadro, ref = q ? q.recebido - q.pago : null;
+        if (c == null) { if (S.ativo !== 'valor') $('pb-valor').value = ''; info.innerHTML = ''; return; }
+        var cash = -c * qty1();
+        if (S.ativo !== 'valor') { $('pb-valor').value = nf(Math.abs(cash)); $('pb-modo').value = cash < 0 ? 'pagar' : 'receber'; }
+        var dif = ref != null ? cash - ref : null;
+        info.innerHTML = 'Na boca <strong style="color:var(--text-primary);">' + coefTxt(c) + '</strong>: você <strong style="color:var(--text-primary);">' + (cash < 0 ? 'paga ' : cash > 0 ? 'recebe ' : 'não paga nem recebe ') +
+            (cash !== 0 ? brl(Math.abs(cash)) : '') + '</strong> no total (' + qty1() + ' × ' + coefTxt(Math.abs(c)) + ')' +
+            (dif != null && Math.abs(dif) > 0.004 ? ' · <strong style="color:' + (dif > 0 ? 'var(--success-color,#34d399)' : 'var(--danger-color,#f87171)') + ';">' + brl(Math.abs(dif)) + (dif > 0 ? ' a favor' : ' contra') + '</strong> em relação aos preços informados — ' + cd(ref) : '') +
+            ' <span style="font-size:.72rem;">· a boca é arredondada em R$ 0,01 sem pagar mais (ou receber menos) que o pedido</span>';
     }
 
     // Mostra, para a boca escolhida, o ganho em R$ e em % do ganho máximo (sem sobrescrever o campo que está sendo digitado).
@@ -351,6 +401,12 @@
                     (o.txtLucro ? ' &nbsp;·&nbsp; Lucro máx.: <strong>' + esc(o.txtLucro) + '</strong>' : '') + (o.txtPerda ? ' &nbsp;·&nbsp; Perda máx.: <strong>' + esc(o.txtPerda) + '</strong>' : '');
             },
             pernas: pernas,
+            pagar: true,
+            quadro: {
+                modo: 'montagem',
+                pago: pernas.reduce(function (a, l) { return a + (l.acao === 'BUY' ? l.qty * l.cols[0] : 0); }, 0),
+                recebido: pernas.reduce(function (a, l) { return a + (l.acao === 'SELL' ? l.qty * l.cols[0] : 0); }, 0)
+            },
             colunasPerna: [{ titulo: 'Preço informado', tip: 'Prêmio digitado na tela' }],
             rotuloRef: 'Pelos preços da tela',
             resumoColunas: cols,

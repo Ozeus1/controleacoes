@@ -1305,6 +1305,7 @@ document.addEventListener('fullscreenchange', function () {
     document.getElementById('m-be').textContent =
         breakevens.length ? breakevens.map(fmtBRL).join(' / ') : '—';
     window.__pfBE = breakevens.slice();                       // alimenta os níveis do gráfico do ativo (checkbox)
+    window.__pfCurva = { S: Sarr, P: Parr, spot: spotPrice, be: breakevens.slice() };   // payoff no vencimento (modal Reverter)
     if (window.pfAplicaBE) window.pfAplicaBE();
     var pnlEl = document.getElementById('m-pnl');
     // fmtBRL usa valor absoluto; sem o sinal explícito, "R$ 21,00" em vermelho
@@ -1858,7 +1859,7 @@ window.pfAplicaBE = function () {
 </script>
 {% endif %}
 {# ── Reverter: ordem inversa da montagem, no formato do Pnt (modal compartilhado: static/js/pnt_boca.js) ── #}
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=4"></script>
 <script>
 (function () {
     var ROLL_ADJ = {{ roll_adjustment|default(0)|tojson }};
@@ -1895,6 +1896,13 @@ window.pfAplicaBE = function () {
             pernas: legs,
             // ganho desejado → boca: resultado total = saldo da montagem + rolagens + encerramento; ganho máximo = o "Lucro máx." da tela
             alvo: { base: nOpen + ROLL_ADJ, maximo: PntBoca.lerBRL('m-max-gain', false) },
+            // quadro resumo: o que foi pago nas compras e recebido nas vendas da montagem (a saída é calculada na boca)
+            quadro: {
+                pago: legs.reduce(function (a, l) { return a + (l.origem === 'BUY' ? l.qty * l.cols[0] : 0); }, 0),
+                recebido: legs.reduce(function (a, l) { return a + (l.origem === 'SELL' ? l.qty * l.cols[0] : 0); }, 0),
+                rolagens: ROLL_ADJ
+            },
+            payoff: window.__pfCurva || null,
             colunasPerna: [{ titulo: 'Entrada', tip: 'Preço da montagem (entrada)' }, { titulo: 'Atual', tip: 'Cotação atual da tela' }],
             rotuloRef: 'Pelo atual',
             resumoColunas: [

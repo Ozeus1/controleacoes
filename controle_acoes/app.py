@@ -161,11 +161,69 @@ _OPLAB_RETRY_STATUS = (429, 500, 502, 503, 504)
 _MID_CHAIN_RE = re.compile(r'^/market/options/[A-Za-z0-9]+$')
 
 
-def _mid_ativo():
+def _preco_modo():
+    """Base de preço forçada na busca: 'mid' | 'ultimo' | 'teorico' (None = automático: bid/ask, ou o último negócio
+    com o pregão fechado). Vem de ?mid=1 ou ?preco=ultimo|teorico (ver _mid_gate)."""
     try:
-        return bool(getattr(g, 'fyt_mid', False))
+        return getattr(g, 'fyt_preco', None)
     except RuntimeError:          # fora de um request
-        return False
+        return None
+
+
+def _mid_ativo():
+    return _preco_modo() == 'mid'
+
+
+def _preco_transform(data, ticker=None, token=None):
+    """Cadeia com os preços forçados pela base escolhida. mid: só séries com bid e ask. ultimo: só séries com último
+    negócio, bid = ask = último. teorico: só séries com valor teórico (campo da OpLab; senão Black-Scholes com a EWMA
+    do ativo, como a coluna 'Teór.' da OpLab), bid = ask = teórico."""
+    modo = _preco_modo()
+    if modo == 'mid':
+        return _mid_transform(data)
+    lista = data if isinstance(data, list) else (
+        (data or {}).get('options') or ((data or {}).get('calls', []) + (data or {}).get('puts', [])) or [])
+    ctx = {}
+
+    def _ctx():
+        if not ctx and ticker:               # spot e EWMA só se alguma série vier sem o campo teórico
+            try:
+                ctx['spot'] = _spot_fyt(ticker, current_user.id)[0]
+                ctx['ewma'] = _oplab_ewma(ticker, token) if token else None
+                ctx['selic'] = _selic()
+            except Exception:
+                ctx['spot'] = None
+        return ctx
+
+    out = []
+    for o in lista:
+        if not isinstance(o, dict):
+            continue
+        try:
+            if modo == 'ultimo':
+                v = float(o.get('close') or 0)
+            else:
+                v = _oplab_teorico(o)
+                if not v > 0:
+                    due = str(o.get('due_date') or o.get('expiration_date') or '').split('T')[0]
+                    cat = str(o.get('category') or o.get('type') or '').upper()
+                    cx = _ctx()
+                    if cx.get('spot') and due:
+                        v = _teorico_serie(o, cx['spot'], float(o.get('strike') or 0), due,
+                                           not ('PUT' in cat or cat == 'P'), cx.get('ewma'), cx['selic']) or 0
+        except (TypeError, ValueError):
+            continue
+        if not v > 0:
+            continue
+        v = round(float(v), 3)
+        c = dict(o)
+        c['mid_bid'], c['mid_ask'] = o.get('bid'), o.get('ask')
+        c['bid'] = c['ask'] = c['close'] = v
+        for k in ('last', 'premium', 'price'):
+            if k in c:
+                c[k] = v
+        out.append(c)
+    return out
 
 
 def _mid_transform(data):
@@ -195,8 +253,8 @@ def _mid_transform(data):
 
 def _oplab_get_json(path_or_url, token, params=None, timeout=15, retries=2):
     data = _oplab_get_json_base(path_or_url, token, params=params, timeout=timeout, retries=retries)
-    if _mid_ativo() and _MID_CHAIN_RE.match(str(path_or_url)):
-        return _mid_transform(data)
+    if _preco_modo() and _MID_CHAIN_RE.match(str(path_or_url)):
+        return _preco_transform(data, str(path_or_url).rsplit('/', 1)[-1].upper(), token)
     return data
 
 
@@ -5098,7 +5156,7 @@ def _oplab_chain_cached(underlying, token):
     agora = time.time()
     hit = _CHAIN_CACHE.get(underlying)
     if hit and agora - hit[0] < 60:
-        return _mid_transform(hit[1]) if _mid_ativo() else hit[1]
+        return _preco_transform(hit[1], underlying, token) if _preco_modo() else hit[1]
     falha = _CHAIN_FALHA.get(underlying)
     if falha and agora - falha[0] < 45:        # falhou há pouco: não repete a espera (20 s) a cada chamada
         raise falha[1]
@@ -5110,7 +5168,7 @@ def _oplab_chain_cached(underlying, token):
     _CHAIN_FALHA.pop(underlying, None)
     lista = data if isinstance(data, list) else (data.get('options') or [])
     _CHAIN_CACHE[underlying] = (agora, lista)
-    return _mid_transform(lista) if _mid_ativo() else lista
+    return _preco_transform(lista, underlying, token) if _preco_modo() else lista
 
 
 def _prefetch_teorico(underlying):
@@ -8544,6 +8602,12 @@ def api_venda_put_resolve(symbol):
         return jsonify({'error': f'Dados incompletos da série {symbol} na OpLab.'}), 502
 
     bid, ask, close = _f(d.get('bid')), _f(d.get('ask')), _f(d.get('close'))
+    if _preco_modo() in ('ultimo', 'teorico'):
+        px = close if _preco_modo() == 'ultimo' else _oplab_teorico(d)
+        if not px > 0:
+            return jsonify({'error': f'Base de preço {_preco_modo()}: {symbol} está sem esse valor na OpLab agora.'}), 409
+        return jsonify({'symbol': symbol, 'underlying': underlying, 'strike': strike, 'exp': due,
+                        'bid': bid, 'ask': ask, 'close': close, 'premio': round(px, 2), 'premio_src': _preco_modo()})
     if _mid_ativo():
         if bid <= 0 or ask <= 0:
             return jsonify({'error': f'Modo mid: {symbol} está sem bid e ask simultâneos no book agora.'}), 409
@@ -9537,8 +9601,10 @@ def _b3_pregao_aberto():
 
 @app.before_request
 def _mid_gate():
-    """?mid=1 no FYT e na Busca de Operações: só com pregão aberto, só OpLab (a BRAPI não tem book)."""
-    if request.args.get('mid') != '1':
+    """?mid=1 (só com pregão aberto) ou ?preco=ultimo|teorico (qualquer horário) no FYT, na Busca de Operações e nos
+    Complexos: força a base de preço de todas as pernas. Só OpLab (a BRAPI não tem book nem valor teórico)."""
+    modo = 'mid' if request.args.get('mid') == '1' else request.args.get('preco')
+    if modo not in ('mid', 'ultimo', 'teorico'):
         return None
     p = request.path
     if not (p.startswith('/api/fyt') or p.startswith('/api/busca-operacoes')
@@ -9546,11 +9612,11 @@ def _mid_gate():
             or p.startswith('/api/complexos/')):
         return None
     if request.args.get('source') == 'brapi':
-        return jsonify({'error': 'O modo mid usa o book (bid e ask) da OpLab — desmarque "usar BRAPI".'}), 400
-    if not _b3_pregao_aberto():
+        return jsonify({'error': 'As bases mid, último e teórico usam a cadeia da OpLab — desmarque "usar BRAPI".'}), 400
+    if modo == 'mid' and not _b3_pregao_aberto():
         return jsonify({'error': 'Modo mid: só funciona com o mercado aberto (precisa de bid e ask no book).',
                         'fechado': True}), 409
-    g.fyt_mid = True
+    g.fyt_preco = modo
     return None
 
 

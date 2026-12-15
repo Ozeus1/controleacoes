@@ -148,8 +148,20 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;
            font-size:.83rem;color:var(--text-secondary);padding-bottom:.4rem;"
            title="Só com o mercado aberto: considera apenas as opções com bid e ask no book, todas pelo preço médio (bid + ask) ÷ 2">
-      <input type="checkbox" id="bo-mid" style="cursor:pointer;margin:0;">
+      <input type="checkbox" id="bo-mid" class="bo-preco" style="cursor:pointer;margin:0;">
       mid
+    </label>
+    <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;
+           font-size:.83rem;color:var(--text-secondary);padding-bottom:.4rem;"
+           title="Força o preço do último negócio em todas as pernas (compra e venda), com o pregão aberto ou fechado: só entram séries que já negociaram. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid).">
+      <input type="checkbox" id="bo-ult" class="bo-preco" style="cursor:pointer;margin:0;">
+      último
+    </label>
+    <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;
+           font-size:.83rem;color:var(--text-secondary);padding-bottom:.4rem;"
+           title="Força o valor teórico (Black-Scholes, como a coluna Teór. da OpLab) em todas as pernas, com o pregão aberto ou fechado. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid).">
+      <input type="checkbox" id="bo-teo" class="bo-preco" style="cursor:pointer;margin:0;">
+      teórico
     </label>
   </div>
 
@@ -1496,7 +1508,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     var usarBrapi = document.getElementById('bo-usar-brapi').checked;
     fetch('/api/busca-operacoes/' + encodeURIComponent(ticker) +
           '?op=' + encodeURIComponent(currentOp) + '&weekly=' + weekly + '&days=' + days +
-          (usarBrapi ? '&source=brapi' : '') + (document.getElementById('bo-mid').checked ? '&mid=1' : ''))
+          (usarBrapi ? '&source=brapi' : '') + boPrecoQS())
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         loading.style.display = 'none';
@@ -1540,8 +1552,16 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   document.getElementById('bo-usar-brapi').addEventListener('change', function() {
     if (currentTicker) load(currentTicker);
   });
-  document.getElementById('bo-mid').addEventListener('change', function() {
-    if (currentTicker) load(currentTicker);
+  // Base de preço: automática (nenhum marcado) ou forçada — mid, último ou teórico (um só de cada vez).
+  function boPrecoQS() {
+    var g = function(id) { return document.getElementById(id).checked; };
+    return g('bo-mid') ? '&mid=1' : g('bo-ult') ? '&preco=ultimo' : g('bo-teo') ? '&preco=teorico' : '';
+  }
+  ['bo-mid', 'bo-ult', 'bo-teo'].forEach(function(id) {
+    document.getElementById(id).addEventListener('change', function() {
+      if (this.checked) ['bo-mid', 'bo-ult', 'bo-teo'].forEach(function(o) { if (o !== id) document.getElementById(o).checked = false; });
+      if (currentTicker) load(currentTicker);
+    });
   });
   document.getElementById('bo-buscar-btn').addEventListener('click', function() {
     var t = document.getElementById('bo-ativo-sel').value === '__outro__'

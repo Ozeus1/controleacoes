@@ -973,6 +973,14 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <label for="fyt-mid" style="text-transform:none;font-size:.8rem;cursor:pointer;"
              title="Só com o mercado aberto: considera apenas as opções com bid e ask no book, todas pelo preço médio (bid + ask) ÷ 2">
         mid</label>
+      <input type="checkbox" id="fyt-ult" class="fyt-preco" autocomplete="off" style="width:auto;cursor:pointer;margin-left:.8rem;">
+      <label for="fyt-ult" style="text-transform:none;font-size:.8rem;cursor:pointer;"
+             title="Força o preço do último negócio em todas as pernas (compra e venda), com o pregão aberto ou fechado: só entram séries que já negociaram. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid).">
+        último</label>
+      <input type="checkbox" id="fyt-teo" class="fyt-preco" autocomplete="off" style="width:auto;cursor:pointer;margin-left:.8rem;">
+      <label for="fyt-teo" style="text-transform:none;font-size:.8rem;cursor:pointer;"
+             title="Força o valor teórico (Black-Scholes, como a coluna Teór. da OpLab) em todas as pernas, com o pregão aberto ou fechado. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid).">
+        teórico</label>
     </div>
 
     <div class="fyt-campo" style="justify-content:flex-end;">
@@ -2342,7 +2350,16 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     return (elTicker.value || '').trim().toUpperCase();
   }
   // Checkbox "mid": só pregão aberto; séries com bid e ask, precificadas pelo meio da boca (validação no servidor).
-  function fytMidQS() { return document.getElementById('fyt-mid').checked ? '&mid=1' : ''; }
+  // Base de preço: automática (nenhum marcado) ou forçada pelo usuário — mid, último ou teórico (um só de cada vez).
+  function fytMidQS() {
+    var g = function(id) { return document.getElementById(id).checked; };
+    return g('fyt-mid') ? '&mid=1' : g('fyt-ult') ? '&preco=ultimo' : g('fyt-teo') ? '&preco=teorico' : '';
+  }
+  ['fyt-mid', 'fyt-ult', 'fyt-teo'].forEach(function(id) {
+    document.getElementById(id).addEventListener('change', function() {
+      if (this.checked) ['fyt-mid', 'fyt-ult', 'fyt-teo'].forEach(function(o) { if (o !== id) document.getElementById(o).checked = false; });
+    });
+  });
   function buscar() {
     if (opSel.value === 'box4') { buscarBox4(); return; }
     if (opSel.value === 'scc') { buscarScc(); return; }

@@ -242,7 +242,9 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
 
   <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem;">
     <button class="btn btn-primary btn-sm" id="cx-buscar">🔍 Buscar complexos</button>
-    <label class="cx-chk" title="Só com o pregão aberto: considera apenas séries com bid e ask, precificadas pelo meio da boca"><input type="checkbox" id="cx-mid"> mid</label>
+    <label class="cx-chk" title="Só com o pregão aberto: considera apenas séries com bid e ask, precificadas pelo meio da boca"><input type="checkbox" id="cx-mid" class="cx-preco"> mid</label>
+    <label class="cx-chk" title="Força o preço do último negócio em todas as pernas (compra e venda), com o pregão aberto ou fechado: só entram séries que já negociaram. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid)."><input type="checkbox" id="cx-ult" class="cx-preco"> último</label>
+    <label class="cx-chk" title="Força o valor teórico (Black-Scholes, como a coluna Teór. da OpLab) em todas as pernas, com o pregão aberto ou fechado. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid)."><input type="checkbox" id="cx-teo" class="cx-preco"> teórico</label>
     <label class="cx-chk" title="Agrupa os resultados por subtipo (formato da curva); clique no grupo para abrir"><input type="checkbox" id="cx-agrupa" checked> agrupar por subtipo</label>
     <label class="cx-chk" title="Usa a BRAPI como fonte da cadeia (quando a OpLab está fora)"><input type="checkbox" id="cx-brapi"> usar BRAPI</label>
     <label class="cx-chk" title="Desmarcado: só os vencimentos mensais (3ª sexta) na lista e na escolha automática. Marcado: inclui também os semanais (W)"><input type="checkbox" id="cx-sem"> incluir vencimentos semanais</label>
@@ -477,7 +479,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     if (rc[1] < C_MAX) q.set('c_max_pct', rc[1]);
     if (rp < P_MAX) q.set('perda_pct', rp);
     if ($('cx-brapi').checked) q.set('source', 'brapi');
-    if ($('cx-mid').checked) q.set('mid', '1');
+    precoSet(q);
     if ($('cx-sem').checked) q.set('semanais', '1');
     if (ABA === 'cz') {
       q.delete('combos'); if (!czExp2()) q.delete('exp2');
@@ -1167,12 +1169,26 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var d = new Date(e + 'T00:00:00'); return d.getDay() === 5 && d.getDate() >= 15 && d.getDate() <= 21;
   }
   function rotuloExp(e) { return dateBR(e) + (ehMensal(e) ? ' (M)' : ' (W)'); }
-  function precoOpt(o, acao) {
-    var b = o.bid_eff || 0, a = o.ask_eff || 0, p = ($('cx-mid').checked && a && b) ? (a + b) / 2 : (acao === 'C' ? a : b);
+  // Base de preço: automática (nenhum marcado) ou forçada pelo usuário — mid, último ou teórico (um só de cada vez).
+  function precoBase() { return $('cx-mid').checked ? 'mid' : $('cx-ult').checked ? 'ultimo' : $('cx-teo').checked ? 'teorico' : ''; }
+  function precoSet(q) { var b = precoBase(); if (b === 'mid') q.set('mid', '1'); else if (b) q.set('preco', b); }
+  ['cx-mid', 'cx-ult', 'cx-teo'].forEach(function(id) {
+    $(id).addEventListener('change', function() {
+      if (this.checked) ['cx-mid', 'cx-ult', 'cx-teo'].forEach(function(o) { if (o !== id) $(o).checked = false; });
+    });
+  });
+  function precoOpt(o, acao, l) {
+    var base = precoBase();
+    if (base === 'ultimo' && o.close) return Math.round(o.close * 100) / 100;
+    if (base === 'teorico' && l && D) {
+      var T = Math.max(0, (D.dc + dias(D.exp, l.exp))) / 365, teo = bs(D.spot, o.strike, T, (D.sig || 30) / 100, l.tipo === 'CALL');
+      if (teo > 0) return Math.round(teo * 100) / 100;
+    }
+    var b = o.bid_eff || 0, a = o.ask_eff || 0, p = (base === 'mid' && a && b) ? (a + b) / 2 : (acao === 'C' ? a : b);
     return Math.round((p || o.close || o.mid || 0) * 100) / 100;
   }
   function aplicaOpt(l, o) {
-    l.symbol = o.symbol; l.strike = o.strike; l.preco = precoOpt(o, l.acao); l.manual = false;
+    l.symbol = o.symbol; l.strike = o.strike; l.preco = precoOpt(o, l.acao, l); l.manual = false;
     l.src = ((l.acao === 'C' ? o.ask_src : o.bid_src) === 'último') ? 'ultimo' : 'book';
   }
   // acha a série para (vencimento, tipo, strike); se não existe esse strike, usa o mais próximo
@@ -1192,7 +1208,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       if (!t.checked && ativas(CUR) <= 1) { t.checked = true; msg('⚠ A estrutura precisa manter ao menos uma perna.', true); return; }
       l.off = !t.checked;
     } else if (cl.contains('cx-leg-cv')) {
-      l.acao = t.value; var o1 = achaOpt(l.exp, l.tipo, l.strike); if (o1 && !l.manual) { l.preco = precoOpt(o1, l.acao); l.src = ((l.acao === 'C' ? o1.ask_src : o1.bid_src) === 'último') ? 'ultimo' : 'book'; }
+      l.acao = t.value; var o1 = achaOpt(l.exp, l.tipo, l.strike); if (o1 && !l.manual) { l.preco = precoOpt(o1, l.acao, l); l.src = ((l.acao === 'C' ? o1.ask_src : o1.bid_src) === 'último') ? 'ultimo' : 'book'; }
     } else if (cl.contains('cx-leg-tp')) { l.tipo = t.value; resolveLeg(l, l.strike); }
     else if (cl.contains('cx-leg-ex')) { l.exp = t.value; resolveLeg(l, l.strike); }
     else if (cl.contains('cx-leg-k')) { var kk = parseFloat(t.value); if (!resolveLeg(l, kk)) l.strike = kk; }
@@ -1287,7 +1303,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
         b0.disabled = false; b0.textContent = '⟳ Atualizar';
         if (!ok) { msg('⚠ Não foi possível recarregar a cadeia.', true); return; }
         LG(r).forEach(function(l) { if (l.tipo === 'ACAO') { if (!l.manual) l.preco = l.strike = Math.round(D.spot * 100) / 100; return; }
-          var o = achaOpt(l.exp, l.tipo, l.strike); if (o && !l.manual) { l.preco = precoOpt(o, l.acao); l.src = ((l.acao === 'C' ? o.ask_src : o.bid_src) === 'último') ? 'ultimo' : 'book'; } });
+          var o = achaOpt(l.exp, l.tipo, l.strike); if (o && !l.manual) { l.preco = precoOpt(o, l.acao, l); l.src = ((l.acao === 'C' ? o.ask_src : o.bid_src) === 'último') ? 'ultimo' : 'book'; } });
         msg('✓ Preços atualizados na cadeia · ' + new Date().toLocaleTimeString('pt-BR'));
         if (CUR === r) detalhe(r, true);
       });
@@ -1297,7 +1313,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     var q = new URLSearchParams({exp: D.exp, exp2: D.exp2 || '', vies: r.vies, pop_min: '0', rr_min: '0', faixa: '40', larg: '30', vol: 'qualquer',
       refino: JSON.stringify({cid: r.cid, sig: r.sig, ks: ks, bes: null, larg: ['', '']})});
     if ($('cx-brapi').checked) q.set('source', 'brapi');
-    if ($('cx-mid').checked) q.set('mid', '1');
+    precoSet(q);
     var b = this; b.disabled = true; b.textContent = '⏳ Atualizando…'; msg('');
     fetch('/api/complexos/' + encodeURIComponent(D.ticker) + '?' + q.toString())
       .then(function(x) { return x.json().then(function(j) { return {ok: x.ok, j: j}; }); })
@@ -1377,7 +1393,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
       perda_max: $('cx-ref-perda').value, pop_min: $('cx-ref-pop').value || '0', rr_min: '0', vol: D.vol_f || 'qualquer',
       faixa: $('cx-faixa').value || '15', larg: $('cx-larg').value || '10', refino: JSON.stringify(ref)});
     if ($('cx-brapi').checked) q.set('source', 'brapi');
-    if ($('cx-mid').checked) q.set('mid', '1');
+    precoSet(q);
     if ($('cx-sem').checked) q.set('semanais', '1');
     if (r.cid === 0 && D.cz) {                                 // cruzamento: as mesmas duas estruturas, o mesmo encaixe e a proporção desta linha
       var z = D.cz;

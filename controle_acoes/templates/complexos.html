@@ -1249,7 +1249,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   }
   function abrirEm(destino) {
     var r = view(CUR); if (!r) return;
-    var w = window.open('', '_blank');
+    var w = window.__appMode ? null : window.open('', '_blank');       // modo aplicativo: abre na mesma janela
     msg('⏳ Salvando…');
     salvarSim(r, false).then(function(j) {
       if (j.error || !j.id) { if (w) w.close(); msg('⚠ ' + (j.error || 'Não foi possível salvar.'), true); return; }

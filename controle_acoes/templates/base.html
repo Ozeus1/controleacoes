@@ -8,6 +8,42 @@
         document.documentElement.setAttribute('data-bs-theme', theme);
     })();
 </script>
+<script>
+    // Modo aplicativo (PWA instalado, no micro ou no celular): as telas do próprio sistema abrem na MESMA janela, em vez de
+    // sempre criar outra janela à parte (window.open e links target="_blank"). Páginas externas (TradingView etc.) e
+    // Ctrl/Shift/Cmd + clique continuam abrindo em outra janela. No navegador comum nada muda.
+    (function() {
+        var app = false;
+        try {
+            app = ['standalone', 'minimal-ui', 'window-controls-overlay', 'fullscreen'].some(function(m) {
+                return window.matchMedia('(display-mode: ' + m + ')').matches;
+            }) || window.navigator.standalone === true;
+        } catch (e) {}
+        window.__appMode = app;                     // as telas podem consultar (ex.: não pré-abrir janela em branco)
+        if (!app) return;
+        function interna(u) {
+            try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; }
+        }
+        var abreOriginal = window.open;
+        window.open = function(url, alvo) {
+            var u = url == null ? '' : String(url);
+            if (u && u.indexOf('about:') !== 0 && (!alvo || alvo === '_blank') && interna(u)) {
+                location.assign(u);
+                return window;                      // truthy: quem chama trata como "abriu"
+            }
+            return abreOriginal.apply(window, arguments);
+        };
+        document.addEventListener('click', function(ev) {
+            if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+            var a = ev.target && ev.target.closest ? ev.target.closest('a[target="_blank"]') : null;
+            if (!a || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!h || h.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(h) || !interna(a.href)) return;
+            ev.preventDefault();
+            location.assign(a.href);
+        });
+    })();
+</script>
 
 <head>
     <meta charset="UTF-8">

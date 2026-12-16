@@ -11,6 +11,15 @@
 <a href="{{ url_for('rolagem_opcoes') }}?roll=1&ativo={{ ativo or '' }}&nome={{ nome|urlencode }}&src={{ src }}&legs={{ legs_str|urlencode }}"
    class="btn btn-sm btn-teal" title="Simular rolagem no tempo">📆</a>
 {%- endmacro %}
+{# G. Dia: ganho do dia (R$) da posição (qtd × variação do preço da opção no dia; para venda o sinal é invertido) #}
+{% macro gdia_td(v, cur='R$') -%}
+{% if v is not none %}<td class="{{ 'positive' if v >= 0 else 'negative' }}" style="white-space:nowrap;">{{ cur }} {{ v|brl_fmt }}</td>
+{% else %}<td style="color:var(--text-secondary);" title="Sem a variação do dia desta opção — aparece após o próximo Atualizar Cotações">—</td>{% endif %}
+{%- endmacro %}
+{% macro gdia_tot(items) -%}
+{% set _gv = items|selectattr('g_dia','ne',none)|map(attribute='g_dia')|list %}
+{% if _gv %}{% set _gs = _gv|sum %}<td class="{{ 'positive' if _gs >= 0 else 'negative' }}">{{ _gs|brl }}</td>{% else %}<td></td>{% endif %}
+{%- endmacro %}
 {# Célula de variação diária (%) do ativo subjacente — usada logo após a
    coluna "Cotação Ativo"/"Cotação" em todas as tabelas desta página. #}
 {% macro var_dia_td(change) -%}
@@ -82,6 +91,7 @@
                 <th>Var dia % Opção</th>
                 <th class="profit-col-head">Lucro R$</th>
                 <th class="profit-col-head">Lucro %</th>
+                <th title="Ganho do dia: qtd × variação do preço da opção no dia (venda: o sinal é invertido)">G. Dia</th>
                 <th>Lucro Ação Ex.R$</th>
                 <th>Lucro Ação Ex.%</th>
                 <th>Lucro Ação At.R$</th>
@@ -120,6 +130,7 @@
                 <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
+                {{ gdia_td(item.g_dia) }}
                 <td class="{{ 'positive' if item.lucro_ex_rs >= 0 else 'negative' }}">
                     R$ {{ item.lucro_ex_rs|brl_fmt }}
                 </td>
@@ -163,7 +174,7 @@
                 <td class="{{ 'positive' if options|sum(attribute='profit') >= 0 else 'negative' }}">
                     {{ options|sum(attribute='profit') | brl }}
                 </td>
-                <td></td><td></td><td></td><td></td><td></td><td></td>
+                <td></td>{{ gdia_tot(options) }}<td></td><td></td><td></td><td></td><td></td>
             </tr>
         </tfoot>
     </table>
@@ -214,6 +225,7 @@
                 <th>Valor Atual</th>
                 <th class="profit-col-head">Lucro R$</th>
                 <th class="profit-col-head">Lucro %</th>
+                <th title="Ganho do dia: qtd × variação do preço da opção no dia (venda: o sinal é invertido)">G. Dia</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -283,6 +295,7 @@
                 <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
+                {{ gdia_td(item.g_dia) }}
                 <td class="actions" style="white-space:nowrap;">
                     <a href="{{ url_for('manejo_put') }}?ticker={{ item.option.underlying_asset }}&strike={{ '%.2f'|format(item.option.strike_price or 0) }}&premium={{ '%.2f'|format(item.option.sale_price or 0) }}&exp={{ item.option.expiration_date.strftime('%Y-%m-%d') }}&qty={{ item.option.quantity }}&option_id={{ item.option.id }}&symbol={{ (item.option.ticker or '')|urlencode }}&auto=1"
                        class="btn btn-sm btn-secondary" title="Manejo de Put — abre já preenchido" target="_blank">🛟</a>
@@ -317,7 +330,7 @@
                 <td class="{{ 'positive' if venda_puts|sum(attribute='profit') >= 0 else 'negative' }}">
                     {{ venda_puts|sum(attribute='profit') | brl }}
                 </td>
-                <td></td><td></td>
+                <td></td>{{ gdia_tot(venda_puts) }}<td></td>
             </tr>
         </tfoot>
     </table>
@@ -362,6 +375,7 @@
                 <th>Valor Atual</th>
                 <th class="profit-col-head">Lucro R$</th>
                 <th class="profit-col-head">Lucro %</th>
+                <th title="Ganho do dia: qtd × variação do preço da opção no dia (venda: o sinal é invertido)">G. Dia</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -391,6 +405,7 @@
                 <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
+                {{ gdia_td(item.g_dia) }}
                 <td class="actions" style="white-space:nowrap;">
                     <a href="{{ url_for('payoff_option', id=item.option.id) }}" class="btn btn-sm btn-secondary" title="Gráfico Payoff" target="_blank">📊</a>
                     <button class="btn btn-sm btn-laranja" title="Rolar operação"
@@ -421,7 +436,7 @@
                 <td class="{{ 'positive' if compra_calls|sum(attribute='profit') >= 0 else 'negative' }}">
                     {{ compra_calls|sum(attribute='profit') | brl }}
                 </td>
-                <td></td><td></td>
+                <td></td>{{ gdia_tot(compra_calls) }}<td></td>
             </tr>
         </tfoot>
     </table>
@@ -466,6 +481,7 @@
                 <th>Valor Atual</th>
                 <th class="profit-col-head">Lucro R$</th>
                 <th class="profit-col-head">Lucro %</th>
+                <th title="Ganho do dia: qtd × variação do preço da opção no dia (venda: o sinal é invertido)">G. Dia</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -495,6 +511,7 @@
                 <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
+                {{ gdia_td(item.g_dia) }}
                 <td class="actions" style="white-space:nowrap;">
                     <a href="{{ url_for('payoff_option', id=item.option.id) }}" class="btn btn-sm btn-secondary" title="Gráfico Payoff" target="_blank">📊</a>
                     <button class="btn btn-sm btn-laranja" title="Rolar operação"
@@ -525,7 +542,7 @@
                 <td class="{{ 'positive' if compra_puts|sum(attribute='profit') >= 0 else 'negative' }}">
                     {{ compra_puts|sum(attribute='profit') | brl }}
                 </td>
-                <td></td><td></td>
+                <td></td>{{ gdia_tot(compra_puts) }}<td></td>
             </tr>
         </tfoot>
     </table>
@@ -565,8 +582,9 @@
                 <th>Total Montagem</th>
                 <th>Cot. C</th>
                 <th>Cot. V</th>
-                <th>Resultado R$</th>
-                <th title="Resultado atual como % do Ganho Máximo">Resultado %</th>
+                <th class="profit-col-head">Lucro R$</th>
+                <th class="profit-col-head" title="Lucro atual como % do Ganho Máximo">Lucro %</th>
+                <th title="Ganho do dia: soma da variação do dia das duas pernas × quantidade">G. Dia</th>
                 <th>Ganho Máx.</th>
                 <th>Perda Máx.</th>
                 <th>POP</th>
@@ -591,8 +609,9 @@
                 <td class="{{ 'positive' if item.net_total >= 0 else 'negative' }}">R$ {{ item.net_total|abs|brl_fmt }}</td>
                 <td data-optticker="{{ item.spread.leg_long_ticker }}" data-field="opt_price">R$ {{ item.spread.leg_long_current|brl_fmt }}</td>
                 <td data-optticker="{{ item.spread.leg_short_ticker }}" data-field="opt_price">R$ {{ item.spread.leg_short_current|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.result >= 0 else 'negative' }}">R$ {{ item.result|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.result_pct >= 0 else 'negative' }}">{{ "%.1f"|format(item.result_pct)|replace('.', ',') }}%</td>
+                <td class="profit-highlight {{ 'positive' if item.result >= 0 else 'negative' }}">R$ {{ item.result|brl_fmt }}</td>
+                <td class="profit-highlight {{ 'positive' if item.result_pct >= 0 else 'negative' }}">{{ "%.1f"|format(item.result_pct)|replace('.', ',') }}%</td>
+                {{ gdia_td(item.g_dia) }}
                 <td class="positive">R$ {{ item.max_gain|brl_fmt }}</td>
                 <td class="negative">R$ {{ item.max_loss|brl_fmt }}</td>
                 {% set pop_val = item.spread.pop if item.spread.pop else item['pop'] %}
@@ -632,7 +651,7 @@
                 <td class="{{ 'positive' if items|sum(attribute='net_total') >= 0 else 'negative' }}">R$ {{ items|sum(attribute='net_total')|abs|brl_fmt }}</td>
                 <td></td><td></td>
                 <td class="{{ 'positive' if items|sum(attribute='result') >= 0 else 'negative' }}">R$ {{ items|sum(attribute='result')|brl_fmt }}</td>
-                <td></td>
+                <td></td>{{ gdia_tot(items) }}
                 <td class="positive">R$ {{ items|sum(attribute='max_gain')|brl_fmt }}</td>
                 <td class="negative">R$ {{ items|sum(attribute='max_loss')|brl_fmt }}</td>
                 <td></td><td></td>
@@ -684,8 +703,9 @@
                 <th>Cotação</th>
                 <th>Var Dia %</th>
                 <th>Montagem</th>
-                <th>Lucro Atual</th>
-                <th title="Lucro atual / Lucro máximo">Lucro %</th>
+                <th class="profit-col-head">Lucro R$</th>
+                <th class="profit-col-head" title="Lucro atual / Lucro máximo">Lucro %</th>
+                <th title="Ganho do dia: soma da variação do dia de cada perna × quantidade">G. Dia</th>
                 <th>Lucro Máx</th>
                 <th>Prejuízo Máx</th>
                 <th>Breakeven(s)</th>
@@ -744,15 +764,16 @@
                     {{ cur + ' ' + item.net|abs|brl_fmt }}
                     <br><small>{{ '✅ crédito' if item.net >= 0 else '💰 débito' }}</small>
                 </td>
-                <td class="{{ 'positive' if item.current_pnl >= 0 else 'negative' }}" style="white-space:nowrap;">
+                <td class="profit-highlight {{ 'positive' if item.current_pnl >= 0 else 'negative' }}" style="white-space:nowrap;">
                     {{ cur }} {{ item.current_pnl|brl_fmt }}
                 </td>
-                <td style="white-space:nowrap; font-size:.85rem;">
-                    {% if not item.unlimited_profit and item.max_profit and item.max_profit != 0 %}
-                        {% set pct = (item.current_pnl / item.max_profit * 100) %}
-                        <span class="{{ 'positive' if pct >= 0 else 'negative' }}">{{ "%.1f"|format(pct)|replace('.', ',') }}%</span>
-                    {% else %}—{% endif %}
-                </td>
+                {% if not item.unlimited_profit and item.max_profit and item.max_profit != 0 %}
+                    {% set pct = (item.current_pnl / item.max_profit * 100) %}
+                <td class="profit-highlight {{ 'positive' if pct >= 0 else 'negative' }}" style="white-space:nowrap; font-size:.85rem;">{{ "%.1f"|format(pct)|replace('.', ',') }}%</td>
+                {% else %}
+                <td class="profit-highlight" style="white-space:nowrap; font-size:.85rem; background:rgba(148,163,184,.08); box-shadow:inset 2px 0 0 rgba(148,163,184,.35);">—</td>
+                {% endif %}
+                {% if intl %}<td style="color:var(--text-secondary);" title="Prêmios internacionais são atualizados manualmente">—</td>{% else %}{{ gdia_td(item.g_dia, cur) }}{% endif %}
                 <td class="positive" style="white-space:nowrap;">
                     {% if item.unlimited_profit %}
                     <span title="Ilimitado">∞</span>

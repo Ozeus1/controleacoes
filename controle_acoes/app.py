@@ -844,6 +844,10 @@ def run_migrations():
     spread_cols = {row[1] for row in cursor.fetchall()}
     if 'pop' not in spread_cols:
         cursor.execute("ALTER TABLE option_spread ADD COLUMN pop FLOAT")
+    if 'leg_long_chg' not in spread_cols:
+        cursor.execute("ALTER TABLE option_spread ADD COLUMN leg_long_chg FLOAT")
+    if 'leg_short_chg' not in spread_cols:
+        cursor.execute("ALTER TABLE option_spread ADD COLUMN leg_short_chg FLOAT")
 
     # Add study columns to option table
     cursor.execute("PRAGMA table_info(option)")
@@ -957,6 +961,12 @@ def run_migrations():
             cursor.execute("ALTER TABLE structured_op ADD COLUMN underlying_change FLOAT")
         if 'uses_stock_collateral' not in struct_cols:
             cursor.execute("ALTER TABLE structured_op ADD COLUMN uses_stock_collateral BOOLEAN DEFAULT 0")
+
+    # Migração: variação % do dia por perna (G. Dia das estruturadas)
+    cursor.execute("PRAGMA table_info(structured_leg)")
+    sleg_cols = {row[1] for row in cursor.fetchall()}
+    if sleg_cols and 'daily_change' not in sleg_cols:
+        cursor.execute("ALTER TABLE structured_leg ADD COLUMN daily_change FLOAT")
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS simulacao_opcoes (
@@ -1615,6 +1625,28 @@ def _calc_structured_metrics_safe(op):
                     pop=None)
 
 
+def _gdia_leg(qty, cur, chg, sign):
+    """Ganho do dia (R$) de UMA perna: sign × qtd × (preço atual − fechamento anterior).
+    O fechamento anterior sai da variação % do dia (prev = atual / (1 + var)). None sem preço ou sem variação."""
+    try:
+        if not cur or chg is None or not qty:
+            return None
+        f = 1.0 + float(chg) / 100.0
+        if f <= 0.01:
+            return None
+        return round(sign * float(qty) * (float(cur) - float(cur) / f), 2) + 0.0
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _gdia_soma(parcelas):
+    """Soma o G. Dia das pernas; basta uma perna sem variação conhecida para não mostrar valor (evita total parcial)."""
+    parcelas = list(parcelas)
+    if not parcelas or any(p is None for p in parcelas):
+        return None
+    return round(sum(parcelas), 2) + 0.0
+
+
 @app.route('/opcoes')
 @login_required
 def opcoes():
@@ -1746,6 +1778,9 @@ def opcoes():
         exp = item['option'].expiration_date
         item['days_left']   = du_count(today, exp) if exp else None
         item['last_update'] = _fmt_last_update(item['option'])
+        o_ = item['option']      # G. Dia: venda = lado vendido (ganha quando o prêmio cai), compra = lado comprado
+        item['g_dia'] = _gdia_leg(o_.quantity, o_.current_option_price, o_.daily_change,
+                                  -1 if (o_.option_type or '').startswith('VENDA') else 1)
 
     # Process spreads
     all_spreads = OptionSpread.query.filter_by(user_id=current_user.id).all()
@@ -1823,6 +1858,8 @@ def opcoes():
             'max_loss': max_loss,
             'days_left': days_left,
             'pop': pop_spread,
+            'g_dia': _gdia_soma([_gdia_leg(sp.quantity, sp.leg_long_current, sp.leg_long_chg, 1),
+                                 _gdia_leg(sp.quantity, sp.leg_short_current, sp.leg_short_chg, -1)]),
         }
         if sp.spread_type == 'TRAVA_ALTA_PUT':
             spreads_alta_put.append(item)
@@ -1839,6 +1876,9 @@ def opcoes():
     for op in raw_ops:
         metrics = _calc_structured_metrics_safe(op)
         item = {'op': op, **metrics}
+        item['g_dia'] = None if getattr(op, 'intl', False) else _gdia_soma(
+            [_gdia_leg(l.quantity, l.current_price, l.daily_change, -1 if l.side == 'SELL' else 1)
+             for l in op.legs if (l.opt_type or '') != 'STOCK'])
         (tastytrade_ops if getattr(op, 'intl', False) else structured_ops).append(item)
 
     oplab_token_ok = bool(Settings.get_value('oplab_token', user_id=current_user.id))
@@ -22217,6 +22257,7 @@ def api_payoff_leg_current_price():
         if leg.operation.user_id != current_user.id:
             return jsonify({'error': 'Sem permissão'}), 403
         leg.current_price = price
+        leg.daily_change = None
         leg.last_update = datetime.now()
     elif kind in ('spread_long', 'spread_short'):
         sp = OptionSpread.query.get_or_404(ref_id)
@@ -22224,8 +22265,10 @@ def api_payoff_leg_current_price():
             return jsonify({'error': 'Sem permissão'}), 403
         if kind == 'spread_long':
             sp.leg_long_current = price
+            sp.leg_long_chg = None
         else:
             sp.leg_short_current = price
+            sp.leg_short_chg = None
     elif kind == 'option':
         opt = Option.query.get_or_404(ref_id)
         if opt.user_id != current_user.id:
@@ -28032,11 +28075,17 @@ def importar_excel():
             p = all_prices.get(sp.leg_long_ticker.upper())
             if p is not None:
                 sp.leg_long_current = p
+                _r = all_rows.get(sp.leg_long_ticker.upper())
+                if _r and len(_r) > 9 and _float(_r[9]) is not None:
+                    sp.leg_long_chg = _float(_r[9])
                 changed = True
         if sp.leg_short_ticker:
             p = all_prices.get(sp.leg_short_ticker.upper())
             if p is not None:
                 sp.leg_short_current = p
+                _r = all_rows.get(sp.leg_short_ticker.upper())
+                if _r and len(_r) > 9 and _float(_r[9]) is not None:
+                    sp.leg_short_chg = _float(_r[9])
                 changed = True
         # Atualiza cotação do ativo subjacente da trava
         und_key = (sp.underlying_asset or '').upper()
@@ -28061,6 +28110,9 @@ def importar_excel():
             if p is not None:
                 leg.current_price = p
                 leg.last_update   = now
+                _r = all_rows.get(key)
+                if _r and len(_r) > 9 and _float(_r[9]) is not None:
+                    leg.daily_change = _float(_r[9])
                 op_changed = True
         # Atualiza cotação do ativo subjacente direto no rtd
         und_key = (op.underlying_asset or '').upper()
@@ -33027,12 +33079,16 @@ def _do_oplab_bulk_update(uid: int, token: str, oplab_online: bool = True,
         if k in prices and prices[k] > 0:
             leg.current_price = prices[k]
             leg.last_update   = now
+            if k in variations:
+                leg.daily_change = variations[k]
             options_ok += 1
         elif oplab_online and _left() > 0:
             p, _var = _fallback_option_quote(k)
             if p:
                 leg.current_price = p
                 leg.last_update   = now
+                if _var is not None:
+                    leg.daily_change = _var
                 options_ok += 1
 
     # ── Atualiza underlying de OperaçõesEstruturadas ──────────────
@@ -33065,21 +33121,29 @@ def _do_oplab_bulk_update(uid: int, token: str, oplab_online: bool = True,
             k = sp.leg_long_ticker.upper()
             if k in prices and prices[k] > 0:
                 sp.leg_long_current = prices[k]
+                if k in variations:
+                    sp.leg_long_chg = variations[k]
                 options_ok += 1
             elif oplab_online and _left() > 0:
                 p, _var = _fallback_option_quote(k)
                 if p:
                     sp.leg_long_current = p
+                    if _var is not None:
+                        sp.leg_long_chg = _var
                     options_ok += 1
         if sp.leg_short_ticker:
             k = sp.leg_short_ticker.upper()
             if k in prices and prices[k] > 0:
                 sp.leg_short_current = prices[k]
+                if k in variations:
+                    sp.leg_short_chg = variations[k]
                 options_ok += 1
             elif oplab_online and _left() > 0:
                 p, _var = _fallback_option_quote(k)
                 if p:
                     sp.leg_short_current = p
+                    if _var is not None:
+                        sp.leg_short_chg = _var
                     options_ok += 1
         if sp.underlying_asset:
             uk = sp.underlying_asset.upper()

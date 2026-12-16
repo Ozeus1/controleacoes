@@ -181,12 +181,14 @@ class OptionSpread(db.Model):
     leg_long_strike = db.Column(db.Float, nullable=False)
     leg_long_price = db.Column(db.Float, nullable=False)   # prêmio pago
     leg_long_current = db.Column(db.Float, default=0.0)
+    leg_long_chg = db.Column(db.Float, nullable=True)      # variação % do dia da perna comprada (para o G. Dia)
 
     # Leg Venda (Short)
     leg_short_ticker = db.Column(db.String(20), nullable=False)
     leg_short_strike = db.Column(db.Float, nullable=False)
     leg_short_price = db.Column(db.Float, nullable=False)  # prêmio recebido
     leg_short_current = db.Column(db.Float, default=0.0)
+    leg_short_chg = db.Column(db.Float, nullable=True)     # variação % do dia da perna vendida (para o G. Dia)
 
     # Probability of Profit informado na montagem
     pop = db.Column(db.Float, nullable=True)
@@ -443,6 +445,7 @@ class StructuredLeg(db.Model):
     expiration_date = db.Column(db.Date, nullable=True)
     entry_price    = db.Column(db.Float, default=0.0)
     current_price  = db.Column(db.Float, default=0.0)
+    daily_change   = db.Column(db.Float, nullable=True)   # variação % do dia da opção (para o G. Dia)
     last_update    = db.Column(db.DateTime, nullable=True)
 
 

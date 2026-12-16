@@ -165,6 +165,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     </label>
   </div>
 
+  <div id="bo-vol-strip" style="display:none;"></div>
   <div id="bo-loading">⏳ Varrendo a cadeia de opções…</div>
   <div id="bo-error"></div>
   <div id="bo-results"></div>
@@ -201,6 +202,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/vol_strip.js') }}?v=1"></script>
 <script>
 (function() {
   var SELIC = {{ selic }};
@@ -1496,6 +1498,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     if (!ticker) return;
     currentTicker = ticker;
     boSetAtivo(ticker);
+    if (window.VolStrip) VolStrip.mostrar(ticker, document.getElementById('bo-vol-strip'));
     loading.style.display = 'block';
     errBox.style.display = 'none';
     results.innerHTML = '';

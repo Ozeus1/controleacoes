@@ -125,6 +125,8 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
     <button type="button" class="cx-aba" data-aba="cz" title="Escolha duas estruturas da Busca de Operações e como os gráficos devem se combinar">🔀 Cruzar estruturas</button>
   </div>
 
+  <div id="cx-vol-strip" style="display:none;"></div>
+
   <div class="cx-grid">
     <label class="cx-f">Ativo
       <select id="cx-ativo">
@@ -312,6 +314,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   <div id="cx-results"></div>
 </div>
 
+<script src="{{ url_for('static', filename='js/vol_strip.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
@@ -385,6 +388,7 @@ table.cx-tab tbody tr.sel{background:rgba(124,58,237,.2);}
   function carregaInfo() {
     var tk = ticker(); if (!tk) return;
     var seq = ++infoSeq;
+    if (window.VolStrip) VolStrip.mostrar(tk, $('cx-vol-strip'));
     fetch('/api/complexos-info/' + encodeURIComponent(tk)).then(function(r) { return r.json(); }).then(function(j) {
       if (seq !== infoSeq || j.error) return;
       SPOT = j.spot; VREG = j.vol; spotHead(j.ticker, j.spot, j.spot_change); pintaFiltros(); volHint();

@@ -256,6 +256,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     </label>
   </div>
 
+  <div id="ba-vol-strip" style="display:none;"></div>
   <div id="ba-loading">⏳ Varrendo a cadeia de opções…</div>
   <div id="ba-error"></div>
   <div id="ba-results"></div>
@@ -289,6 +290,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/vol_strip.js') }}?v=1"></script>
 <script>
 (function() {
   var currentOp = 'call_seco';
@@ -919,6 +921,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     }
     currentTicker = ticker;
     baSetAtivo(ticker);
+    if (window.VolStrip) VolStrip.mostrar(ticker, document.getElementById('ba-vol-strip'));
     loading.style.display = 'block';
     errBox.style.display = 'none';
     results.innerHTML = '';

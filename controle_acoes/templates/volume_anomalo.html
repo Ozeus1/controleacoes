@@ -57,7 +57,30 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
 .va-est-fecha{background:rgba(239,68,68,.18);color:#f87171;}
 .va-est-perna{font-size:.8rem;color:var(--text-secondary);
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;}
-#va-loading{display:none;padding:2rem;text-align:center;color:var(--text-secondary);}
+#va-ests .va-est-perna{font-size:.76rem;}
+@media (max-width:640px){ #va-ests .va-est-perna{white-space:normal;margin-bottom:.25rem;}}
+#va-ests{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,470px),1fr));gap:.6rem;}
+#va-ests .va-est-card{margin-bottom:0;display:flex;flex-direction:column;min-width:0;border-left-width:4px;}
+.va-est-leitura{font-size:.79rem;color:var(--text-secondary);line-height:1.4;margin:.1rem 0 .45rem;}
+.va-est-nums{font-size:.78rem;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:.15rem .9rem;
+  margin:auto 0 0;padding-top:.4rem;border-top:1px dashed var(--border-color);}
+.va-est-nums strong{color:var(--text-primary);}
+.va-est-pernas{overflow-x:auto;margin-bottom:.45rem;}
+.va-chips{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-bottom:.5rem;}
+.va-chip{border:1px solid var(--border-color);background:var(--hover-bg);color:var(--text-secondary);
+  border-radius:999px;padding:.22rem .7rem;font-size:.78rem;cursor:pointer;opacity:.55;}
+.va-chip.on{opacity:1;color:var(--text-primary);font-weight:600;}
+.va-chip:focus-visible{outline:2px solid #7c3aed;outline-offset:1px;}
+.va-fest{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;font-size:.8rem;
+  color:var(--text-secondary);margin-bottom:.7rem;}
+.va-fest select{background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:5px;padding:.22rem .4rem;font-size:.8rem;}
+#va-barra{height:6px;border-radius:3px;background:var(--hover-bg);overflow:hidden;
+  max-width:420px;margin:.8rem auto 0;}
+#va-barra i{display:block;height:100%;width:0;background:#7c3aed;transition:width .3s;}
+#va-falhas{display:none;margin:.4rem 0 .6rem;padding:.55rem .9rem;background:rgba(239,68,68,.10);
+  border-left:3px solid #ef4444;border-radius:4px;font-size:.83rem;color:var(--text-secondary);}
+#va-loading{display:none;padding:1.2rem;text-align:center;color:var(--text-secondary);}
 #va-error{display:none;color:#f87171;padding:1rem;}
 #va-hint{padding:1.5rem;text-align:center;color:var(--text-secondary);font-size:.88rem;}
 #va-resumo{font-size:.82rem;color:var(--text-secondary);margin:.3rem 0 .6rem;}
@@ -82,11 +105,31 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     <em>poucos</em> negócios é a assinatura de institucional montando posição de uma vez,
     enquanto volume alto com muitos negócios é apenas a série líquida do dia.
     <br><br>
-    Quando duas pernas do mesmo ativo e vencimento saem com <strong>quantidade e
-    variação de OI casadas</strong>, elas são destacadas como
-    <strong>possível estrutura</strong> (trava, straddle, collar…) — a BRAPI não
-    informa a hora do negócio, então não é prova de que foi a mesma operação,
-    mas em volumes grandes a coincidência é sugestiva.
+    Séries com <strong>quantidade casada e poucos negócios</strong> são reunidas em
+    operações e separadas pelo que os grandes participantes costumam fazer:
+    <ul style="margin:.4rem 0 .4rem 1.1rem;padding:0;line-height:1.5;">
+      <li><strong>🏦 Financiamento</strong>: CALL e PUT de mesmo strike, vencimento e quantidade.
+        Com a ação na outra ponta formam o <strong>box de 3 pontas</strong>, um empréstimo com taxa
+        travada. É a operação grande mais comum e <strong>não indica alta nem baixa</strong>.
+        Inclui box de 4 pontas e CALL bem dentro do dinheiro com PUT barata.</li>
+      <li><strong>🔁 Rolagem</strong>: a mesma quantidade sai de um vencimento e entra em outro.
+        É posição antiga levada adiante, não aposta nova.</li>
+      <li><strong>🛡 Proteção</strong>: trava com PUT, collar e fence (hedge de carteira).</li>
+      <li><strong>🎯 Direcional</strong>: trava com CALL, ratio/booster, seagull.</li>
+      <li><strong>📈 Volatilidade</strong>: straddle, strangle, borboleta, condor.</li>
+      <li><strong>📅 Calendário / THL</strong>: dois vencimentos, os dois abrindo posição.</li>
+      <li><strong>🧱 Bloco isolado</strong>: lote grande que não casa com nenhuma outra série.</li>
+    </ul>
+    Para ver só quem está apostando ou se protegendo, use o botão <strong>Sem financiamento
+    nem rolagem</strong>.
+    <br><br>
+    <strong>Confiança</strong> mede se as pernas são uma operação só: quantidade quase idêntica,
+    poucos negócios e variação de OI coerente. O <strong>lado</strong> (compra ou venda) é
+    sempre presumido pela convenção da estrutura. A <strong>taxa implícita</strong> é aproximada: usa
+    o preço médio do dia das opções e o preço típico da ação, e só aparece com 15 dias úteis ou mais.
+    <br><br>
+    Só entram séries <strong>negociadas no pregão da busca</strong>. A BRAPI devolve o último negócio
+    de cada série nos 10 dias anteriores, e os blocos antigos são descartados.
     <br><br>
     ⚠️ A BRAPI não publica <em>tape reading</em>, então não há como mostrar corretora
     compradora/vendedora, agressor ou horário — nem separar diretos de indiretos.
@@ -139,18 +182,19 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       </select>
     </div>
     <div class="va-campo">
-      <label for="va-vencs" title="Quantos vencimentos varrer por ativo, do mais próximo. A BRAPI limita 20 requisições/min e cobra 1 chamada por ativo+vencimento.">
-        Venc. por ativo</label>
+      <label for="va-vencs" title="Quantos vencimentos mensais varrer por ativo, do mais próximo. Cada vencimento é uma consulta à BRAPI.">
+        Meses à frente</label>
       <select id="va-vencs">
-        <option value="3" selected>3 (mais rápido)</option>
-        <option value="6">6</option>
+        <option value="3">3 (mais rápido)</option>
+        <option value="6" selected>6</option>
         <option value="9">9</option>
-        <option value="12">12 (lento)</option>
+        <option value="12">12</option>
+        <option value="20">20 (mais lento)</option>
       </select>
     </div>
     <div class="va-campo va-check"
-         title="As semanais (W1..W5) são muitas, gastam o limite de requisições e carregam pouca posição institucional.">
-      <input type="checkbox" id="va-semanais">
+         title="Inclui as semanais (W1..W5) até o último mês varrido. Boxes grandes de BOVA11, PETR4 e CMIG4 saem com frequência nelas.">
+      <input type="checkbox" id="va-semanais" checked>
       <label for="va-semanais">incluir vencimentos semanais</label>
     </div>
     <div class="va-campo">
@@ -165,7 +209,9 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     <span id="va-prefixos-status" style="font-size:.8rem;color:var(--text-secondary);"></span>
   </div>
 
-  <div id="va-loading">⏳ Varrendo a cadeia de opções… <span id="va-loading-det"></span></div>
+  <div id="va-loading">⏳ Varrendo a cadeia de opções… <span id="va-loading-det"></span>
+    <div id="va-barra"><i></i></div></div>
+  <div id="va-falhas"></div>
   <div id="va-error"></div>
   <div id="va-hint">Ajuste os filtros e clique em <strong>Buscar</strong> para varrer a cadeia.</div>
   <div id="va-aviso-data" style="display:none;margin:.4rem 0 .6rem;padding:.55rem .9rem;
@@ -298,15 +344,15 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     {id: 'geral',    nome: 'Ranking · Geral',        itens: {{ grupo_geral | tojson }}},
     {id: 'carteira', nome: 'Minha carteira',         itens: {{ grupo_carteira | tojson }}}
   ];
-  // A seleção é POR SUBLISTA, não por ticker: a chave é "grupo\ticker".
+  // A seleção é POR SUBLISTA, não por ticker: a chave é "grupo|ticker".
   // Um mesmo ativo aparece em mais de uma sublista (ABEV3 está no ranking
   // geral e na carteira), e marcá-lo numa não pode acender a caixa da
   // outra — senão "marcar todos" de um grupo respinga nos vizinhos. Só na
   // hora de buscar/salvar é que os tickers são deduplicados.
   var extras = [];             // ativos digitados fora de qualquer sublista
-  var marcados = new Set();    // chaves "grupo\ticker"
+  var marcados = new Set();    // chaves "grupo|ticker"
 
-  function chave(gid, t) { return gid + ' ' + t; }
+  function chave(gid, t) { return gid + '|' + t; }
 
   function listas() {
     var out = GRUPOS.slice();
@@ -472,59 +518,214 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
   elTipo.addEventListener('change', syncTipo);
   syncTipo();
 
+  // ── Busca em lotes ───────────────────────────────────────────────
+  // Cada ativo custa uma consulta por vencimento. Com a lista inteira numa
+  // requisição só, o servidor estouraria o tempo limite; em lotes, o
+  // resultado vai aparecendo e nenhum ativo fica de fora.
+  var LOTE_OPC = 12, LOTE_ACOES = 100;
+  var btnBuscar = document.getElementById('va-buscar');
+  var RODADA = 0;        // muda a cada busca; resposta de rodada antiga é ignorada
+  var ACUM = null;       // resultado somado dos lotes
+  var rodando = false;
+
+  function parametros() {
+    return {
+      data:       document.getElementById('va-data').value || '',
+      qtd_min:    document.getElementById('va-qtd').value || '400000',
+      vencs:      document.getElementById('va-vencs').value,
+      max_trades: document.getElementById('va-maxtrades').value || '',
+      tipo:       elTipo.value,
+      semanais:   document.getElementById('va-semanais').checked ? '1' : ''
+    };
+  }
+
   function buscar() {
+    if (rodando) { pararBusca(); return; }
     var sel = tickersSelecionados();
-    var ativos = sel.join(',');
-    var nAtivos = sel.length;
-    if (!nAtivos) {
+    if (!sel.length) {
       errBox.textContent = '⚠️ Escolha ao menos um ativo em "Escolher ativos".';
       errBox.style.display = 'block';
       hintBox.style.display = 'none';
       return;
     }
-    var nVencs = document.getElementById('va-vencs').value;
-    var tipo = elTipo.value;
-
-    var q = new URLSearchParams({
-      data:       document.getElementById('va-data').value || '',
-      qtd_min:    document.getElementById('va-qtd').value || '400000',
-      vencs:      nVencs,
-      max_trades: document.getElementById('va-maxtrades').value || '',
-      tipo:       tipo,
-      semanais:   document.getElementById('va-semanais').checked ? '1' : '',
-      ativos:     ativos
-    });
-
-    loading.style.display = 'block';
-    document.getElementById('va-loading-det').textContent =
-      (tipo === 'acoes')
-        ? '(' + nAtivos + ' ativos à vista)'
-        : '(' + nAtivos + ' ativos × até ' + nVencs + ' vencimentos)';
-    errBox.style.display = 'none';
-    hintBox.style.display = 'none';
     results.innerHTML = '';
+    document.getElementById('va-estruturas').innerHTML = '';
+    document.getElementById('va-aviso-data').style.display = 'none';
     resumo.textContent = '';
     exportBtn.style.display = 'none';
     ULTIMO = null;
-
-    fetch('/api/volume-anomalo?' + q.toString())
-      .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
-      .then(function(res) {
-        loading.style.display = 'none';
-        if (!res.ok || res.j.error) {
-          errBox.textContent = '⚠️ ' + (res.j.error || 'Erro na busca.');
-          errBox.style.display = 'block';
-          return;
-        }
-        render(res.j);
-      })
-      .catch(function(e) {
-        loading.style.display = 'none';
-        errBox.textContent = '⚠️ Falha na requisição: ' + e;
-        errBox.style.display = 'block';
-      });
+    ACUM = {par: parametros(), pedidos: sel.length, feitos: 0, rows: [], estruturas: [],
+            n_chamadas: 0, n_velhas: 0, falhas: [], sem_opcoes: [], datas: {}, parado: false};
+    executar(sel);
   }
-  document.getElementById('va-buscar').addEventListener('click', buscar);
+
+  function pararBusca() {
+    RODADA++;
+    if (ACUM) ACUM.parado = true;
+    terminar();
+  }
+
+  function terminar() {
+    rodando = false;
+    btnBuscar.textContent = '🔎 Buscar';
+    loading.style.display = 'none';
+    if (ACUM && ACUM.qtd_min != null) render(ACUM);
+    mostraFalhas();
+  }
+
+  function executar(lista) {
+    var minha = ++RODADA;
+    var porLote = (ACUM.par.tipo === 'acoes') ? LOTE_ACOES : LOTE_OPC;
+    var fila = [];
+    for (var i = 0; i < lista.length; i += porLote) fila.push({at: lista.slice(i, i + porLote), t: 0});
+    var total = lista.length, prontos = 0, primeiro = true;
+
+    rodando = true;
+    btnBuscar.textContent = '⏹ Parar';
+    errBox.style.display = 'none';
+    hintBox.style.display = 'none';
+    document.getElementById('va-falhas').style.display = 'none';
+    loading.style.display = 'block';
+
+    function progresso() {
+      document.getElementById('va-loading-det').textContent =
+        prontos + ' de ' + total + ' ativos';
+      document.querySelector('#va-barra i').style.width = (100 * prontos / total) + '%';
+    }
+
+    function proximo() {
+      if (minha !== RODADA) return;
+      progresso();
+      var lote = fila.shift();
+      if (!lote) { terminar(); return; }
+      var q = new URLSearchParams(Object.assign({}, ACUM.par, {ativos: lote.at.join(',')}));
+      if (primeiro) { q.set('limpa', '1'); primeiro = false; }
+      fetch('/api/volume-anomalo?' + q.toString())
+        .then(function(r) {
+          return r.json().catch(function() { throw new Error('o servidor respondeu ' + r.status); })
+            .then(function(j) { return {ok: r.ok, j: j, status: r.status}; });
+        })
+        .then(function(res) {
+          if (minha !== RODADA) return;
+          if (!res.ok || res.j.error) {
+            // 400 = configuração (sem chave, data inválida): repetir não resolve.
+            if (res.status === 400) {
+              RODADA++; rodando = false;
+              btnBuscar.textContent = '🔎 Buscar';
+              loading.style.display = 'none';
+              errBox.textContent = '⚠️ ' + (res.j.error || 'Erro na busca.');
+              errBox.style.display = 'block';
+              return;
+            }
+            throw new Error(res.j.error || ('erro ' + res.status));
+          }
+          somar(res.j);
+          // Servidor com teto menor que o lote: o que sobrou volta para a fila.
+          if ((res.j.restantes || []).length) fila.unshift({at: res.j.restantes, t: 0});
+          prontos += res.j.n_ativos;
+          render(ACUM);
+          proximo();
+        })
+        .catch(function(e) {
+          if (minha !== RODADA) return;
+          if (lote.t < 1) {
+            lote.t++;
+            fila.push(lote);
+          } else {
+            lote.at.forEach(function(t) {
+              ACUM.falhas.push({ativo: t, lote: true, erro: (e && e.message) || 'falha de rede'});
+            });
+            prontos += lote.at.length;
+          }
+          proximo();
+        });
+    }
+    proximo();
+  }
+
+  function somar(j) {
+    ACUM.feitos += j.n_ativos;
+    ACUM.n_chamadas += j.n_chamadas || 0;
+    ACUM.n_velhas += j.n_velhas || 0;
+    ACUM.rows = ACUM.rows.concat(j.rows || []);
+    ACUM.estruturas = ACUM.estruturas.concat(j.estruturas || []);
+    ACUM.falhas = ACUM.falhas.concat(j.falhas || []);
+    ACUM.sem_opcoes = ACUM.sem_opcoes.concat(j.sem_opcoes || []);
+    if (/^[0-9]{4}-/.test(j.data_ref || '')) ACUM.datas[j.data_ref] = 1;
+    if (j.data_defasada) ACUM.data_defasada = true;
+    ACUM.data_pedida = j.data_pedida || ACUM.data_pedida;
+    ACUM.qtd_min = j.qtd_min; ACUM.max_trades = j.max_trades; ACUM.tipo = j.tipo;
+    ACUM.data_ref = Object.keys(ACUM.datas).sort().pop() || 'mais recente';
+
+    // Maior lote por negócio no topo; ações depois, pelo financeiro.
+    ACUM.rows.sort(function(a, b) {
+      var ao = a.medio != null, bo = b.medio != null;
+      if (ao !== bo) return ao ? -1 : 1;
+      return ao ? b.medio - a.medio : (b.fin || 0) - (a.fin || 0);
+    });
+    // Mais confiável primeiro; dentro disso, a que envolve mais dinheiro.
+    ACUM.estruturas.sort(function(a, b) {
+      return (b.conf_n - a.conf_n) || ((b.nocional || 0) - (a.nocional || 0));
+    });
+    // Número da operação nas linhas da tabela (refeito a cada lote).
+    var porSerie = {};
+    ACUM.estruturas.forEach(function(e, i) {
+      e.n = i + 1;
+      e.pernas.forEach(function(p) { porSerie[p.symbol] = e; });
+    });
+    ACUM.rows.forEach(function(r) {
+      var e = porSerie[r.symbol];
+      r.par_n = null;
+      if (!e || e.pernas.length < 2) return;
+      r.par_n = e.n;
+      r.par_tipo = e.tipo;
+      r.par_com = e.pernas.map(function(p) { return p.symbol; })
+        .filter(function(x) { return x !== r.symbol; }).join(', ');
+    });
+  }
+
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function(ch) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch];
+    });
+  }
+
+  // Ativo que não respondeu aparece aqui, com o motivo: antes ele sumia do
+  // resultado e parecia que não tinha movimento.
+  function mostraFalhas() {
+    var box = document.getElementById('va-falhas');
+    var f = (ACUM && ACUM.falhas) || [];
+    if (!f.length) { box.style.display = 'none'; return; }
+    var porErro = {}, ativos = {};
+    f.forEach(function(x) {
+      ativos[x.ativo] = 1;
+      (porErro[x.erro] = porErro[x.erro] || {})[x.ativo] = 1;
+    });
+    var lista = Object.keys(ativos).sort();
+    box.innerHTML = '⚠️ <strong>' + lista.length + ' ativo(s) com consulta incompleta</strong>: '
+      + Object.keys(porErro).map(function(k) {
+          var as = Object.keys(porErro[k]).sort();
+          return esc(as.slice(0, 12).join(', ')) + (as.length > 12 ? ' e mais ' + (as.length - 12) : '')
+            + ' <span style="opacity:.8;">(' + esc(k) + ')</span>';
+        }).join(' · ')
+      + ' <button type="button" class="btn btn-secondary btn-sm" id="va-refaz"'
+      + ' style="font-size:.76rem;padding:.15rem .6rem;margin-left:.4rem;">↻ Tentar de novo</button>';
+    box.style.display = '';
+    document.getElementById('va-refaz').addEventListener('click', function() {
+      if (rodando) return;
+      // Descarta o que veio pela metade desses ativos antes de refazer. Quem
+      // nem chegou a ser somado (lote inteiro sem resposta) não é descontado.
+      var fora = function(x) { return !ativos[x.ativo]; };
+      var somados = {};
+      f.forEach(function(x) { if (!x.lote) somados[x.ativo] = 1; });
+      ACUM.rows = ACUM.rows.filter(fora);
+      ACUM.estruturas = ACUM.estruturas.filter(fora);
+      ACUM.feitos -= Object.keys(somados).length;
+      ACUM.falhas = [];
+      executar(lista);
+    });
+  }
+  btnBuscar.addEventListener('click', buscar);
 
   // ── Evolução da opção ────────────────────────────────────────────
   // Posição em aberto dia a dia, decomposta em coberto / travado /
@@ -706,8 +907,8 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
   var ESTS = [];   // estruturas do último resultado, p/ copiar/exportar
 
   // ── Exportação para Excel ────────────────────────────────────────
-  // Guarda o resultado da última busca já filtrado pelo Call/Put da tela
-  // (esse filtro é só client-side — o servidor não sabe dele), pra
+  // Guarda o resultado da última busca já com os filtros da tela (Call/Put,
+  // categoria, confiança — só client-side, o servidor não sabe deles), pra
   // exportar exatamente o que está visível, sem gastar outra rodada de
   // chamadas na BRAPI refazendo a busca.
   var ULTIMO = null;   // {rows, estruturas, meta}
@@ -743,58 +944,82 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
   });
 
   // Monta o link para a aba Estruturas de Cálculos de Opções no modo
-  // "livre" (pernas arbitrárias, até 4), mesmo contrato que o FYT já usa.
-  // A direção de cada perna (compra/venda) vem PRESUMIDA do backend
-  // (lado_presumido, ver _pareia_estruturas em app.py) — é uma suposição
-  // pela convenção de como cada estrutura costuma ser montada na prática,
-  // não um dado observado: a BRAPI não publica quem foi o comprador/
-  // vendedor do negócio.
+  // "livre" (até 4 pernas, sendo S a ação), mesmo contrato que o FYT usa.
+  // Na rolagem vai só a posição nova: a antiga está sendo encerrada. O lado
+  // de cada perna é PRESUMIDO pela convenção da estrutura (volume_engine.py).
   function urlCalculo(e) {
-    var pernas = e.pernas.slice(0, 4);   // livre_legs aceita até 4 (A/B/C/D)
+    var pernas = e.pernas.slice(), comAcao = e.com_acao;
+    if (e.mov === 'rolagem') {
+      pernas = pernas.slice(pernas.length / 2);
+      comAcao = comAcao || e.tipo === 'Rolagem de box'
+                || (pernas.length === 1 && pernas[0].side === 'call');
+    }
+    if (pernas.some(function(p) { return !p.lado_presumido; })) return null;
     // O volume da BRAPI vem em AÇÕES; a tela de cálculo trabalha em
-    // CONTRATOS (lote de 100). Sem dividir, "qty" ia como 1.000.700.
-    // Usa a MENOR quantidade do grupo como base (a perna "unidade" —
-    // ex.: no booster 1:N é a comprada; nas demais, todas têm ~a mesma).
+    // CONTRATOS (lote de 100). Base = a MENOR quantidade do grupo.
     var qtdMin = Math.min.apply(null, pernas.map(function(p) { return p.qtd || 0; }));
-    var lote = Math.max(100, Math.round(qtdMin / 100));
-
-    var legsSpec = pernas.map(function(p) {
-      var qtdRel = qtdMin ? Math.max(1, Math.round((p.qtd || 0) / qtdMin)) : 1;
-      var sinal = p.lado_presumido === 'SELL' ? -qtdRel : qtdRel;
-      return (p.side === 'call' ? 'C' : 'P') + ':' + sinal;
-    }).join('|');
+    var itens = pernas.map(function(p) {
+      var rel = qtdMin ? Math.max(1, Math.round((p.qtd || 0) / qtdMin)) : 1;
+      return {cod: p.side === 'call' ? 'C' : 'P', q: p.lado_presumido === 'SELL' ? -rel : rel,
+              t: p.symbol, k: p.strike, p: p.preco, exp: p.exp || ''};
+    });
+    if (comAcao && e.spot && itens.length < 4) {
+      itens.unshift({cod: 'S', q: 1, t: e.ativo, k: 0, p: e.spot, exp: ''});
+    }
+    if (itens.length < 2 || itens.length > 4) return null;
 
     var params = {
-      st: '1', ativo: e.ativo, exp: e.exp, qty: lote, op: 'livre',
-      livre_legs: legsSpec,
-      livre_nome: e.tipo + ' ' + e.ativo,
-      at: pernas[0].symbol, ak: pernas[0].strike, ap: pernas[0].preco,
-      bt: pernas[1].symbol, bk: pernas[1].strike, bp: pernas[1].preco
+      st: '1', ativo: e.ativo, exp: pernas[0].exp, qty: Math.max(100, Math.round(qtdMin / 100)),
+      op: 'livre', livre_legs: itens.map(function(i) { return i.cod + ':' + i.q; }).join('|'),
+      livre_nome: e.tipo + ' ' + e.ativo
     };
-    if (pernas[2]) { params.ct2 = pernas[2].symbol; params.ck2 = pernas[2].strike; params.cp2 = pernas[2].preco; }
-    if (pernas[3]) { params.dt  = pernas[3].symbol; params.dk  = pernas[3].strike; params.dp  = pernas[3].preco; }
-    // Vencimento de cada perna (só quando diferem: Calendar / THL)
-    var _ex = pernas.map(function(p) { return p.exp || ''; });
-    if (_ex.every(Boolean) && _ex.some(function(x) { return x !== _ex[0]; })) params.livre_exps = _ex.join('|');
+    [['at', 'ak', 'ap'], ['bt', 'bk', 'bp'], ['ct2', 'ck2', 'cp2'], ['dt', 'dk', 'dp']]
+      .forEach(function(nomes, n) {
+        if (!itens[n]) return;
+        params[nomes[0]] = itens[n].t; params[nomes[1]] = itens[n].k; params[nomes[2]] = itens[n].p;
+      });
+    // Vencimento de cada perna (só quando diferem: Calendário / THL)
+    var exps = pernas.map(function(p) { return p.exp || ''; });
+    if (exps.some(function(x) { return x !== exps[0]; })) {
+      params.livre_exps = itens.map(function(i) { return i.exp; }).join('|');
+    }
     return '/venda_puts?' + new URLSearchParams(params).toString() + '#estrutura';
+  }
+
+  var MOV = {abrindo: ['abrindo posição', 'va-est-abre'],
+             encerrando: ['encerrando posição', 'va-est-fecha'],
+             giro: ['OI quase não mudou', ''], misto: ['OI misto', '']};
+
+  // Rótulo da perna: na rolagem o que importa é qual sai e qual entra.
+  function ladoTxt(e, i) {
+    if (e.mov === 'rolagem') return i < e.pernas.length / 2 ? 'sai' : 'entra';
+    var l = e.pernas[i].lado_presumido;
+    return l === 'BUY' ? 'compra' : l === 'SELL' ? 'venda' : '';
+  }
+  function oiTxt(v) { return v == null ? 'n/d' : (v > 0 ? '+' : '') + num(v); }
+  function mi(v) {
+    if (v == null) return '—';
+    return v >= 1e9 ? 'R$ ' + num(v / 1e9, 2) + ' bi'
+         : v >= 1e6 ? 'R$ ' + num(v / 1e6, 1) + ' mi' : 'R$ ' + num(v / 1e3) + ' mil';
   }
 
   window.vaCopiar = function(btn) {
     var e = ESTS[parseInt(btn.dataset.est, 10)];
     if (!e) return;
-    var linhas = [e.tipo + ' · ' + e.ativo + ' · venc. ' + dateBR(e.exp)
-                  + (e.abre == null ? ''
-                     : ' · ' + (e.abre ? 'abrindo posição' : 'encerrando posição'))];
-    e.pernas.forEach(function(p) {
-      var ladoTxt = p.lado_presumido
-        ? ' | ' + (p.lado_presumido === 'BUY' ? 'compra' : 'venda') + ' (presumida)'
-        : '';
+    var linhas = [e.tipo + ' · ' + e.ativo + ' · ' + e.cat_nome + ' · confiança ' + e.conf
+                  + (MOV[e.mov] ? ' · ' + MOV[e.mov][0] : '')];
+    e.pernas.forEach(function(p, i) {
+      var l = ladoTxt(e, i);
       linhas.push((p.side === 'call' ? 'CALL' : 'PUT') + ' ' + p.symbol
-        + ' | strike ' + brl(p.strike) + ' | preço ' + brl(p.preco)
+        + ' | venc. ' + dateBR(p.exp)
+        + ' | strike ' + brl(p.strike) + ' | preço médio ' + brl(p.preco)
         + ' | ' + num(p.qtd) + ' un. | ' + num(p.trades) + ' neg.'
-        + ' | ΔOI ' + (p.var_oi > 0 ? '+' : '') + num(p.var_oi)
-        + ladoTxt);
+        + ' | ΔOI ' + oiTxt(p.var_oi)
+        + (l ? ' | ' + l + (e.mov === 'rolagem' ? '' : ' (presumida)') : ''));
     });
+    linhas.push('Valor em ações ' + mi(e.nocional) + ' | prêmio ' + mi(e.premio)
+      + (e.taxa != null ? ' | taxa implícita ≈ ' + num(e.taxa, 1) + '% a.a.' : ''));
+    linhas.push(e.leitura);
     var txt = linhas.join('\n');
     var ok = function() {
       var o = btn.textContent;
@@ -817,72 +1042,155 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     document.body.removeChild(ta);
   }
 
-  // Pernas que provavelmente são a mesma operação — pareadas por
-  // coincidência de assinatura (quantidade + variação de OI casadas),
-  // já que a BRAPI não informa a hora do negócio.
-  function renderEstruturas(ests, lado) {
-    ESTS = ests || [];
+  var CATS = [['financiamento', '🏦 Financiamento', '#60a5fa'], ['rolagem', '🔁 Rolagem', '#94a3b8'],
+              ['protecao', '🛡 Proteção', '#34d399'], ['direcional', '🎯 Direcional', '#f59e0b'],
+              ['volatilidade', '📈 Volatilidade', '#a78bfa'], ['calendario', '📅 Calendário', '#22d3ee'],
+              ['bloco', '🧱 Bloco isolado', '#f472b6']];
+  var CAT = {};
+  CATS.forEach(function(c) { CAT[c[0]] = c; });
+  var FEST = {off: {}, conf: '0', mov: '', min: '0'};   // filtros das operações
+  try { FEST = Object.assign(FEST, JSON.parse(localStorage.getItem('va_fest') || '{}')); } catch (e) {}
+
+  function passaEst(e, semCat) {
+    if (!semCat && FEST.off[e.cat]) return false;
+    if (e.conf_n < +FEST.conf) return false;
+    if (FEST.mov && e.mov !== FEST.mov) return false;
+    return (e.nocional || 0) >= +FEST.min * 1e6;
+  }
+  function refiltra() {
+    try { localStorage.setItem('va_fest', JSON.stringify(FEST)); } catch (e) {}
+    if (ACUM) render(ACUM);
+  }
+  window.vaCat = function(id) { FEST.off[id] = !FEST.off[id]; refiltra(); };
+  window.vaCatTodas = function() { FEST = {off: {}, conf: '0', mov: '', min: '0'}; refiltra(); };
+  window.vaCatSemFin = function() { FEST.off = {financiamento: true, rolagem: true}; refiltra(); };
+  window.vaFest = function(campo, v) { FEST[campo] = v; refiltra(); };
+
+  function opts(campo, lista) {
+    return lista.map(function(o) {
+      return '<option value="' + o[0] + '"' + (String(FEST[campo]) === o[0] ? ' selected' : '') + '>'
+        + o[1] + '</option>';
+    }).join('');
+  }
+
+  // Operações reconhecidas: combinações com a mesma assinatura (quantidade,
+  // concentração e OI), já que a BRAPI não informa a hora do negócio.
+  function renderEstruturas(todas) {
     var box = document.getElementById('va-estruturas');
-    // Sem par, avisa em vez de sumir: senão não dá para distinguir
-    // "não achou nada" de "a detecção não rodou".
-    if (!ests.length) {
+    if (!todas.length) {
+      ESTS = [];
       box.innerHTML = '<div style="padding:.5rem .8rem;margin-bottom:.7rem;font-size:.82rem;'
         + 'color:var(--text-secondary);background:var(--hover-bg);border-radius:6px;'
-        + 'border:1px dashed var(--border-color);">'
-        + '🔗 Nenhuma estrutura casada neste resultado — nenhuma dupla de pernas do mesmo '
-        + 'ativo e vencimento saiu com quantidade e variação de OI batendo. '
-        + 'Buscar mais de um ativo por vez aumenta a chance de encontrar.</div>';
+        + 'border:1px dashed var(--border-color);">🔗 '
+        + (rodando ? 'Nenhuma operação casada até aqui; a busca continua.'
+          : 'Nenhuma operação casada neste pregão: nenhuma combinação de séries do mesmo ativo saiu '
+          + 'com quantidades batendo e poucos negócios. Reduzir a quantidade mínima amplia a procura.')
+        + '</div>';
       return;
     }
-    var h = '<div style="margin:.2rem 0 .9rem;">'
+    ESTS = todas.filter(function(e) { return passaEst(e); });
+    var cont = {};
+    todas.forEach(function(e) { if (passaEst(e, true)) cont[e.cat] = (cont[e.cat] || 0) + 1; });
+
+    var h = '<div style="margin:.2rem 0 1rem;">'
       + '<div style="font-size:.8rem;color:var(--text-secondary);font-weight:600;'
       + 'text-transform:uppercase;letter-spacing:.03em;margin-bottom:.5rem;">'
-      + '🔗 Possíveis estruturas casadas (' + ests.length + ')</div>';
-    ests.forEach(function(e, i) {
-      h += '<div class="va-est-card">'
-        + '<div class="va-est-head">'
-        + '<span style="color:#a78bfa;">#' + (i + 1) + '</span> ' + e.ativo
-        + ' · ' + dateBR(e.exp)
-        + ' <span class="va-est-tag" style="background:rgba(124,58,237,.2);color:#a78bfa;">'
-        +   e.tipo + '</span>'
-        + (e.abre == null ? ''
-            : ' <span class="va-est-tag ' + (e.abre ? 'va-est-abre' : 'va-est-fecha') + '">'
-              + (e.abre ? 'abrindo posição' : 'encerrando posição') + '</span>')
-        + '</div>';
-      e.pernas.forEach(function(p) {
-        // lado_presumido é uma SUPOSIÇÃO pela convenção de mercado da
-        // estrutura (ver comentário no backend), não um dado observado —
-        // por isso o badge usa "presumido" no title em vez de afirmar.
-        var badgeLado = p.lado_presumido
-          ? ' <span class="va-est-tag" style="background:' +
-              (p.lado_presumido === 'BUY' ? 'rgba(16,185,129,.18);color:#34d399' : 'rgba(239,68,68,.18);color:#f87171')
-            + ';font-size:.68rem;padding:.06rem .4rem;" title="Direção presumida pela convenção da estrutura — não é dado observado">'
-            + (p.lado_presumido === 'BUY' ? 'compra (presumida)' : 'venda (presumida)') + '</span>'
-          : '';
-        h += '<div class="va-est-perna">'
-          + '<span class="' + (p.side === 'call' ? 'va-call' : 'va-put') + '">'
-          +   (p.side === 'call' ? 'C' : 'P') + '</span> '
-          + '<a href="#" class="va-tick" title="Ver evolução das posições em aberto"'
-          + ' onclick="evAbrir(\'' + p.symbol + '\',\'' + e.ativo + '\',\'' + e.exp
-          + '\');return false;"><strong style="color:var(--text-primary);">'
-          + p.symbol + '</strong></a>'
-          + ' · K ' + brl(p.strike) + ' · ' + brl(p.preco)
-          + ' · ' + num(p.qtd) + ' un.'
-          + ' · ' + num(p.trades) + ' neg.'
-          + ' · OI ' + (p.var_oi > 0 ? '+' : '') + num(p.var_oi)
-          + badgeLado
-          + '</div>';
-      });
-      h += '<div style="display:flex;gap:.4rem;margin-top:.5rem;flex-wrap:wrap;">'
-        + '<button type="button" class="btn btn-secondary btn-sm" data-est="' + i + '"'
-        + ' onclick="vaCopiar(this)" style="font-size:.76rem;padding:.2rem .6rem;">'
-        + '📋 Copiar</button>'
-        + '<a class="btn btn-primary btn-sm" href="' + urlCalculo(e) + '" target="_blank"'
-        + ' style="font-size:.76rem;padding:.2rem .6rem;">🧮 Cálculo de Opções</a>'
-        + '</div>';
-      h += '</div>';
+      + '🔗 Operações reconhecidas (' + (ESTS.length === todas.length ? todas.length
+          : ESTS.length + ' de ' + todas.length) + ')</div>'
+      + '<div class="va-chips">';
+    CATS.forEach(function(c) {
+      h += '<button type="button" class="va-chip' + (FEST.off[c[0]] ? '' : ' on') + '" aria-pressed="'
+        + (!FEST.off[c[0]]) + '" onclick="vaCat(\'' + c[0] + '\')" style="border-color:' + c[2] + ';">'
+        + c[1] + ' ' + (cont[c[0]] || 0) + '</button>';
     });
-    box.innerHTML = h + '</div>';
+    h += '</div><div class="va-fest">'
+      + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:.76rem;padding:.2rem .6rem;"'
+      + ' onclick="vaCatSemFin()" title="Esconde box, renda fixa sintética e rolagens: sobra quem está se protegendo, apostando em direção ou em volatilidade">Sem financiamento nem rolagem</button>'
+      + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:.76rem;padding:.2rem .6rem;"'
+      + ' onclick="vaCatTodas()" title="Limpa todos os filtros desta lista">Mostrar todas</button>'
+      + '<label>Confiança <select onchange="vaFest(\'conf\',this.value)">'
+      + opts('conf', [['0', 'todas'], ['1', 'média ou alta'], ['2', 'só alta']]) + '</select></label>'
+      + '<label>Movimento <select onchange="vaFest(\'mov\',this.value)">'
+      + opts('mov', [['', 'todos'], ['abrindo', 'abrindo posição'], ['encerrando', 'encerrando posição'],
+                     ['rolagem', 'rolagem']]) + '</select></label>'
+      + '<label title="Quantidade × preço do ativo">Valor em ações <select onchange="vaFest(\'min\',this.value)">'
+      + opts('min', [['0', 'qualquer'], ['10', '≥ R$ 10 mi'], ['50', '≥ R$ 50 mi'], ['100', '≥ R$ 100 mi'],
+                     ['500', '≥ R$ 500 mi']]) + '</select></label></div>';
+    if (!ESTS.length) {
+      h += '<div style="padding:.7rem;font-size:.82rem;color:var(--text-secondary);">'
+        + 'Os filtros acima esconderam todas as operações.</div>';
+    }
+    h += '<div id="va-ests">';
+    ESTS.forEach(function(e, i) { h += cartao(e, i); });
+    box.innerHTML = h + '</div></div>';
+  }
+
+  function cartao(e, i) {
+    var cat = CAT[e.cat] || ['', e.cat_nome, '#a78bfa'];
+    var umVenc = e.pernas.every(function(p) { return p.exp === e.pernas[0].exp; });
+    var mov = MOV[e.mov];
+    var corConf = ['#94a3b8', '#eab308', '#34d399'][e.conf_n];
+    var h = '<div class="va-est-card" style="border-left-color:' + cat[2] + ';">'
+      + '<div class="va-est-head">'
+      + '<span style="color:#a78bfa;">#' + e.n + '</span> ' + esc(e.ativo)
+      + (umVenc ? ' · ' + dateBR(e.pernas[0].exp) : '')
+      + ' <span class="va-est-tag" style="background:rgba(124,58,237,.2);color:#a78bfa;">'
+      + esc(e.tipo) + '</span>'
+      + ' <span class="va-est-tag" style="border:1px solid ' + corConf + ';color:' + corConf + ';"'
+      + ' title="' + (e.pernas.length > 1
+          ? 'Confiança de que as pernas são uma operação só. Diferença de quantidade: ' + num(e.dif_pct, 1) + '%'
+          : 'Confiança de que foi um lote único: poucos negócios para todo o volume') + '">'
+      + 'confiança ' + e.conf + '</span>'
+      + (mov ? ' <span class="va-est-tag ' + mov[1] + '">' + mov[0] + '</span>' : '')
+      + '</div><div class="va-est-leitura">' + esc(e.leitura) + '</div><div class="va-est-pernas">';
+    if (e.com_acao) {
+      h += '<div class="va-est-perna"><span class="va-acao">A</span> <strong style="color:var(--text-primary);">'
+        + esc(e.ativo) + '</strong>' + (e.spot ? ' · ≈ ' + brl(e.spot) : '')
+        + ' · ' + num(e.qtd) + ' un.' + badge('compra ou carteira', 'BUY', true) + '</div>';
+    }
+    e.pernas.forEach(function(p, k) {
+      var l = ladoTxt(e, k), rol = (e.mov === 'rolagem');
+      h += '<div class="va-est-perna">'
+        + '<span class="' + (p.side === 'call' ? 'va-call' : 'va-put') + '">'
+        +   (p.side === 'call' ? 'C' : 'P') + '</span> '
+        + '<a href="#" class="va-tick" title="Ver evolução das posições em aberto"'
+        + ' onclick="evAbrir(\'' + p.symbol + '\',\'' + e.ativo + '\',\'' + p.exp
+        + '\');return false;"><strong style="color:var(--text-primary);">'
+        + p.symbol + '</strong></a>'
+        + (umVenc ? '' : ' · ' + dateBR(p.exp))
+        + ' · K ' + brl(p.strike) + ' · ' + brl(p.preco)
+        + ' · ' + num(p.qtd) + ' un.'
+        + ' · ' + num(p.trades) + ' neg.'
+        + ' · ΔOI ' + oiTxt(p.var_oi)
+        + (l ? badge(l, rol ? (l === 'entra' ? 'BUY' : 'SELL') : p.lado_presumido, !rol) : '')
+        + '</div>';
+    });
+    h += '</div><div class="va-est-nums">'
+      + '<span title="Quantidade × preço do ativo">Valor em ações <strong>' + mi(e.nocional) + '</strong></span>'
+      + '<span title="Soma do financeiro das opções">Prêmio <strong>' + mi(e.premio) + '</strong></span>'
+      + (e.taxa != null ? '<span title="Taxa embutida em comprar a ação e a PUT e vender a CALL. Aproximada: preços médios do dia.">'
+          + 'Taxa implícita <strong>≈ ' + num(e.taxa, 1) + '% a.a.</strong></span>' : '')
+      + (e.acao_pct != null ? '<span title="Quanto esta quantidade representa do volume da ação no dia">'
+          + 'Do volume da ação <strong>' + num(e.acao_pct, 1) + '%</strong></span>' : '')
+      + (e.mov !== 'rolagem' && e.pernas[0].lado_presumido
+          ? '<span title="A BRAPI não publica quem comprou e quem vendeu">compra/venda: presumidas</span>' : '')
+      + '</div>';
+    var url = urlCalculo(e);
+    return h + '<div style="display:flex;gap:.4rem;margin-top:.5rem;flex-wrap:wrap;">'
+      + '<button type="button" class="btn btn-secondary btn-sm" data-est="' + i + '"'
+      + ' onclick="vaCopiar(this)" style="font-size:.76rem;padding:.2rem .6rem;">📋 Copiar</button>'
+      + (url ? '<a class="btn btn-primary btn-sm" href="' + esc(url) + '" target="_blank"'
+          + ' style="font-size:.76rem;padding:.2rem .6rem;"'
+          + (e.mov === 'rolagem' ? ' title="Abre a posição nova; a antiga está sendo encerrada"' : '')
+          + '>🧮 Cálculo de Opções</a>' : '')
+      + '</div></div>';
+  }
+  function badge(txt, lado, presumido) {
+    return ' <span class="va-est-tag" style="background:'
+      + (lado === 'BUY' ? 'rgba(16,185,129,.18);color:#34d399' : 'rgba(239,68,68,.18);color:#f87171')
+      + ';font-size:.68rem;padding:.06rem .4rem;"'
+      + (presumido ? ' title="Lado presumido pela convenção da estrutura, não é dado observado"' : '')
+      + '>' + txt + '</span>';
   }
 
   function render(d) {
@@ -897,46 +1205,52 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       avisoData.innerHTML = '⚠️ A BRAPI ainda não publicou o pregão de '
         + dateBR(d.data_pedida) + ' — os dados abaixo são de <strong>'
         + dateBR(d.data_ref) + '</strong>. A cadeia de opções costuma sair '
-        + 'só no dia seguinte, então o pregão de hoje raramente está disponível.';
+        + 'à noite, por volta das 21h.';
       avisoData.style.display = '';
     } else {
       avisoData.style.display = 'none';
     }
 
+    var MAX_LINHAS = 400;
     resumo.textContent = 'Pregão: ' + (d.data_ref === 'mais recente' ? 'mais recente' : dateBR(d.data_ref))
-      + ' · ' + d.n_ativos + ' ativos · ' + d.n_chamadas + ' consultas · '
-      + rows.length + ' série(s) acima de ' + num(d.qtd_min) + ' un.'
-      + (d.total > d.rows.length ? ' (mostrando as ' + d.rows.length + ' maiores)' : '');
+      + ' · ' + d.feitos + ' de ' + d.pedidos + ' ativos'
+      + (d.parado ? ' (interrompida)' : '')
+      + ' · ' + num(d.n_chamadas) + ' consultas · '
+      + num(rows.length) + ' série(s) acima de ' + num(d.qtd_min) + ' un.'
+      + (rows.length > MAX_LINHAS ? ' (mostrando as ' + MAX_LINHAS + ' maiores)' : '')
+      + (d.n_velhas ? ' · ' + num(d.n_velhas) + ' séries sem negócio no dia descartadas' : '')
+      + (d.sem_opcoes.length ? ' · sem opções: ' + d.sem_opcoes.slice(0, 8).join(', ')
+          + (d.sem_opcoes.length > 8 ? ' e mais ' + (d.sem_opcoes.length - 8) : '') : '');
 
-    renderEstruturas(d.estruturas || [], lado);
+    if (d.tipo === 'acoes') { ESTS = []; document.getElementById('va-estruturas').innerHTML = ''; }
+    else renderEstruturas(d.estruturas);
 
-    // Guarda para exportação: exatamente o que a tela mostra (já com o
-    // filtro Call/Put aplicado), não a resposta bruta do servidor.
+    // Guarda para exportação: o que passou pelos filtros da tela.
     ULTIMO = {
       rows: rows,
-      estruturas: d.estruturas || [],
+      estruturas: ESTS,
       meta: {
         data_ref: d.data_ref, tipo: d.tipo,
         qtd_min: d.qtd_min, max_trades: d.max_trades,
       }
     };
-    exportBtn.style.display = rows.length ? '' : 'none';
+    exportBtn.style.display = (rows.length || ESTS.length) ? '' : 'none';
 
     if (!rows.length) {
-      results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">'
+      results.innerHTML = rodando ? '' : '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">'
         + 'Nenhuma série passou dos filtros neste pregão. Tente reduzir a quantidade mínima, '
         + 'aumentar o limite de negócios ou incluir mais ativos.</div>';
       return;
     }
 
     var h = '<div class="va-wrap"><table class="va-tab"><thead><tr>'
-      + '<th>Ticker</th><th>Ativo</th><th>Venc.</th><th>Strike</th><th>Preço</th>'
+      + '<th>Ticker</th><th>Ativo</th><th>Venc.</th><th>Strike</th><th title="Preço médio do dia; nas ações, o fechamento">Preço</th>'
       + '<th>Quantidade</th><th title="Negócios fechados no dia naquela série">Neg.</th>'
       + '<th title="Quantidade ÷ negócios — quanto maior, mais concentrado num único negócio">Méd./neg.</th>'
       + '<th title="Variação do open interest: positivo = posição aberta, negativo = posição encerrada">Var. OI</th>'
       + '<th>Financeiro</th></tr></thead><tbody>';
 
-    rows.forEach(function(r) {
+    rows.slice(0, MAX_LINHAS).forEach(function(r) {
       var acao = (r.side === 'acao');
       // Destaque: negócio único ou quase — assinatura de direto institucional
       var flag = '';
@@ -945,7 +1259,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       }
       if (r.par_n) {
         flag += '<span class="va-par" title="' + r.par_tipo
-             +  ' — outra perna: ' + r.par_com + '">🔗 #' + r.par_n + '</span>';
+             +  ' — com ' + r.par_com + '">🔗 #' + r.par_n + '</span>';
       }
       var lado = acao
         ? '<span class="va-acao">À VISTA</span>'

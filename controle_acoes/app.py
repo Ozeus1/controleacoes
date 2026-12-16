@@ -10628,6 +10628,10 @@ def _brapi_opt_ainda_vale(gravado_em):
     não muda durante o pregão. Então o cache vale até a próxima publicação —
     prevista para ~19h30 de Brasília. Guardar por 24h fixas serviria dado
     velho na manhã seguinte; expirar no corte diário resolve isso.
+
+    Há um segundo corte às 21h30: em parte dos dias a BRAPI só publica perto
+    das 21h, e quem consultasse às 20h ficava com o pregão anterior gravado
+    até a noite seguinte.
     """
     try:
         g = gravado_em.replace(tzinfo=None)
@@ -10637,10 +10641,46 @@ def _brapi_opt_ainda_vale(gravado_em):
     if agora < g:                       # relógio andou para trás
         return True
     # último corte de publicação já ocorrido
-    corte = agora.replace(hour=19, minute=30, second=0, microsecond=0)
-    if agora < corte:
-        corte -= timedelta(days=1)
-    return g >= corte
+    base = agora.replace(minute=30, second=0, microsecond=0)
+    cortes = [base.replace(hour=19), base.replace(hour=21)]
+    cortes.append(cortes[1] - timedelta(days=1))
+    return g >= max(c for c in cortes if c <= agora)
+
+
+def _brapi_opt_memoriza(ck, data):
+    """Guarda na memória do processo, com teto: a varredura do Volume Anômalo
+    passa por centenas de cadeias e sem limite cada worker as reteria todas."""
+    _brapi_opt_cache[ck] = (time.time(), data)
+    if len(_brapi_opt_cache) > 200:
+        velhos = sorted(list(_brapi_opt_cache.items()), key=lambda kv: kv[1][0])
+        for k, _v in velhos[:50]:
+            _brapi_opt_cache.pop(k, None)
+
+
+def _brapi_opt_grava(itens):
+    """Persiste respostas em disco: [(chave, dados), ...] num commit só."""
+    if not itens:
+        return
+    import gzip as _gz
+    try:
+        from models import OptionMapCache
+        agora_db = now_brt().replace(tzinfo=None)
+        for chave, dados in dict(itens).items():
+            gz = _gz.compress(json.dumps(dados).encode(), 6)
+            ent = OptionMapCache.query.get(chave)
+            if ent:
+                ent.payload_gz = gz
+                ent.fetched_at = agora_db
+            else:
+                db.session.add(OptionMapCache(cache_key=chave, payload_gz=gz,
+                                              fetched_at=agora_db))
+        db.session.commit()
+    except Exception:
+        # Em thread sem contexto de app a gravação é ignorada.
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
 
 
 def _brapi_opt_token(user_id=None):
@@ -10656,13 +10696,15 @@ def _brapi_opt_token(user_id=None):
     return env if env and env != 'your_api_key_here' else ''
 
 
-def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None):
+def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None, fila=None):
     """GET no módulo de opções da BRAPI, com cache e erro legível.
 
     Retorna (json, erro). Sem token a API só libera PETR4 (sandbox); para
     os demais ativos o plano Pro é obrigatório e a mensagem da própria
     BRAPI é repassada à tela. `base` troca a raiz da URL para reaproveitar
-    o cache com os endpoints de futuros (/api/v2/futures/...).
+    o cache com os endpoints de futuros (/api/v2/futures/...). Com `fila`
+    (lista), a gravação em disco fica para quem chamou: muitas threads
+    gravando uma a uma disputariam a trava do SQLite.
     """
     p = {k: v for k, v in (params or {}).items() if v not in (None, '')}
     token = _brapi_opt_token(user_id)
@@ -10686,7 +10728,7 @@ def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None):
         ent = OptionMapCache.query.get(disk_key)
         if ent and ent.fetched_at and _brapi_opt_ainda_vale(ent.fetched_at):
             data = json.loads(_gz.decompress(ent.payload_gz).decode())
-            _brapi_opt_cache[ck] = (time.time(), data)
+            _brapi_opt_memoriza(ck, data)
             return data, None
     except Exception:
         # Sem contexto de app (chamada dentro de thread) ou tabela ausente:
@@ -10713,8 +10755,10 @@ def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None):
             return None, f'BRAPI {r.status_code}: {msg or "acesso negado"}. {extra}'
         if r.status_code == 429:
             return None, ('BRAPI 429: limite de requisições excedido. '
-                          'Aguarde alguns instantes ou cadastre a chave do plano Pro '
-                          'em Configuração.')
+                          + ('Aguarde alguns instantes; se persistir, confira a cota '
+                             'mensal no painel da BRAPI.' if token else
+                             'Aguarde alguns instantes ou cadastre a chave do plano Pro '
+                             'em Configuração.'))
         return None, f'BRAPI {r.status_code}: {msg or "erro na consulta"}'
 
     try:
@@ -10722,28 +10766,12 @@ def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None):
     except Exception:
         return None, 'Resposta inválida da BRAPI.'
 
-    _brapi_opt_cache[ck] = (time.time(), data)
-
+    _brapi_opt_memoriza(ck, data)
     # Persiste em disco para sobreviver ao restart e poupar cota da API.
-    try:
-        from models import OptionMapCache
-        gz = _gz.compress(json.dumps(data).encode(), 6)
-        agora_db = now_brt().replace(tzinfo=None)
-        ent = OptionMapCache.query.get(disk_key)
-        if ent:
-            ent.payload_gz = gz
-            ent.fetched_at = agora_db
-        else:
-            db.session.add(OptionMapCache(cache_key=disk_key, payload_gz=gz,
-                                          fetched_at=agora_db))
-        db.session.commit()
-    except Exception:
-        # Idem: em thread sem contexto de app a gravação é ignorada.
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
-
+    if fila is not None:
+        fila.append((disk_key, data))
+    else:
+        _brapi_opt_grava([(disk_key, data)])
     return data, None
 
 
@@ -11393,8 +11421,8 @@ def api_volume_anomalo_prefixos():
 def _venc_mensal(exp_str):
     """True se o vencimento é o mensal (3ª sexta do mês, tolerando feriado).
 
-    As semanais (W1..W5) poluem a varredura: são muitas, consomem as
-    chamadas do rate limit e carregam pouca posição institucional.
+    Serve para contar "quantos meses à frente" varrer; as semanais entram
+    ou não conforme a opção da tela.
     """
     try:
         d = date.fromisoformat(exp_str)
@@ -11501,520 +11529,115 @@ def api_opcao_evolucao(simbolo):
                     'serie': serie, 'n': len(serie)})
 
 
-_BOOSTER_RATIOS = (2, 3, 5)   # N vendidas para 1 comprada — proporções usuais de ratio/booster
+# O pareamento e a leitura das operações ficam em volume_engine.py.
 
-def _pareia_estruturas(linhas, tol_qtd=0.10, tol_voi=0.45, min_medio=20000):
-    """Acha pernas que provavelmente são a MESMA operação montada de uma vez,
-    e infere qual perna foi COMPRADA e qual foi VENDIDA por CONVENÇÃO DE
-    MERCADO — não por dado observado.
+_VOL_ANOM_LOTE = 40      # ativos por requisição; a tela divide a lista em lotes
+_VOL_ANOM_THREADS = 12   # o plano Pro da BRAPI aceita 16 chamadas simultâneas
 
-    Sem horário do negócio (a BRAPI só publica o fechado do pregão — nem
-    /options/historical com interval=5m devolve intradiário), não dá para
-    provar que duas pernas saíram no mesmo instante. O que dá é procurar
-    coincidência de assinatura: mesmo ativo, mesmo vencimento, quantidade
-    quase igual E variação de open interest casada — mesmo sentido e
-    magnitude parecida.
 
-    Dois filtros fazem o trabalho pesado, e os dois são necessários:
+def _brapi_insiste(path, par, uid, timeout, fila):
+    """_brapi_opt_get com novas tentativas quando a falha é passageira."""
+    err = None
+    for espera in (0, 1.0, 2.5):
+        if espera:
+            time.sleep(espera)
+        d, err = _brapi_opt_get(path, par, uid, timeout=timeout, fila=fila)
+        if d is not None:
+            return d, None
+        if not any(t in (err or '') for t in ('BRAPI 429', 'BRAPI 5', 'demorou', 'conectar')):
+            break
+    return None, err
 
-    1. OI casado — só a quantidade produz muito falso positivo: em BOVA11
-       (série de varejo com 1.000+ negócios/dia) volumes de pernas
-       independentes batem por acaso o tempo todo. No pregão de 09/09/2026
-       esse critério derrubou 15 pares falsos.
 
-    2. Concentração (`min_medio`) — mesmo com o OI casado, duas séries
-       muito líquidas ainda coincidem: BOVAJ197 e BOVAJ37 saíram no mesmo
-       dia com ΔOI de 317.417 e 314.841 (0,8% de diferença), mas com 127 e
-       2.430 negócios — é volume pulverizado de varejo, não uma estrutura
-       montada de uma vez. Exigir que as DUAS pernas tenham lote médio alto
-       resolve: as reais tinham de 2 a 63 negócios movendo ~1 milhão.
+def _va_candles(ativos, data_pos, uid):
+    """Histórico diário dos ativos à vista: ({ativo: {data: candle}}, nº de
+    chamadas, ativos que falharam). A BRAPI aceita 20 símbolos por chamada."""
+    from concurrent.futures import ThreadPoolExecutor
+    from services import get_token as _svc_token
+    tk = _svc_token(uid)
+    faixa = '3mo'
+    try:
+        if data_pos and (date.today() - date.fromisoformat(data_pos)).days > 80:
+            faixa = '1y'
+    except ValueError:
+        pass
 
-    A tolerância de quantidade subiu para 10% depois de comparar com o
-    Shark Map do Jumba no mesmo pregão: a trava de PUT do B3SA3
-    (B3SAU157 x B3SAU170, 5.961.300 x 5.553.100) ficava de fora por 0,8
-    ponto percentual. Acima de 10% o número de estruturas para de crescer,
-    então não é folga que traz par novo — é folga que recupera o que a
-    execução em lotes diferentes tinha separado.
+    def _hist(lote):
+        par = {'symbols': ','.join(lote), 'range': faixa, 'interval': '1d'}
+        if tk:
+            par['token'] = tk
+        for espera in (0, 1.5):
+            if espera:
+                time.sleep(espera)
+            try:
+                r = requests.get('https://brapi.dev/api/v2/stocks/historical',
+                                 params=par, timeout=25,
+                                 headers={'User-Agent': 'MyInvest/1.0'})
+                if r.status_code == 200:
+                    return lote, (r.json() or {}).get('results') or []
+                if r.status_code not in (429, 500, 502, 503, 504):
+                    break
+            except (requests.exceptions.RequestException, ValueError):
+                pass
+        return lote, None
 
-    As tolerâncias são folgadas de propósito (10% na quantidade, 45% no OI):
-    as pernas de uma estrutura real raramente saem com o número redondo
-    idêntico — parte é executada em lotes diferentes, e a variação de OI
-    ainda mistura o que outros participantes fizeram na mesma série no
-    mesmo dia. Com 2%/25% a busca achava 5 estruturas num pregão de 40
-    ativos; com estes valores acha 9, e as 4 novas são straddles de strike
-    igual (GGBR4, BBAS3, CSMG3) que não tinham como ser coincidência.
-
-    Não é prova de que foi a mesma operação; é uma coincidência forte o
-    bastante para valer o destaque, e por isso a tela usa "possível".
-
-    ── Direção (compra/venda) por CONVENÇÃO, não por dado observado ──────
-    A BRAPI não publica quem foi o agressor comprador/vendedor do negócio
-    (nenhum endpoint devolve isso), e a variação de OI sozinha NÃO
-    distingue lado: um ΔOI positivo numa série sobe tanto se alguém abriu
-    posição comprada quanto se alguém lançou (vendeu a descoberto) — as
-    duas coisas aumentam o open interest igualmente. Por isso a direção
-    aqui é sempre uma SUPOSIÇÃO baseada em como cada estrutura costuma ser
-    montada na prática (a mesma convenção que a aba Estruturas de Cálculo
-    de Opções já usava para desenhar o payoff a débito), nunca uma leitura
-    de mercado — o rótulo da estrutura carrega "(dir. presumida)" e o
-    front deixa isso explícito.
-    """
-    ops = [x for x in linhas if x.get('side') in ('call', 'put') and x.get('exp')
-           and (x.get('medio') or 0) >= min_medio]
-
-    # ── Spot aproximado por (ativo, vencimento), via paridade put-call ─────
-    # Sem cotação do ativo-mãe nos dados (a busca só varre a cadeia de
-    # opções, não o subjacente — buscá-lo à parte gastaria mais uma chamada
-    # por ativo no limite de 20 req/min da BRAPI), estima o "centro do
-    # dinheiro" pelo strike onde CALL e PUT do mesmo grupo têm preços mais
-    # PARECIDOS entre si — é onde a paridade put-call fica mais próxima de
-    # zero, o proxy clássico pra achar o ATM sem o preço da ação. Usa TODA
-    # a cadeia recebida (antes do filtro de min_medio), pra ter strikes
-    # suficientes mesmo quando as pernas casadas são pouco líquidas.
-    _spot_aprox = {}
-    _por_grupo = {}
-    for x in linhas:
-        if x.get('side') not in ('call', 'put') or not x.get('exp'):
-            continue
-        _por_grupo.setdefault((x['ativo'], x['exp']), {'call': {}, 'put': {}})[x['side']][x.get('strike')] = x.get('preco') or 0
-    for chave, g in _por_grupo.items():
-        comuns = set(g['call']) & set(g['put'])
-        if not comuns:
-            continue
-        melhor_k = min(comuns, key=lambda k: abs(g['call'][k] - g['put'][k]))
-        _spot_aprox[chave] = melhor_k
-
-    def _perto_do_dinheiro(op, banda=0.25):
-        """True se o strike da perna está dentro de ±banda (25% por
-        padrão) do spot aproximado do grupo — ou se não há spot estimado
-        (par único de strike na cadeia, sem como checar), pra não travar a
-        detecção quando os dados não permitem a estimativa."""
-        spot = _spot_aprox.get((op['ativo'], op['exp']))
-        if not spot:
-            return True
-        k = op.get('strike') or 0
-        return spot > 0 and abs(k - spot) / spot <= banda
-
-    def _casa(a, b, tqtd=tol_qtd):
-        """Se as duas pernas podem ser a mesma operação (proporção 1:1),
-        devolve o quão bem elas casam (0 = idênticas); senão, None."""
-        if a['ativo'] != b['ativo'] or a['exp'] != b['exp']:
-            return None
-        qa, qb = a.get('qtd') or 0, b.get('qtd') or 0
-        mq = max(qa, qb)
-        if not mq:
-            return None
-        dq = abs(qa - qb) / mq
-        if dq > tqtd:
-            return None
-
-        va, vb = a.get('var_oi') or 0, b.get('var_oi') or 0
-        if va == 0 and vb == 0:
-            # A BRAPI às vezes não publica a variação de OI (vem 0 nas duas
-            # pernas). Sem esse dado o filtro principal some, então exige
-            # quantidade quase idêntica para compensar — foi o que estava
-            # descartando CSMG3 (1.000.600 x 1.000.800, straddle evidente).
-            return dq if dq <= 0.01 else None
-        if va * vb < 0:                 # OI em sentidos opostos: não é a mesma operação
-            return None
-        if va == 0 or vb == 0:          # uma perna sem dado de OI, a outra com
-            return None
-        mv = max(abs(va), abs(vb))
-        dv = abs(abs(va) - abs(vb)) / mv
-        if dv > tol_voi:
-            return None
-        return dq + dv
-
-    def _casa_ratio(comprada, vendida, n):
-        """Booster/Ratio: 1 perna comprada financia N vendidas do MESMO lado
-        (side), quantidade da vendida ≈ N × a da comprada — mesma folga de
-        10%/45% do pareamento 1:1, só que sobre a proporção N:1 em vez da
-        igualdade."""
-        if comprada['ativo'] != vendida['ativo'] or comprada['exp'] != vendida['exp']:
-            return None
-        if comprada['side'] != vendida['side']:
-            return None
-        qc, qv = comprada.get('qtd') or 0, vendida.get('qtd') or 0
-        if not qc or not qv:
-            return None
-        alvo = qc * n
-        dq = abs(qv - alvo) / alvo
-        if dq > tol_qtd:
-            return None
-        va, vb = comprada.get('var_oi') or 0, vendida.get('var_oi') or 0
-        if va == 0 and vb == 0:
-            return dq if dq <= 0.01 else None
-        if va * vb < 0 or va == 0 or vb == 0:
-            return None
-        alvo_v = va * n
-        dv = abs(vb - alvo_v) / abs(alvo_v) if alvo_v else 1.0
-        if dv > tol_voi:
-            return None
-        return dq + dv
-
-    # Pareamento pela MELHOR combinação, não pela primeira encontrada: em
-    # BPAC11 havia três pernas concentradas no mesmo vencimento e a ordem
-    # casava V661 com J661 (qualidade 0,055) em vez da trava V661×V621
-    # (0,006), nove vezes melhor.
-    cands = []
-    for i, a in enumerate(ops):
-        for b in ops[i + 1:]:
-            q = _casa(a, b)
-            if q is not None:
-                cands.append((q, 'par', i, a, b, None))
-            if a['side'] == b['side']:
-                for n in _BOOSTER_RATIOS:
-                    qr = _casa_ratio(a, b, n)
-                    if qr is not None:
-                        cands.append((qr, 'booster', i, a, b, n))
-                    qr2 = _casa_ratio(b, a, n)
-                    if qr2 is not None:
-                        cands.append((qr2, 'booster', i, b, a, n))
-    cands.sort(key=lambda x: (x[0], x[2]))
-
-    def _mid(rows):
-        """'Meio do dinheiro' aproximado do grupo: média dos strikes — usado
-        só para decidir qual perna fica mais perto do spot quando a
-        convenção precisa disso (seagull/slide)."""
-        ks = [r.get('strike') or 0 for r in rows]
-        return sum(ks) / len(ks) if ks else 0
-
-    def _marca_lado(pernas_com_lado):
-        """Escreve 'lado_presumido': 'BUY'/'SELL' em cada perna do grupo, in
-        place, a partir do (side_op, lado) já decidido por quem monta o
-        grupo — só centraliza o formato de saída."""
-        for p, lado in pernas_com_lado:
-            p['lado_presumido'] = lado
-        return [p for p, _ in pernas_com_lado]
-
-    out, usados = [], set()
-
-    for _q, kind, _i, a, b, n in cands:
-        if a['symbol'] in usados or b['symbol'] in usados:
-            continue
-
-        if kind == 'booster':
-            # a = comprada (1x), b = vendida (Nx) — decidido no pareamento.
-            direcao = 'alta' if a['side'] == 'call' else 'baixa'
-            tipo = f"Booster / Ratio {direcao} (1:{n}, dir. presumida)"
-            pernas = _marca_lado([(a, 'BUY'), (b, 'SELL')])
-            qtd_ref = a.get('qtd') or 0
-
-        elif a['side'] != b['side']:
-            # Straddle/strangle só faz sentido econômico perto do dinheiro
-            # (é onde o valor de tempo — a aposta em volatilidade — domina
-            # o prêmio). Uma CALL fundo ITM pareada com uma PUT fundo OTM
-            # que só coincidiu em quantidade/ΔOI não é uma estrutura
-            # montada de propósito, é quase certo duas operações
-            # independentes que a heurística casou por acaso (ex.: alguém
-            # ajustando uma posição direcional comprada + vendendo proteção
-            # à parte) — sem essa checagem, o rótulo "comprado" saía errado
-            # também: o payoff de uma CALL fundo ITM é ~delta 1, quase uma
-            # compra sintética da ação, não uma aposta em volatilidade.
-            if not (_perto_do_dinheiro(a) and _perto_do_dinheiro(b)):
+    lotes = [ativos[i:i + 20] for i in range(0, len(ativos), 20)]
+    out, falhas = {}, []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for lote, res in pool.map(_hist, lotes):
+            if res is None:
+                falhas.extend(lote)
                 continue
-            mesmo_k = a.get('strike') == b.get('strike')
-            # O OI abrindo nas duas pernas juntas é lido como as duas
-            # COMPRADAS (quem vendeu é a contraparte de cada negócio, que
-            # não aparece nos dados) — mesma convenção que a aba Estruturas
-            # de Cálculo de Opções já usava.
-            tipo = (('Straddle comprado' if mesmo_k else 'Strangle comprado')
-                    + ' (dir. presumida)')
-            pernas = _marca_lado([(a, 'BUY'), (b, 'BUY')])
-            qtd_ref = max(a.get('qtd') or 0, b.get('qtd') or 0)
-
-        else:
-            # Trava 1:1 mesmo lado — convenção já usada no urlCalculo do
-            # front: a perna de PRÊMIO MAIOR é a comprada (é o lado que
-            # paga mais caro na montagem a débito, como o book realmente
-            # sai quando alguém monta essa trava).
-            if (a.get('preco') or 0) >= (b.get('preco') or 0):
-                comprada, vendida = a, b
-            else:
-                comprada, vendida = b, a
-            direcao = 'alta' if a['side'] == 'call' else 'baixa'
-            tipo = f"Trava de {direcao} ({a['side'].upper()}, débito, dir. presumida)"
-            pernas = _marca_lado([(comprada, 'BUY'), (vendida, 'SELL')])
-            qtd_ref = max(a.get('qtd') or 0, b.get('qtd') or 0)
-
-        va = a.get('var_oi') or 0
-        vb = b.get('var_oi') or 0
-        out.append({
-            'ativo': a['ativo'], 'exp': a['exp'], 'tipo': tipo,
-            'presumida': True,
-            # Sem dado de OI (as duas pernas em 0) não dá para dizer se a
-            # posição abriu ou encerrou — a tela omite o selo nesse caso.
-            'abre': None if (va == 0 and vb == 0) else (va + vb) > 0,
-            'qtd': qtd_ref,
-            'pernas': [
-                {k: p.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                       'qtd', 'trades', 'var_oi', 'lado_presumido')}
-                for p in pernas
-            ],
-        })
-        usados.add(a['symbol'])
-        usados.add(b['symbol'])
-
-    # ── Expansão para 3-4 pernas: Slide, Seagull, Iron Condor ──────────────
-    # Procura, entre as estruturas de 2 pernas já achadas (travas e
-    # straddles/strangles), uma TERCEIRA (e quarta) perna livre que também
-    # bate no mesmo ativo/vencimento com quantidade e ΔOI compatíveis com o
-    # grupo — mesma régua de tolerância do pareamento 1:1, aplicada contra
-    # a MENOR quantidade do grupo (a perna "unidade" da estrutura).
-    livres = [o for o in ops if o['symbol'] not in usados]
-
-    def _compativel(grupo_qtd, grupo_voi_sinal, extra):
-        qe = extra.get('qtd') or 0
-        if not qe or not grupo_qtd:
-            return None
-        dq = abs(qe - grupo_qtd) / max(qe, grupo_qtd)
-        if dq > tol_qtd:
-            return None
-        ve = extra.get('var_oi') or 0
-        if grupo_voi_sinal == 0 or ve == 0:
-            return dq if dq <= 0.01 else None
-        if ve * grupo_voi_sinal < 0:
-            return None
-        return dq
-
-    expandidas = []
-    for est in out:
-        if est['tipo'].startswith('Booster'):
-            continue   # ratio já é 3 pernas conceitualmente (1 vs N) — não expande
-        pernas = est['pernas']
-        if len(pernas) != 2:
-            continue
-        grupo_qtd = min(p.get('qtd') or 0 for p in pernas)
-        grupo_voi = sum(p.get('var_oi') or 0 for p in pernas)
-        cand3 = []
-        for extra in livres:
-            if extra['symbol'] in usados:
-                continue   # já reivindicada por outra estrutura nesta mesma expansão
-            if extra['ativo'] != est['ativo'] or extra['exp'] != est['exp']:
-                continue
-            dq = _compativel(grupo_qtd, grupo_voi, extra)
-            if dq is None:
-                continue
-            cand3.append((dq, extra))
-        if not cand3:
-            continue
-        cand3.sort(key=lambda x: x[0])
-        _dq3, terceira = cand3[0]
-
-        strikes_existentes = sorted(p.get('strike') or 0 for p in pernas)
-        sides_existentes = {p['side'] for p in pernas}
-
-        if est['tipo'].startswith('Trava'):
-            # 2 CALLs (ou 2 PUTs) + 1 perna nova do lado OPOSTO no mesmo
-            # vencimento → Seagull: a trava de débito já achada financiada
-            # pela venda de uma opção OTM do outro lado. Convenção: a nova
-            # perna entra VENDIDA (é ela que financia a trava).
-            if terceira['side'] not in sides_existentes:
-                nova_tipo = ('Seagull de alta' if 'call' in sides_existentes
-                             else 'Seagull de baixa') + ' (dir. presumida)'
-                terceira['lado_presumido'] = 'SELL'
-                expandidas.append({
-                    'ativo': est['ativo'], 'exp': est['exp'], 'tipo': nova_tipo,
-                    'presumida': True, 'abre': est['abre'],
-                    'qtd': est['qtd'],
-                    'pernas': pernas + [
-                        {k: terceira.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                                       'qtd', 'trades', 'var_oi', 'lado_presumido')}
-                    ],
-                })
-                usados.add(terceira['symbol'])
-                continue
-
-            # Mesmo lado da trava, strike fora dos dois já usados → Slide
-            # (débito): 1 comprada + 2 vendidas em strikes consecutivos.
-            if terceira['side'] in sides_existentes:
-                k3 = terceira.get('strike') or 0
-                if k3 > max(strikes_existentes) or k3 < min(strikes_existentes):
-                    direcao = 'alta' if terceira['side'] == 'call' else 'baixa'
-                    terceira['lado_presumido'] = 'SELL'
-                    expandidas.append({
-                        'ativo': est['ativo'], 'exp': est['exp'],
-                        'tipo': f"Slide estrutural {direcao} (dir. presumida)",
-                        'presumida': True, 'abre': est['abre'],
-                        'qtd': est['qtd'],
-                        'pernas': pernas + [
-                            {k: terceira.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                                           'qtd', 'trades', 'var_oi', 'lado_presumido')}
-                        ],
-                    })
-                    usados.add(terceira['symbol'])
-                    continue
-
-        if est['tipo'].startswith('Straddle') or est['tipo'].startswith('Strangle'):
-            # 1 CALL + 1 PUT já casadas (straddle/strangle) + mais uma perna
-            # do mesmo lado de uma delas, strike mais afastado → Iron Condor
-            # em formação (falta a 4ª para fechar as duas travas). Guarda
-            # como candidato de 3 pernas com rótulo "possível Iron Condor";
-            # se aparecer uma 4ª perna livre completando o outro lado, uma
-            # segunda rodada fecha em 4. Mantém simples: reporta as 3.
-            if terceira['side'] in sides_existentes:
-                continue  # ambíguo demais sem 4ª perna — não força palpite
-            k3 = terceira.get('strike') or 0
-            outra_mesmo_lado = next((p for p in pernas if p['side'] == terceira['side']), None)
-            if outra_mesmo_lado and abs(k3 - (outra_mesmo_lado.get('strike') or 0)) > 0.001:
-                terceira['lado_presumido'] = 'SELL'
-                expandidas.append({
-                    'ativo': est['ativo'], 'exp': est['exp'],
-                    'tipo': 'Iron Condor (3 de 4 pernas, dir. presumida)',
-                    'presumida': True, 'abre': est['abre'],
-                    'qtd': est['qtd'],
-                    'pernas': pernas + [
-                        {k: terceira.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                                       'qtd', 'trades', 'var_oi', 'lado_presumido')}
-                    ],
-                })
-                usados.add(terceira['symbol'])
-
-    if expandidas:
-        # Remove do out as bases que viraram estruturas maiores, substitui
-        # pela versão expandida — evita listar a trava de 2 pernas e o
-        # seagull de 3 como dois achados separados do mesmo grupo.
-        bases_substituidas = set()
-        for exp3 in expandidas:
-            syms3 = tuple(sorted(p['symbol'] for p in exp3['pernas'][:2]))
-            bases_substituidas.add(syms3)
-        out = [e for e in out
-               if tuple(sorted(p['symbol'] for p in e['pernas'])) not in bases_substituidas]
-        out.extend(expandidas)
-
-    # ── Calendar: mesmo strike e lado, VENCIMENTOS diferentes ──────────────
-    # _casa exige mesmo exp (não serve aqui); pareamento à parte no que
-    # sobrou livre. Convenção: a perna de vencimento mais CURTO é a
-    # vendida (financia) e a mais LONGA é a comprada — é como o calendar
-    # tradicionalmente é montado (Theta a favor na curta).
-    livres2 = [o for o in ops if o['symbol'] not in usados]
-    por_strike = {}
-    for o in livres2:
-        chave = (o['ativo'], o['side'], o.get('strike'))
-        por_strike.setdefault(chave, []).append(o)
-    for chave, grupo in por_strike.items():
-        if len(grupo) < 2:
-            continue
-        grupo.sort(key=lambda o: o['exp'])
-        for i in range(len(grupo) - 1):
-            curta, longa = grupo[i], grupo[i + 1]
-            if curta['symbol'] in usados or longa['symbol'] in usados:
-                continue
-            if curta['exp'] == longa['exp']:
-                continue
-            qc, ql = curta.get('qtd') or 0, longa.get('qtd') or 0
-            mq = max(qc, ql)
-            if not mq or abs(qc - ql) / mq > tol_qtd:
-                continue
-            curta['lado_presumido'] = 'SELL'
-            longa['lado_presumido'] = 'BUY'
-            direcao = 'CALL' if chave[1] == 'call' else 'PUT'
-            out.append({
-                'ativo': chave[0], 'exp': longa['exp'], 'tipo':
-                    f"Calendar de {direcao} (venc. curto {curta['exp']}, dir. presumida)",
-                'presumida': True, 'abre': None, 'qtd': min(qc, ql),
-                'pernas': [
-                    {k: p.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                           'qtd', 'trades', 'var_oi', 'lado_presumido', 'exp')}
-                    for p in (curta, longa)
-                ],
-            })
-            usados.add(curta['symbol'])
-            usados.add(longa['symbol'])
-            break   # cada perna curta casa com no máx. 1 longa
-
-    # ── THL: mesmo lado (call/put), STRIKES diferentes, vencimentos
-    # diferentes — diagonal, não calendar puro. Mesma convenção usada em
-    # api_fyt_thl (busca dedicada de THL, cadeia única): vende a curta e
-    # compra a longa; em CALL a comprada fica no strike MENOR (a vendida,
-    # de prazo curto, no MAIOR); em PUT é o espelho — comprada no strike
-    # MAIOR, vendida no MENOR. Sem essa relação de strike na direção
-    # certa não é uma THL (viraria uma diagonal invertida sem lógica de
-    # financiamento por Theta).
-    livres3 = [o for o in ops if o['symbol'] not in usados]
-    por_lado = {}
-    for o in livres3:
-        por_lado.setdefault((o['ativo'], o['side']), []).append(o)
-    for (ativo_k, side_k), grupo in por_lado.items():
-        if len(grupo) < 2:
-            continue
-        # Candidatos por par de vencimentos distintos, ordenados por
-        # qualidade (quantidade mais parecida primeiro) — mesmo padrão de
-        # "melhor combinação" do pareamento 1:1 principal.
-        cands_thl = []
-        for i, x in enumerate(grupo):
-            for y in grupo[i + 1:]:
-                if x['exp'] == y['exp']:
-                    continue
-                curta, longa = (x, y) if x['exp'] < y['exp'] else (y, x)
-                kc, kl = curta.get('strike') or 0, longa.get('strike') or 0
-                # Relação de strike da THL: CALL comprada (longa) no strike
-                # MENOR; PUT comprada (longa) no strike MAIOR.
-                ok_dir = (kl < kc) if side_k == 'call' else (kl > kc)
-                if not ok_dir:
-                    continue
-                qc, ql = curta.get('qtd') or 0, longa.get('qtd') or 0
-                mq = max(qc, ql)
-                if not mq:
-                    continue
-                dq = abs(qc - ql) / mq
-                if dq > tol_qtd:
-                    continue
-                cands_thl.append((dq, curta, longa))
-        cands_thl.sort(key=lambda t: t[0])
-        for _dq, curta, longa in cands_thl:
-            if curta['symbol'] in usados or longa['symbol'] in usados:
-                continue
-            curta['lado_presumido'] = 'SELL'
-            longa['lado_presumido'] = 'BUY'
-            direcao = 'CALL' if side_k == 'call' else 'PUT'
-            out.append({
-                'ativo': ativo_k, 'exp': longa['exp'], 'tipo':
-                    f"THL de {direcao} (venc. curto {curta['exp']}, dir. presumida)",
-                'presumida': True, 'abre': None,
-                'qtd': min(curta.get('qtd') or 0, longa.get('qtd') or 0),
-                'pernas': [
-                    {k: p.get(k) for k in ('symbol', 'side', 'strike', 'preco',
-                                           'qtd', 'trades', 'var_oi', 'lado_presumido', 'exp')}
-                    for p in (curta, longa)
-                ],
-            })
-            usados.add(curta['symbol'])
-            usados.add(longa['symbol'])
-
-    return out
+            for item in res:
+                sym = (item.get('symbol') or '').upper()
+                dias = {}
+                for cd in ((item.get('data') or {}).get('historicalDataPrice') or []):
+                    if cd.get('date'):
+                        dias[datetime.utcfromtimestamp(cd['date']).date().isoformat()] = cd
+                if dias:
+                    out[sym] = dias
+                    pedido = (item.get('requestedSymbol') or '').upper()
+                    if pedido:                  # papel que mudou de código
+                        out.setdefault(pedido, dias)
+    return out, len(lotes), falhas
 
 
 @app.route('/api/volume-anomalo')
 @login_required
 def api_volume_anomalo():
     """Varre a cadeia de opções dos ativos pedidos e devolve as séries que
-    passaram do volume mínimo no dia.
+    passaram do volume mínimo no dia e as operações que elas formam.
 
     Query:
       data      = YYYY-MM-DD (opcional; vazio = pregão mais recente)
       qtd_min   = volume mínimo em ações/unidades (padrão 400.000)
-      vencs     = quantos vencimentos varrer por ativo, do mais próximo
-                  (padrão 8) — a BRAPI exige 1 chamada por ativo+vencimento
-                  e limita a 20 req/min, então varrer os 31 vencimentos de
-                  cada ativo estoura o limite sem trazer nada: o giro se
-                  concentra nos primeiros.
+      vencs     = quantos vencimentos MENSAIS varrer por ativo, do mais
+                  próximo (padrão 6)
+      semanais  = '1' inclui as semanais até o último mensal varrido
       max_trades= se informado, só séries com até N negócios (o filtro de
                   "poucos negócios movendo muito volume")
       ativos    = lista separada por vírgula; vazio = a lista salva
       tipo      = 'opcoes' (padrão), 'acoes' ou 'ambos'
+      limpa     = '1' no primeiro lote: apaga do cache o que já expirou
+
+    A BRAPI exige uma chamada por ativo + vencimento, então a tela manda a
+    lista em lotes e junta as respostas. O que passar do teto por requisição
+    volta em `restantes`, nunca é descartado em silêncio.
     """
     uid = current_user.id
     if not _brapi_opt_token(uid):
         return jsonify({'error': 'Configure a chave BRAPI em Configuração.'}), 400
 
     data_pos = (request.args.get('data') or '').strip()
+    if data_pos:
+        try:
+            date.fromisoformat(data_pos)
+        except ValueError:
+            return jsonify({'error': 'Data inválida.'}), 400
     tipo_busca = (request.args.get('tipo') or 'opcoes').strip().lower()
     if tipo_busca not in ('opcoes', 'acoes', 'ambos'):
         tipo_busca = 'opcoes'
-    # Padrão: só vencimentos mensais. As semanais são muitas, gastam o
-    # rate limit e carregam pouca posição institucional.
-    so_mensais = (request.args.get('semanais') or '') != '1'
+    semanais = (request.args.get('semanais') or '') == '1'
 
     def _int(name, default, lo, hi):
         try:
@@ -12024,7 +11647,7 @@ def api_volume_anomalo():
         return max(lo, min(v, hi))
 
     qtd_min  = _int('qtd_min', 400000, 0, 10**9)
-    n_vencs  = _int('vencs', 8, 1, 20)
+    n_vencs  = _int('vencs', 6, 1, 20)
     raw_mt   = (request.args.get('max_trades') or '').strip()
     max_trades = None
     if raw_mt:
@@ -12044,180 +11667,187 @@ def api_volume_anomalo():
         ativos = _vol_anomalo_prefixos(uid)
     if not ativos:
         return jsonify({'error': 'Nenhum ativo na lista. Edite os prefixos e tente de novo.'}), 400
-    ativos = ativos[:40]        # teto de segurança para o rate limit da BRAPI
+    teto = 200 if tipo_busca == 'acoes' else _VOL_ANOM_LOTE
+    ativos, restantes = ativos[:teto], ativos[teto:]
 
     from concurrent.futures import ThreadPoolExecutor
+    import volume_engine as _ve
 
-    linhas = []
-    n_chamadas = 0
+    if (request.args.get('limpa') or '') == '1':
+        # Respostas com mais de 2 dias nunca voltam a ser servidas (ver
+        # _brapi_opt_ainda_vale); sem esta limpeza a tabela só cresceria.
+        try:
+            from models import OptionMapCache
+            limite = now_brt().replace(tzinfo=None) - timedelta(days=2)
+            OptionMapCache.query.filter(OptionMapCache.fetched_at < limite).delete()
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    linhas, estruturas, falhas = [], [], []
     datas_vistas = set()      # datas que a BRAPI de fato devolveu
+    fila_disco = []
 
-    # ── Ações/ETFs à vista ───────────────────────────────────────────
-    # Muito mais barato que opções: /stocks/historical aceita até 20
-    # símbolos por requisição (o plano recusa acima disso), então a lista
-    # inteira sai em 2 ou 3 chamadas. Sem book por negócio aqui também —
-    # o dado é o volume do dia, sem contagem de negócios, então não há
-    # média por negócio para essas linhas.
-    if tipo_busca in ('acoes', 'ambos'):
-        from services import get_token as _svc_token
-        _tk = _svc_token(uid)
-
-        def _hist(lote):
-            par = {'symbols': ','.join(lote), 'range': '3mo', 'interval': '1d'}
-            if _tk:
-                par['token'] = _tk
-            try:
-                r = requests.get('https://brapi.dev/api/v2/stocks/historical',
-                                 params=par, timeout=25,
-                                 headers={'User-Agent': 'MyInvest/1.0'})
-                if r.status_code != 200:
-                    return []
-                return (r.json() or {}).get('results') or []
-            except requests.exceptions.RequestException:
-                return []
-
-        lotes = [ativos[i:i + 20] for i in range(0, len(ativos), 20)]
-        n_chamadas += len(lotes)
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            for res in pool.map(_hist, lotes):
-                for item in res:
-                    sym = (item.get('symbol') or '').upper()
-                    candles = ((item.get('data') or {}).get('historicalDataPrice') or [])
-                    if not candles:
-                        continue
-                    # Candle da data pedida; se aquele dia não existe na série
-                    # (a BRAPI tem buracos no histórico de ações que não tem no
-                    # de opções — 09/09/2026 é um caso real), cai no pregão
-                    # anterior mais próximo, como o resto do app já faz.
-                    alvo = None
-                    if data_pos:
-                        anteriores = [c for c in candles
-                                      if c.get('date')
-                                      and datetime.utcfromtimestamp(c['date']).date().isoformat() <= data_pos]
-                        if anteriores:
-                            alvo = max(anteriores, key=lambda c: c['date'])
-                    else:
-                        alvo = max(candles, key=lambda c: c.get('date') or 0)
-                    if not alvo:
-                        continue
-                    vol = alvo.get('volume') or 0
-                    if vol < qtd_min:
-                        continue
-                    px = alvo.get('close') or 0
-                    d_iso = (datetime.utcfromtimestamp(alvo['date']).date().isoformat()
-                             if alvo.get('date') else (data_pos or ''))
-                    linhas.append({
-                        'symbol': sym, 'ativo': sym, 'side': 'acao',
-                        'exp': None, 'strike': None,
-                        'preco': round(float(px), 2),
-                        'qtd': vol, 'trades': None,
-                        'fin': round(float(vol) * float(px), 2),
-                        'medio': None, 'var_oi': None, 'data': d_iso,
-                    })
-
-    if tipo_busca == 'acoes':
-        linhas.sort(key=lambda x: -(x['fin'] or 0))
-        return jsonify({
-            'data_ref': data_pos or 'mais recente',
-            'ativos': ativos, 'n_ativos': len(ativos),
-            'n_chamadas': n_chamadas,
-            'qtd_min': qtd_min, 'max_trades': max_trades, 'tipo': tipo_busca,
-            'rows': linhas[:400], 'total': len(linhas),
-        })
+    # Ações: sempre buscadas. Além das linhas à vista, dão o preço do ativo
+    # (para saber o que está dentro do dinheiro) e o volume do dia, que
+    # separa o box com ação de um straddle.
+    candles, n_chamadas, falhou_acao = _va_candles(ativos, data_pos, uid)
 
     # ── Opções ───────────────────────────────────────────────────────
-    def _vencs(t):
-        with app.app_context():
-            d, e = _brapi_opt_get('/expirations', {'underlying': t}, uid, timeout=12)
-        if e or not d:
-            return t, []
-        todos = d.get('expirations') or []
-        if so_mensais:
-            todos = [e for e in todos if _venc_mensal(e)]
-        return t, todos[:n_vencs]
+    por_ativo, velhas, sem_opcoes = {}, 0, []
+    if tipo_busca in ('opcoes', 'ambos'):
+        corte_exp = data_pos or (date.today() - timedelta(days=4)).isoformat()
+        # Pregão antigo: a lista padrão só traz vencimentos ainda vivos, e
+        # os que venceram de lá para cá ficariam de fora.
+        antigo = bool(data_pos) and data_pos < (date.today() - timedelta(days=3)).isoformat()
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        exp_map = dict(pool.map(_vencs, ativos))
+        def _vencs(t):
+            par = {'underlying': t}
+            if antigo:
+                par['includeExpired'] = 'true'
+            with app.app_context():
+                d, e = _brapi_insiste('/expirations', par, uid, 15, fila_disco)
+            if d is None:
+                return t, None, e
+            todos = sorted(x for x in (d.get('expirations') or []) if x >= corte_exp)
+            mensais = [x for x in todos if _venc_mensal(x)][:n_vencs]
+            if not semanais or not mensais:
+                return t, (mensais or todos[:n_vencs]), None
+            return t, [x for x in todos if x <= mensais[-1]], None
 
-    tarefas = [(t, e) for t, es in exp_map.items() for e in es]
-    if not tarefas and not linhas:
-        return jsonify({'error': 'Nenhum vencimento com opções para os ativos escolhidos.'}), 404
-    n_chamadas += len(tarefas)
+        tarefas = []
+        with ThreadPoolExecutor(max_workers=_VOL_ANOM_THREADS) as pool:
+            for t, es, err in pool.map(_vencs, ativos):
+                if es is None:
+                    if 'BRAPI 404' in (err or ''):
+                        sem_opcoes.append(t)
+                    else:
+                        falhas.append({'ativo': t, 'erro': err or 'sem resposta'})
+                elif not es:
+                    sem_opcoes.append(t)
+                else:
+                    tarefas.extend((t, e) for e in es)
+        n_chamadas += len(ativos) + len(tarefas)
 
-    def _chain(arg):
-        t, e = arg
-        par = {'underlying': t, 'expirationDate': e}
-        if data_pos:
-            par['date'] = data_pos
-        with app.app_context():
-            d, err = _brapi_opt_get('/chain', par, uid, timeout=20)
-        if err or not d:
-            return []
-        # A BRAPI ignora silenciosamente uma data que ela ainda não tem e
-        # devolve o último pregão publicado — a cadeia de opções costuma
-        # sair só no dia seguinte. Sem registrar a data que VEIO, a tela
-        # dizia "Pregão: 10/09" exibindo dados de 09/09.
-        if d.get('date'):
-            datas_vistas.add(d['date'])
-        out = []
-        for s in (d.get('series') or []):
-            vol = s.get('volume') or 0
-            if vol < qtd_min:
+        def _chain(arg):
+            t, e = arg
+            par = {'underlying': t, 'expirationDate': e}
+            if data_pos:
+                par['date'] = data_pos
+            with app.app_context():
+                d, err = _brapi_insiste('/chain', par, uid, 20, fila_disco)
+            return t, e, d, err
+
+        with ThreadPoolExecutor(max_workers=_VOL_ANOM_THREADS) as pool:
+            for t, e, d, err in pool.map(_chain, tarefas):
+                if d is None:
+                    if 'BRAPI 404' not in (err or ''):
+                        falhas.append({'ativo': t, 'exp': e, 'erro': err or 'sem resposta'})
+                    continue
+                # A BRAPI ignora em silêncio uma data que ainda não tem e
+                # devolve o último pregão publicado; a tela avisa.
+                pregao = d.get('date')
+                if pregao:
+                    datas_vistas.add(pregao)
+                for s in (d.get('series') or []):
+                    # A cadeia traz o ÚLTIMO negócio de cada série nos 10 dias
+                    # anteriores. Sem conferir a data do próprio registro, um
+                    # bloco de dias atrás reaparecia como se fosse de hoje.
+                    if pregao and s.get('date'):
+                        dia = (datetime.utcfromtimestamp(s['date'])
+                               - timedelta(hours=3)).date().isoformat()
+                        if dia != pregao:
+                            velhas += 1
+                            continue
+                    vol = s.get('volume') or 0
+                    if not vol:
+                        continue
+                    trades = s.get('trades') or 0
+                    fin = float(s.get('financialVolume') or 0)
+                    # Preço médio, não o de fechamento: é ele que reflete o
+                    # bloco quando a série também teve giro de varejo.
+                    px = s.get('average') or (fin / vol if fin else 0) or s.get('close') or 0
+                    por_ativo.setdefault(t, {})[(s.get('symbol') or '').upper()] = {
+                        'symbol':   (s.get('symbol') or '').upper(),
+                        'ativo':    t,
+                        'side':     s.get('side'),
+                        'exp':      s.get('expirationDate') or e,
+                        'strike':   round(float(s.get('strike') or 0), 2),
+                        'preco':    round(float(px), 2),
+                        'qtd':      vol,
+                        'trades':   trades,
+                        'fin':      round(fin, 2),
+                        # Tamanho médio por negócio: é o que separa um direto
+                        # institucional do giro miúdo.
+                        'medio':    round(vol / trades) if trades else vol,
+                        # None = a B3 não informou; zero = não mudou.
+                        'var_oi':   s.get('openInterestChange'),
+                        'data':     pregao,
+                    }
+        _brapi_opt_grava(fila_disco)
+
+    data_real = max(datas_vistas) if datas_vistas else None
+    alvo = data_real or data_pos
+
+    def _candle(t):
+        """(data, candle) do pregão; buraco no histórico cai no dia anterior."""
+        dias = candles.get(t) or {}
+        ds = [x for x in dias if not alvo or x <= alvo]
+        return (max(ds), dias[max(ds)]) if ds else (None, None)
+
+    vistos = set()
+    for t, mapa in por_ativo.items():
+        series = list(mapa.values())
+        d_cd, cd = _candle(t)
+        spot = vol_acao = None
+        if cd:
+            hlc = [cd.get(k) for k in ('high', 'low', 'close')]
+            # Preço típico do dia: o bloco pode ter saído a qualquer hora.
+            spot = round(sum(hlc) / 3.0, 2) if all(hlc) else cd.get('close')
+            if d_cd == data_real:
+                vol_acao = cd.get('volume') or None
+        for est in _ve.classifica(t, series, spot, vol_acao, data_real, qtd_min):
+            # Com limite de negócios, basta uma perna dentro dele: a outra
+            # ponta pode ter giro de varejo somado ao bloco.
+            if max_trades is None or min(p['trades'] or 0 for p in est['pernas']) <= max_trades:
+                estruturas.append(est)
+        for s in series:
+            if (s['qtd'] >= qtd_min and s['symbol'] not in vistos
+                    and (max_trades is None or s['trades'] <= max_trades)):
+                vistos.add(s['symbol'])
+                linhas.append(s)
+
+    # ── Ações/ETFs à vista ───────────────────────────────────────────
+    # Sem contagem de negócios na BRAPI, então sem média por negócio.
+    if tipo_busca in ('acoes', 'ambos'):
+        falhas.extend({'ativo': t, 'erro': 'cotação da ação indisponível'} for t in falhou_acao)
+        for t in ativos:
+            d_cd, cd = _candle(t)
+            vol = (cd or {}).get('volume') or 0
+            if not cd or vol < qtd_min:
                 continue
-            trades = s.get('trades') or 0
-            if max_trades is not None and trades > max_trades:
-                continue
-            fin = s.get('financialVolume') or 0
-            out.append({
-                'symbol':   (s.get('symbol') or '').upper(),
-                'ativo':    t,
-                'side':     s.get('side'),
-                'exp':      s.get('expirationDate'),
-                'strike':   round(float(s.get('strike') or 0), 2),
-                'preco':    round(float(s.get('close') or 0), 2),
-                'qtd':      vol,
-                'trades':   trades,
-                'fin':      round(float(fin), 2),
-                # Tamanho médio por negócio: é o que separa um direto
-                # institucional (poucos negócios enormes) do giro miúdo.
-                'medio':    round(vol / trades) if trades else vol,
-                'var_oi':   s.get('openInterestChange') or 0,
-                'data':     s.get('expirationDate'),
+            px = float(cd.get('close') or 0)
+            linhas.append({
+                'symbol': t, 'ativo': t, 'side': 'acao', 'exp': None, 'strike': None,
+                'preco': round(px, 2), 'qtd': vol, 'trades': None,
+                'fin': round(float(vol) * px, 2),
+                'medio': None, 'var_oi': None, 'data': d_cd,
             })
-        return out
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for parte in pool.map(_chain, tarefas):
-            linhas.extend(parte)
-
-    estruturas = _pareia_estruturas(linhas)
-    # Marca as pernas na tabela para o par saltar aos olhos (nº do par + a
-    # outra ponta), sem precisar caçá-las no meio das demais linhas.
-    for n, est in enumerate(estruturas, 1):
-        syms = [p['symbol'] for p in est['pernas']]
-        for ln in linhas:
-            if ln['symbol'] in syms:
-                ln['par_n'] = n
-                ln['par_tipo'] = est['tipo']
-                ln['par_com'] = syms[1] if ln['symbol'] == syms[0] else syms[0]
-
-    # Assinatura de direto primeiro: maior volume por negócio no topo. As
-    # linhas de ação não têm contagem de negócios (a BRAPI não publica),
-    # então entram ordenadas pelo financeiro, depois das opções.
+    # Assinatura de direto primeiro: maior volume por negócio no topo; as
+    # ações entram depois das opções, pelo financeiro.
     linhas.sort(key=lambda x: (0 if x['medio'] is not None else 1,
                                -(x['medio'] if x['medio'] is not None else (x['fin'] or 0))))
-    data_real = max(datas_vistas) if datas_vistas else None
     return jsonify({
         'data_ref': data_real or data_pos or 'mais recente',
         'data_pedida': data_pos or None,
-        # Avisa quando a BRAPI serviu um pregão diferente do pedido: os
-        # dados de opções do próprio dia costumam sair só no dia seguinte.
         'data_defasada': bool(data_pos and data_real and data_real != data_pos),
-        'ativos': ativos, 'n_ativos': len(ativos),
-        'n_chamadas': n_chamadas,
+        'ativos': ativos, 'n_ativos': len(ativos), 'restantes': restantes,
+        'n_chamadas': n_chamadas, 'n_velhas': velhas,
         'qtd_min': qtd_min, 'max_trades': max_trades, 'tipo': tipo_busca,
         'rows': linhas[:400], 'total': len(linhas),
         'estruturas': estruturas,
+        'sem_opcoes': sem_opcoes, 'falhas': falhas,
     })
 
 
@@ -12297,7 +11927,7 @@ def api_volume_anomalo_export_excel():
             f"Máx. de negócios: {meta.get('max_trades') or 'sem limite'}",
         ])
         r0 = ws.max_row + 1
-        headers = ['Ticker', 'Lado', 'Ativo', 'Vencimento', 'Strike', 'Preço',
+        headers = ['Ticker', 'Lado', 'Ativo', 'Vencimento', 'Strike', 'Preço médio',
                    'Quantidade', 'Negócios', 'Méd./Negócio', 'Var. OI',
                    'Financeiro', 'Estrutura casada']
         ws.append(headers)
@@ -12306,7 +11936,7 @@ def api_volume_anomalo_export_excel():
             cell.fill = hdr_fill
             cell.font = hdr_font
             cell.alignment = hdr_align
-        widths = [12, 6, 9, 12, 10, 10, 14, 10, 13, 12, 15, 22]
+        widths = [12, 6, 9, 12, 10, 12, 14, 10, 13, 12, 15, 48]
         for i, w in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(i)].width = w
         ws.freeze_panes = f'A{r0 + 1}'
@@ -12324,7 +11954,7 @@ def api_volume_anomalo_export_excel():
                 r.get('qtd') or 0,
                 r.get('trades') if r.get('trades') is not None else '',
                 r.get('medio') if r.get('medio') is not None else '',
-                r.get('var_oi') if r.get('var_oi') is not None else '',
+                r.get('var_oi') if r.get('var_oi') is not None else 'n/d',
                 _brl_str(r.get('fin')),
                 par,
             ])
@@ -12375,31 +12005,43 @@ def api_volume_anomalo_export_excel():
     # ── Aba: Estruturas casadas ──────────────────────────────────────
     if estruturas:
         ws = wb.create_sheet('Estruturas Casadas')
-        headers = ['#', 'Ativo', 'Vencimento', 'Tipo', 'Sinal', 'Perna',
-                   'Ticker', 'Strike', 'Preço', 'Quantidade', 'Negócios', 'Var. OI',
-                   'Direção (presumida)']
-        _cabecalho(ws, headers, [5, 9, 12, 22, 16, 8, 12, 10, 10, 14, 10, 12, 18])
+        headers = ['#', 'Ativo', 'Categoria', 'Tipo', 'Confiança', 'Movimento', 'Perna',
+                   'Ticker', 'Vencimento', 'Strike', 'Preço médio', 'Quantidade', 'Negócios',
+                   'Var. OI', 'Lado (presumido)', 'Valor em ações (R$)', 'Prêmio (R$)',
+                   'Taxa implícita (% a.a.)', '% do volume da ação', 'Leitura']
+        _cabecalho(ws, headers, [5, 9, 30, 36, 11, 14, 8, 12, 12, 10, 12, 14, 10, 12,
+                                 16, 20, 16, 20, 18, 90])
+        _mov = {'abrindo': 'abrindo', 'encerrando': 'encerrando', 'rolagem': 'rolagem',
+                'giro': 'sem mudar o OI', 'misto': 'misto'}
 
         for i, e in enumerate(estruturas, 1):
-            sinal = ('abrindo posição' if e.get('abre') is True
-                     else 'encerrando posição' if e.get('abre') is False else '—')
-            for j, p in enumerate(e.get('pernas') or [], 1):
-                lado = p.get('lado_presumido')
-                lado_str = 'Compra (presumida)' if lado == 'BUY' else 'Venda (presumida)' if lado == 'SELL' else ''
+            pernas = e.get('pernas') or []
+            for j, p in enumerate(pernas, 1):
+                lado = {'BUY': 'Compra', 'SELL': 'Venda'}.get(p.get('lado_presumido'), 'indefinido')
+                if e.get('mov') == 'rolagem':
+                    lado = 'Sai' if j <= len(pernas) / 2 else 'Entra'
+                um = (j == 1)
                 ws.append([
-                    i if j == 1 else '',
-                    e.get('ativo') if j == 1 else '',
-                    _data_br(e.get('exp')) if j == 1 else '',
-                    e.get('tipo') if j == 1 else '',
-                    sinal if j == 1 else '',
+                    (e.get('n') or i) if um else '',
+                    e.get('ativo') if um else '',
+                    e.get('cat_nome') if um else '',
+                    e.get('tipo') if um else '',
+                    e.get('conf') if um else '',
+                    _mov.get(e.get('mov'), '—') if um else '',
                     f'Perna {j}',
                     p.get('symbol') or '',
+                    _data_br(p.get('exp')),
                     _brl_str(p.get('strike')),
                     _brl_str(p.get('preco')),
                     p.get('qtd') or 0,
                     p.get('trades') if p.get('trades') is not None else '',
-                    p.get('var_oi') if p.get('var_oi') is not None else '',
-                    lado_str,
+                    p.get('var_oi') if p.get('var_oi') is not None else 'n/d',
+                    lado,
+                    _brl_str(e.get('nocional')) if um else '',
+                    _brl_str(e.get('premio')) if um else '',
+                    (e.get('taxa') if e.get('taxa') is not None else '') if um else '',
+                    (e.get('acao_pct') if e.get('acao_pct') is not None else '') if um else '',
+                    e.get('leitura') if um else '',
                 ])
                 rr = ws.max_row
                 for col in range(1, len(headers) + 1):

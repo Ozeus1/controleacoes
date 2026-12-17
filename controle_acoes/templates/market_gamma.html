@@ -200,10 +200,13 @@
     <p><strong>Gamma Score</strong>: a que distância o gama atual está da média da curva, medida em
     desvios-padrão. Dá uma noção rápida do regime — quanto mais positivo, mais o mercado
     tende a ficar contido.</p>
-    <p>O gama de cada série é calculado por Black-Scholes a partir da volatilidade implícita e do
-    open interest, e expresso em reais por 1% de variação do ativo. Séries com IV degenerada
-    (abaixo de 2% ou acima de 300%) são descartadas, porque distorceriam a curva inteira.
-    Os dados são de fechamento (EOD).</p>
+    <p>O gama de cada série é calculado por Black-Scholes e expresso em reais por 1% de variação
+    do ativo. A volatilidade implícita sai do <strong>preço de fechamento das opções</strong>, com um
+    valor só por strike para CALL e PUT, tirado da ponta fora do dinheiro. Assim, CALL e PUT de mesma
+    quantidade num strike (o caso dos boxes) se anulam, como devem.</p>
+    <p>Entram <strong>todas as posições em aberto</strong>, inclusive das séries que não negociaram no
+    dia. Os preços são de fechamento; as posições são as últimas publicadas pela B3 e podem ser de um
+    pregão antes. As duas datas aparecem acima do gráfico.</p>
   </div>
 </div>
 
@@ -311,8 +314,12 @@
     document.getElementById('mg-info').innerHTML=
       '<strong>'+d.ticker+'</strong> · '+venc+
       ' · spot <strong>'+money(d.spot)+'</strong>'+
-      (d.data_ref?(' · dados de '+dt(d.data_ref)):'')+
-      ' · '+d.n_series+' séries';
+      (d.data_ref?(' · preços de '+dt(d.data_ref)):'')+
+      (d.data_oi?(' · posições de '+dt(d.data_oi)):'')+
+      ' · '+Number(d.n_series).toLocaleString('pt-BR')+' séries'+
+      (d.avisos||[]).map(function(a){
+        var s=document.createElement('span'); s.textContent=a;
+        return '<br><span style="color:#eab308;">⚠️ '+s.innerHTML+'</span>'; }).join('');
     renderCards(d); renderCurva(d); renderParedes(d); renderWalls(d); renderWallsAbs(d);
     elLoadWalls.style.display='none';
   }

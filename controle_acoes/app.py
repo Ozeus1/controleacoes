@@ -16,6 +16,7 @@ import json
 import re
 import tempfile
 from datetime import datetime, date, timedelta
+import bisect
 from zoneinfo import ZoneInfo
 import pytz
 import yfinance as yf
@@ -10775,6 +10776,36 @@ def _brapi_opt_get(path, params, user_id=None, timeout=20, base=None, fila=None)
     return data, None
 
 
+def _oi_data_real(pos):
+    """Data a que o open interest do /positions de fato se refere.
+
+    O campo 'date' do topo repete a data pedida ou, sem data, a de hoje em
+    UTC: depois das 21h ele mostra até o dia seguinte.
+    """
+    ds = [o.get('openInterestDate') for o in (pos or {}).get('positions') or []
+          if o.get('openInterestDate')]
+    return max(ds) if ds else (pos or {}).get('date')
+
+
+def _oi_vigentes(pos, data_oi):
+    """Posições sem as séries que já saíram do arquivo da B3: a BRAPI as
+    mantém com o OI do último dia em que apareceram."""
+    return [o for o in (pos or {}).get('positions') or []
+            if not data_oi or not o.get('openInterestDate')
+            or o['openInterestDate'] >= data_oi]
+
+
+def _brapi_vencimentos(ticker, uid, data_pos=''):
+    """(vencimentos abertos, erro). Com data passada, inclui os que estavam
+    abertos naquele dia e já venceram."""
+    par = {'underlying': ticker}
+    if data_pos and data_pos < now_brt().date().isoformat():
+        par['includeExpired'] = 'true'
+    d, err = _brapi_opt_get('/expirations', par, uid)
+    vs = sorted((d or {}).get('expirations') or [])
+    return ([v for v in vs if v >= data_pos] if data_pos else vs), err
+
+
 def _max_pain(strikes_map):
     """Strike que minimiza o valor intrínseco total a pagar pelos lançadores.
 
@@ -10860,13 +10891,19 @@ def api_mapa_opcoes(ticker):
     pos, err = _brapi_opt_get('/positions', params_pos, current_user.id)
     if err:
         return jsonify({'error': err}), 502
-    todas = (pos or {}).get('positions') or []
+    # O topo da resposta traz a data pedida, não a das posições; e, sem data,
+    # a BRAPI omite séries que não negociam há dias. Repetir com a data real
+    # resolve os dois.
+    data_ref = _oi_data_real(pos)
+    if data_ref and data_ref != data_pedida:
+        pos2, _e2 = _brapi_opt_get('/positions', dict(params_pos, date=data_ref), current_user.id)
+        if (pos2 or {}).get('positions'):
+            pos = pos2
+    todas = _oi_vigentes(pos, data_ref)
     if not todas:
         msg = (f'Sem posições em aberto para {t} em {exp}'
                + (f' na data {data_pedida}.' if data_pedida else '.'))
         return jsonify({'error': msg}), 404
-
-    data_ref = (pos or {}).get('date')
 
     # ── Base de comparação para o modo variação ──────────────────────
     # A B3 republica o último snapshot nos dias sem pregão novo, então a
@@ -10920,21 +10957,30 @@ def api_mapa_opcoes(ticker):
             modo = 'abs'
         else:
             prev = prev_ok
-            data_base = (prev or {}).get('date')
-            for o in prev['positions']:
+            data_base = _oi_data_real(prev)
+            for o in _oi_vigentes(prev, data_base):
                 sym = (o.get('symbol') or '').upper()
                 if sym:
                     base_map[sym] = o
 
     # ── Fechamento de cada série (tabela) ────────────────────────────
+    # A cadeia traz o último negócio de até 10 dias atrás: guarda a data dele
+    # para a tela marcar os fechamentos que não são do pregão.
     fech = {}
-    chain, cerr = _brapi_opt_get('/chain',
-                                 {'underlying': t, 'expirationDate': exp}, current_user.id)
+    chain, cerr = _brapi_opt_get(
+        '/chain', dict({'underlying': t, 'expirationDate': exp},
+                       **({'date': data_pedida} if data_pedida else {})), current_user.id)
+    data_pregao = None
     if not cerr:
         for s in (chain or {}).get('series') or []:
             sym = (s.get('symbol') or '').upper()
             if sym:
-                fech[sym] = s.get('close')
+                try:                        # carimbo unix à meia-noite de Brasília
+                    ds = (datetime(1970, 1, 1) + timedelta(seconds=int(s['date']) - 10800)).date().isoformat()
+                except (KeyError, TypeError, ValueError):
+                    ds = None
+                fech[sym] = (s.get('close'), ds)
+        data_pregao = (chain or {}).get('date')
 
     # ── Max Pain: usa as duas pontas do vencimento ───────────────────
     por_strike = {}
@@ -10981,7 +11027,8 @@ def api_mapa_opcoes(ticker):
         tit = o.get('borrowerQuantity') or 0
         lan = o.get('lenderQuantity') or 0
         rows.append({
-            'symbol': sym, 'strike': k, 'close': fech.get(sym),
+            'symbol': sym, 'strike': k, 'close': fech.get(sym, (None, None))[0],
+            'close_data': fech.get(sym, (None, None))[1],
             'coberto': cob, 'travado': tra, 'descoberto': des, 'total': tot,
             'titular': tit, 'lancador': lan,
             'iq': round(tit / lan, 2) if lan else None,
@@ -11009,13 +11056,22 @@ def api_mapa_opcoes(ticker):
     rows.sort(key=lambda x: x['strike'])
 
     # ── Spot ao vivo (cache do banco só como fallback) ───────────────
-    spot = None
-    try:
-        q = get_quotes([t], user_id=current_user.id) or {}
-        p = (q.get(t) or {}).get('price')
-        spot = float(p) if p else None
-    except Exception:
-        spot = None
+    spot, spot_data = None, None
+    if data_pedida and data_pedida < now_brt().date().isoformat():
+        # Data passada: o preço daquele pregão, não o de agora.
+        an, _ea = _brapi_opt_get('/analytics', {'underlying': t, 'expirationDate': exp,
+                                                'date': data_pedida}, current_user.id)
+        pars = [(a['date'], a['underlyingPrice']) for a in (an or {}).get('analytics') or []
+                if a.get('date') and a.get('underlyingPrice')]
+        if pars:
+            spot_data, spot = max(pars)
+    if not spot:
+        try:
+            q = get_quotes([t], user_id=current_user.id) or {}
+            p = (q.get(t) or {}).get('price')
+            spot = float(p) if p else None
+        except Exception:
+            spot = None
     if not spot:
         try:
             cp, _chg = _get_underlying_quote_cached(t, current_user.id)
@@ -11039,26 +11095,28 @@ def api_mapa_opcoes(ticker):
     # Varrer a cadeia inteira custa 1 request por vencimento, o que estoura o
     # limite do sandbox (HTTP 429). Só é feito quando há token, e o resultado
     # fica no cache de 15 min; sem token, exibe-se o ratio do vencimento.
-    pc_cadeia, pc_vencs = None, 0
+    # Com vários vencimentos na tela só o primeiro pede (pc=0 nos demais).
+    pc_cadeia, pc_vencs, pc_total = None, 0, 0
     try:
-        if not _brapi_opt_token(current_user.id):
-            raise RuntimeError('sem token: pula varredura da cadeia')
-        ex_data, ex_err = _brapi_opt_get('/expirations', {'underlying': t}, current_user.id)
+        if not _brapi_opt_token(current_user.id) or request.args.get('pc') == '0':
+            raise RuntimeError('varredura da cadeia dispensada')
+        vencs, ex_err = _brapi_vencimentos(t, current_user.id, data_pedida)
         if not ex_err:
-            vencs = (ex_data or {}).get('expirations') or []
+            pc_total = len(vencs)
+            fila_pc = []
             uid_pc = current_user.id
 
             def _oi_venc(x):
                 # Contexto de app dentro da thread: sem ele o cache em disco
                 # não pode ser lido nem gravado (db.session é por contexto).
                 with app.app_context():
-                    dx, e2 = _brapi_opt_get('/positions',
-                                            {'underlying': t, 'expirationDate': x},
-                                            uid_pc, timeout=12)
+                    dx, e2 = _brapi_insiste('/positions',
+                                            {'underlying': t, 'expirationDate': x,
+                                             'date': data_ref}, uid_pc, 12, fila_pc)
                 if e2 or not dx:
                     return None
                 c = p = 0
-                for o in dx.get('positions') or []:
+                for o in _oi_vigentes(dx, data_ref):
                     oi = o.get('openInterest') or 0
                     if (o.get('side') or '').lower() == 'call':
                         c += oi
@@ -11075,6 +11133,7 @@ def api_mapa_opcoes(ticker):
                     c_tot += res[0]
                     p_tot += res[1]
                     pc_vencs += 1
+            _brapi_opt_grava(fila_pc)
             if c_tot:
                 pc_cadeia = round(p_tot / c_tot, 3)
     except Exception:
@@ -11083,15 +11142,15 @@ def api_mapa_opcoes(ticker):
     return jsonify({
         'ticker': t, 'exp': exp, 'side': side, 'modo': modo,
         'data_ref': data_ref, 'data_base': data_base, 'aviso': aviso,
-        'data_pedida': data_pedida or None,
-        'spot': spot,
+        'data_pedida': data_pedida or None, 'data_pregao': data_pregao or data_ref,
+        'spot': spot, 'spot_data': spot_data,
         'barras': barras, 'rows': rows,
         'tot_coberto': tot_cob, 'tot_travado': tot_tra, 'tot_descoberto': tot_des,
         'oi_call': oi_call_exp, 'oi_put': oi_put_exp,
         'iq': iq_lado, 'iq_titular': t_tit, 'iq_lancador': t_lan,
         'pc_ratio': pc_cadeia,
         'pc_ratio_venc': (round(oi_put_exp / oi_call_exp, 3) if oi_call_exp else None),
-        'pc_vencs': pc_vencs,
+        'pc_vencs': pc_vencs, 'pc_total': pc_total,
         'max_pain': mp_strike,
         'max_pain_curva': mp_curva,
         'max_pain_pct': (round((mp_strike - spot) / spot * 100, 1)
@@ -11114,46 +11173,101 @@ def _bs_gamma(S, K, T, r, sig):
         return None
 
 
-def _gamma_series(analytics, r_cont):
-    """Normaliza a resposta do /analytics: [(side, K, T, iv, oi, lote)].
+def _smile_iv(itens, r_cont):
+    """Curva de volatilidade implícita de UM vencimento: função K -> IV.
 
-    O gama é sempre recalculado a partir da IV em vez de usar o campo
-    'gamma' da BRAPI por dois motivos: 29% das séries vêm com gamma nulo
-    (IV não convergida do lado deles), e algumas das que vêm estão
-    inconsistentes com a própria IV publicada — conferido série a série,
-    o gama recalculado reproduz o da BRAPI com erro de 0,000% nas demais.
+    A IV sai do preço da opção, e não do campo 'impliedVolatility' da BRAPI:
+    conferido em PETR4 (seis pregões, 09 a 16/12/2026), perto do dinheiro ela
+    publica ~40% nas CALLs e ~18% nas PUTs, como se o ativo valesse uns 3%
+    menos, enquanto os preços dão 28-30% dos dois lados e respeitam a
+    paridade. Além disso quase toda PUT dentro do dinheiro vem sem IV.
+
+    Usa uma IV só por strike para CALL e PUT, tirada da ponta fora do
+    dinheiro (a que tem valor de tempo para medir). Com IVs diferentes, um
+    box de 60 milhões de cada lado, que se anula, virava uma parede falsa.
+    A mediana móvel de 5 strikes tira o preço isolado fora do lugar.
+
+    Devolve None se nenhum preço do vencimento serve.
     """
-    out = []
-    for a in analytics or []:
+    from collections import defaultdict
+    otm, itm = defaultdict(list), defaultdict(list)
+    for a in itens or []:
         try:
             S = float(a.get('underlyingPrice') or 0)
             K = float(a.get('strike') or 0)
             T = float(a.get('timeToExpirationYears') or 0)
-            oi = int(a.get('openInterest') or 0)
-            if not (S > 0 and K > 0 and T > 0) or oi <= 0:
-                continue
+            px = float(a.get('optionPrice') or 0)
             side = (a.get('side') or '').lower()
-            if side not in ('call', 'put'):
+            if not (S > 0 and K > 0 and T > 0 and px >= 0.02) or side not in ('call', 'put'):
                 continue
-            iv = a.get('impliedVolatility')
-            if iv is None:
-                px = a.get('optionPrice')
-                if not px or px <= 0:
-                    continue
-                iv = _implied_vol(S, K, T, r_cont, float(px), side == 'call')
-            iv = float(iv or 0)
-            # Descarta IV degenerada: o gama é proporcional a 1/σ, então uma
-            # série com IV ~0 (bisecção que não convergiu, prêmio furado)
-            # gera um pico centenas de vezes maior que o resto da cadeia e
-            # domina a curva inteira. Acima de 300% também não é informação
-            # de mercado utilizável.
-            if not (0.02 <= iv <= 3.0):
+            iv = _implied_vol(S, K, T, r_cont, px, side == 'call')
+            if not (0.05 <= iv <= 3.0):
                 continue
-            out.append({'side': side, 'K': K, 'T': T, 'iv': iv, 'oi': oi, 'S': S,
-                        'lote': int(a.get('allocationRoundLot') or 100)})
-        except Exception:
+            fora = (side == 'call') == (K >= S * math.exp(r_cont * T))
+            (otm if fora else itm)[K].append(iv)
+        except (TypeError, ValueError):
             continue
-    return out
+    pts = otm
+    if len(otm) < 3:                 # cadeia rala: aproveita também o ITM
+        pts = {k: otm.get(k) or itm.get(k) for k in set(otm) | set(itm)}
+    if not pts:
+        return None
+    ks = sorted(pts)
+    bruto = [sum(pts[k]) / len(pts[k]) for k in ks]
+    ivs = []
+    for i in range(len(ks)):
+        j = sorted(bruto[max(0, i - 2):i + 3])
+        m = len(j) // 2
+        ivs.append(j[m] if len(j) % 2 else (j[m - 1] + j[m]) / 2.0)
+
+    def iv_de(K):
+        if K <= ks[0]:
+            return ivs[0]
+        if K >= ks[-1]:
+            return ivs[-1]
+        i = bisect.bisect_right(ks, K) - 1
+        return ivs[i] + (ivs[i + 1] - ivs[i]) * (K - ks[i]) / (ks[i + 1] - ks[i])
+    return iv_de
+
+
+def _gamma_cadeia(dados, r_cont, data_preco, spot):
+    """Séries para o GEX, por vencimento: ({venc: [série]}, nº sem preço).
+
+    dados: {venc: (itens do /analytics, posições do /positions ou None)}.
+    O open interest vem do /positions, que traz a cadeia inteira; o
+    /analytics só lista o que negociou no dia. Sem o /positions (falha ou
+    sandbox), cai no OI do /analytics. Vencimento sem nenhum preço usa a
+    volatilidade no dinheiro do vencimento mais próximo dele.
+    """
+    ref = date.fromisoformat(data_preco)
+    prazo = {}
+    for x in dados:
+        dias = (date.fromisoformat(x) - ref).days
+        if dias > 0:                 # no próprio dia do vencimento já virou pó
+            prazo[x] = dias / 365.0
+    smiles = {x: _smile_iv(dados[x][0], r_cont) for x in prazo}
+    com = [x for x in prazo if smiles[x]]
+    if not com:
+        return {}, 0
+    out, sem_preco = {}, 0
+    for x, T in prazo.items():
+        f = smiles[x]
+        if not f:
+            viz = min(com, key=lambda y: abs(prazo[y] - T))
+            iv0 = smiles[viz](spot * math.exp(r_cont * prazo[viz]))
+            f = lambda _k, _iv=iv0: _iv
+            sem_preco += 1
+        itens, posicoes = dados[x]
+        lista = []
+        for o in (posicoes if posicoes is not None else itens) or []:
+            K, oi = float(o.get('strike') or 0), int(o.get('openInterest') or 0)
+            side = (o.get('side') or '').lower()
+            if K > 0 and oi > 0 and side in ('call', 'put'):
+                lista.append({'side': side, 'K': K, 'T': T, 'iv': f(K), 'oi': oi,
+                              'S': spot, 'r': r_cont})
+        if lista:
+            out[x] = lista
+    return out, sem_preco
 
 
 def _gex_curva(series, spot, pontos=90, faixa=0.30):
@@ -12100,98 +12214,93 @@ def api_market_gamma(ticker):
     except Exception:
         r_cont = math.log(1.14)
 
+    if data_pos:
+        try:
+            date.fromisoformat(data_pos)
+        except ValueError:
+            return jsonify({'error': 'Data inválida.'}), 400
     uid = current_user.id
 
     # ── Vencimentos a considerar ─────────────────────────────────────
-    ex_data, ex_err = _brapi_opt_get('/expirations', {'underlying': t}, uid)
-    todos_vencs = ((ex_data or {}).get('expirations') or []) if not ex_err else []
-
-    atual_venc, proximo_venc = None, None   # referências p/ os grupos dos Walls
+    todos_vencs, ex_err = _brapi_vencimentos(t, uid, data_pos)
     if exp == 'all':
-        vencs = todos_vencs[:12]
+        vencs = todos_vencs
         if not vencs:
-            return jsonify({'error': f'Sem vencimentos para {t}.'}), 404
-        # A curva principal já soma tudo; os Walls, porém, ainda fazem
-        # sentido aqui — usam o vencimento mais próximo do calendário como
-        # 'atual' e o segundo mais próximo como 'próximo', o mesmo critério
-        # que se aplicaria se o usuário tivesse selecionado manualmente o
-        # primeiro vencimento em vez de 'Visão Completa'.
-        if len(vencs) >= 1:
-            atual_venc = vencs[0]
-        if len(vencs) >= 2:
-            proximo_venc = vencs[1]
-        vencs_walls = vencs   # já buscados para a curva — reaproveita
+            return jsonify({'error': ex_err or f'Sem vencimentos para {t}.'}), 404
+        pedidos = vencs              # os Walls reaproveitam a mesma cadeia
     else:
+        # Walls: o vencimento selecionado e os seguintes a ele. Os
+        # anteriores não entram em nenhum grupo.
         vencs = [exp]
-        atual_venc = exp
-        # Walls: o vencimento selecionado, o próximo seguinte a ele (o
-        # primeiro depois de 'exp' na lista ordenada), e os demais depois
-        # desse — três grupos, não dois. Vencimentos anteriores a 'exp'
-        # (já vencidos) não entram em nenhum grupo.
         depois = [v for v in todos_vencs if v > exp]
-        if depois:
-            proximo_venc = depois[0]
-        outros = depois
-        vencs_walls = outros if modo_walls == 'todos' else outros[:6]
+        pedidos = vencs + (depois if modo_walls == 'todos' else depois[:6])
+
+    # Data real das posições: o /positions devolve no topo a data PEDIDA (ou
+    # a de hoje), e não a do open interest. Pedindo a data real, voltam
+    # também as séries que ele omite quando não se informa data.
+    sonda, _e = _brapi_opt_get('/positions', dict(
+        {'underlying': t, 'expirationDate': pedidos[0]},
+        **({'date': data_pos} if data_pos else {})), uid, timeout=15)
+    data_oi = _oi_data_real(sonda) or data_pos or None
+
+    fila_disco = []
 
     def _puxa(x):
         par = {'underlying': t, 'expirationDate': x}
-        if data_pos:
-            par['date'] = data_pos
         with app.app_context():
-            d, e = _brapi_opt_get('/analytics', par, uid, timeout=15)
-        return (x, d, e)
+            d, e = _brapi_insiste('/analytics', dict(par, **({'date': data_pos} if data_pos else {})),
+                                  uid, 15, fila_disco)
+            p, e2 = _brapi_insiste('/positions', dict(par, **({'date': data_oi} if data_oi else {})),
+                                   uid, 15, fila_disco)
+        return (x, d, e, p, e2)
 
-    todos_pedidos = list(dict.fromkeys(vencs + vencs_walls))   # sem duplicar
     from concurrent.futures import ThreadPoolExecutor
-    if len(todos_pedidos) == 1:
-        resultados = [_puxa(todos_pedidos[0])]
-    else:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            resultados = list(pool.map(_puxa, todos_pedidos))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        resultados = list(pool.map(_puxa, pedidos))
+    _brapi_opt_grava(fila_disco)
 
-    series, series_walls, erros, data_ref, usados = [], [], [], None, []
-    vencs_set = set(vencs)
-    for x, d, e in resultados:
-        if e or not d:
-            erros.append(e or 'sem dados')
-            continue
-        parte = _gamma_series((d or {}).get('analytics'), r_cont)
-        if not parte:
-            continue
-        for o in parte:
-            o['r'] = r_cont
-        if x in vencs_set:
-            series.extend(parte)
-            usados.append(x)
-            data_ref = data_ref or (d or {}).get('date')
-        # Classificação do grupo é independente de "entra na curva
-        # principal": em Visão Completa todos os vencimentos entram na
-        # curva, mas só o mais próximo do calendário conta como 'atual'
-        # nos Walls.
-        if x == atual_venc:
-            grupo = 'atual'
-        elif x == proximo_venc:
-            grupo = 'proximo'
-        else:
-            grupo = 'demais'
-        for o in parte:
-            o2 = dict(o); o2['grupo'] = grupo
-            series_walls.append(o2)
+    dados, erros, sem_resp, sem_pos = {}, [], [], []
+    data_ref = spot = None
+    for x, d, e, p, e2 in resultados:
+        itens = (d or {}).get('analytics') or []
+        posicoes = _oi_vigentes(p, data_oi) if p else None
+        if e or e2:
+            erros.append(e or e2)
+            (sem_resp if not itens and not posicoes else sem_pos).append(x)
+        dados[x] = (itens, posicoes)
+        for a in itens:
+            # Vencimento longo pode trazer um dia anterior: vale o mais recente.
+            if a.get('underlyingPrice') and (a.get('date') or '') > (data_ref or ''):
+                data_ref, spot = a['date'], float(a['underlyingPrice'])
 
+    por_venc, sem_preco = ({}, 0)
+    if data_ref and spot:
+        por_venc, sem_preco = _gamma_cadeia(dados, r_cont, data_ref, spot)
+    usados = [x for x in vencs if x in por_venc]
+    series = [o for x in usados for o in por_venc[x]]
     if not series:
         return jsonify({'error': erros[0] if erros else
                         f'Sem dados de gama para {t}.'}), 502
 
-    # Spot: o próprio underlyingPrice das séries (mesma base do gama)
-    spot = series[0]['S']
+    # Grupos dos Walls: o primeiro vencimento com dados é o 'atual', o
+    # seguinte o 'próximo'. Vale também para a Visão Completa.
+    series_walls = []
+    for i, x in enumerate(y for y in pedidos if y in por_venc):
+        grupo = ('atual', 'proximo')[i] if i < 2 else 'demais'
+        series_walls.extend(dict(o, grupo=grupo) for o in por_venc[x])
+
+    avisos = []
+    if sem_resp:
+        avisos.append(f'{len(sem_resp)} vencimento(s) ficaram fora porque a BRAPI não respondeu '
+                      f'({erros[0].rstrip(".")}). Gere de novo para completar.')
+    if sem_pos:
+        avisos.append(f'{len(sem_pos)} vencimento(s) com dados parciais por falha na BRAPI.')
+    if data_pos and data_ref != data_pos:
+        avisos.append('Sem pregão na data escolhida: usado o mais próximo disponível.')
+
     try:
         q = get_quotes([t], user_id=uid) or {}
-        p = (q.get(t) or {}).get('price')
-        if p and float(p) > 0:
-            spot_live = float(p)
-        else:
-            spot_live = spot
+        spot_live = float((q.get(t) or {}).get('price') or 0) or spot
     except Exception:
         spot_live = spot
 
@@ -12226,15 +12335,26 @@ def api_market_gamma(ticker):
     # ── Jumba Walls: gama por strike — atual / próximo / demais ──────
     # Também roda em 'all': mesmo somando tudo na curva principal, os
     # grupos usam o vencimento mais próximo do calendário como referência.
-    base_walls = series_walls if series_walls else [dict(o, grupo='atual') for o in series]
-    walls = _gex_walls(base_walls, spot)
+    walls = _gex_walls(series_walls, spot)
+
+    # Strikes com gama irrelevante só afinam as barras: com a cadeia inteira
+    # são quase 500 colunas, e as que importam viravam riscos de 1 pixel.
+    def _relevantes(itens, peso):
+        corte = 0.005 * max((peso(i) for i in itens), default=0)
+        return [i for i in itens if peso(i) >= corte]
+    lista_par = _relevantes(lista_par, lambda p: max(p['call'], -p['put']))
+    walls = _relevantes(walls, lambda w: max(
+        w['call_atual'] + w['call_proximo'] + w['call_demais'],
+        w['put_atual'] + w['put_proximo'] + w['put_demais']))
 
     # Gama atual (no spot) e Gamma Score: quão longe do zero a curva está,
     # em desvios-padrão da própria curva — dá noção de regime.
-    gama_atual = None
-    for c in curva:
-        if gama_atual is None or abs(c['s'] - spot) < abs(gama_atual['s'] - spot):
-            gama_atual = c
+    # Calculado no preço exato: o ponto da curva mais perto dele fica a até
+    # 0,3% de distância, e a curva é íngreme perto do vencimento.
+    gama_atual = {'total': round(sum(
+        (1 if o['side'] == 'call' else -1)
+        * (_bs_gamma(spot, o['K'], o['T'], o['r'], o['iv']) or 0.0)
+        * o['oi'] * spot * spot * 0.01 for o in series), 2)}
     score = None
     try:
         vals = [c['total'] for c in curva]
@@ -12248,7 +12368,8 @@ def api_market_gamma(ticker):
 
     return jsonify({
         'ticker': t, 'exp': exp, 'vencimentos': usados,
-        'data_ref': data_ref, 'spot': round(spot, 2), 'spot_live': round(spot_live, 2),
+        'data_ref': data_ref, 'data_oi': data_oi,
+        'spot': round(spot, 2), 'spot_live': round(spot_live, 2),
         'curva': curva, 'paredes': lista_par, 'walls': walls,
         'walls_modo': modo_walls,
         'flip': flip,
@@ -12256,8 +12377,8 @@ def api_market_gamma(ticker):
         'gamma_max': {'s': mx['s'], 'v': mx['total']} if mx else None,
         'gamma_min': {'s': mn['s'], 'v': mn['total']} if mn else None,
         'score': score,
-        'n_series': len(series),
-        'avisos': erros[:2],
+        'n_series': len(series), 'n_sem_preco': sem_preco,
+        'avisos': avisos,
     })
 
 
@@ -12282,7 +12403,7 @@ def api_market_gamma(ticker):
 # longos).
 #
 # Gamma e Theta NÃO usam os campos brutos da BRAPI: o mesmo problema já
-# mapeado em _gamma_series (campos nulos/inconsistentes em parte das
+# mapeado em _smile_iv (campos nulos/inconsistentes em parte das
 # séries) se aplica aqui, então ambos são recalculados localmente via
 # Black-Scholes (_bs_greeks) a partir da IV histórica retornada —
 # conferido manualmente que o Theta bate (~2% de diferença), e o Gamma

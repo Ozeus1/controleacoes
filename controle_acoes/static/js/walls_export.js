@@ -183,7 +183,7 @@
     if (d.gamma_min && isFinite(d.gamma_min.s)) {
       linhas.push({ valor: d.gamma_min.s, cor: 'clMinGamma', largura: 3, estilo: 0 });
     }
-    if (isFinite(d.flip)) {
+    if (d.flip != null && isFinite(d.flip)) {
       linhas.push({ valor: d.flip, cor: 'clFlip', largura: 2, estilo: 0 });
     }
     linhas = linhas.slice(0, 64);   // limite físico do indicador (64 plots)

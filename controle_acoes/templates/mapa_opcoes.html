@@ -597,10 +597,11 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
       .catch(function(){ showErr('Falha de rede ao buscar vencimentos.'); });
   }
 
-  function buscarUmVenc(t, e){
+  function buscarUmVenc(t, e, i){
     return fetch('/api/mapa-opcoes/'+encodeURIComponent(t)+'?exp='+encodeURIComponent(e)
           +'&side='+side+'&modo='+elModo.value
-          +(elData.value?('&data='+encodeURIComponent(elData.value)):''))
+          +(elData.value?('&data='+encodeURIComponent(elData.value)):'')
+          +(i?'&pc=0':''))
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, exp:e, j:j}; }); });
   }
 
@@ -649,10 +650,11 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
   }
 
   function buscar(){
-    var t=tickerAtual(), exps=expSelecionados.slice();
+    // Em ordem de data: Max Pain e PUT/CALL usam o vencimento mais próximo.
+    var t=tickerAtual(), exps=expSelecionados.slice().sort();
     if(!t||!exps.length){ showErr('Escolha o ativo e ao menos um vencimento.'); return; }
     clearErr(); elHint.style.display='none'; elRes.style.display='none'; elLoad.style.display='block';
-    Promise.all(exps.map(function(e){ return buscarUmVenc(t, e); }))
+    Promise.all(exps.map(function(e, i){ return buscarUmVenc(t, e, i); }))
       .then(function(resultados){
         elLoad.style.display='none';
         var falhas=resultados.filter(function(r){ return !r.ok; });
@@ -693,7 +695,7 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
             : (lastData && lastData.exp ? [lastData.exp] : expSelecionados.slice());
     if(!t || !exps.length) return Promise.reject(new Error('Escolha o ativo e ao menos um vencimento.'));
     return Promise.all(exps.map(function(e){
-      return fetch('/api/mapa-opcoes/'+encodeURIComponent(t)+'?exp='+encodeURIComponent(e)+'&side='+side+'&modo=abs'
+      return fetch('/api/mapa-opcoes/'+encodeURIComponent(t)+'?exp='+encodeURIComponent(e)+'&side='+side+'&modo=abs&pc=0'
           +(dataISO?('&data='+encodeURIComponent(dataISO)):''))
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, exp:e, j:j}; }); });
     })).then(function(rs){
@@ -705,7 +707,9 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
 
   function wallsPayload(m){
     return {
-      ticker: m.ticker, spot: m.spot, data_ref: m.data_ref,
+      // O indicador vale no pregão seguinte ao último fechado, não no seguinte
+      // às posições (que a B3 publica com um dia de atraso).
+      ticker: m.ticker, spot: m.spot, data_ref: m.data_pregao||m.data_ref,
       paredes: (m.barras||[]).filter(function(b){ return b && isFinite(b.strike) && isFinite(b.total); })
                 .map(function(b){ return {strike:b.strike, total:b.total}; })
     };
@@ -785,7 +789,7 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
     }
     document.getElementById('mo-info').innerHTML=
       '<strong>'+d.ticker+'</strong> · '+lbl+' · '+vencTxt+
-      (d.spot?(' · spot <strong>R$ '+Number(d.spot).toFixed(2).replace('.',',')+'</strong>'):'')+
+      (d.spot?(' · spot <strong>R$ '+Number(d.spot).toFixed(2).replace('.',',')+'</strong>'+(d.spot_data?(' em '+dt(d.spot_data)):'')):'')+
       (d.data_ref?(' · posições de '+dt(d.data_ref)):'')+modoTxt+
       (d.aviso?('<br><span style="color:#eab308;">⚠️ '+d.aviso+'</span>'):'')+avisoData;
     document.getElementById('mo-tab-titulo').textContent=
@@ -805,7 +809,7 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
     var sufixo=(d.modo&&d.modo!=='abs')?(' (variação)'):'';
     // Sem token não dá para varrer a cadeia inteira: cai no ratio do vencimento.
     var pcVal, pcSub;
-    if(d.pc_ratio!=null){ pcVal=String(d.pc_ratio).replace('.',','); pcSub='OI put ÷ OI call · '+d.pc_vencs+' vencimentos'; }
+    if(d.pc_ratio!=null){ pcVal=String(d.pc_ratio).replace('.',','); pcSub='OI put ÷ OI call · '+d.pc_vencs+(d.pc_total>d.pc_vencs?(' de '+d.pc_total):'')+' vencimentos'; }
     else if(d.pc_ratio_venc!=null){ pcVal=String(d.pc_ratio_venc).replace('.',','); pcSub='somente este vencimento'; }
     else { pcVal='—'; pcSub='OI put ÷ OI call'; }
     var c=[
@@ -1015,9 +1019,11 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
           g.font='600 10px sans-serif'; g.textAlign='center';
           var w=g.measureText(r.txt).width+10;
           g.fillStyle=r.cor;
-          g.fillRect(px-w/2, ys.top-16, w, 14);
+          // Spot e Max Pain próximos: a segunda etiqueta sobe uma linha.
+          var sobe=ch.$moRefBoxes.some(function(u){ return px-w/2<u[1] && px+w/2>u[0]; })?15:0;
+          g.fillRect(px-w/2, ys.top-16-sobe, w, 14);
           g.fillStyle='#0f172a';
-          g.fillText(r.txt, px, ys.top-6);
+          g.fillText(r.txt, px, ys.top-6-sobe);
           g.restore();
           ch.$moRefBoxes.push([px-w/2, px+w/2]);
         });
@@ -1102,7 +1108,7 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
       ]},
       options:{
         responsive:true, maintainAspectRatio:false,
-        layout:{padding:{top:28}},
+        layout:{padding:{top:36}},
         interaction:{mode:'index', intersect:false},
         onHover:function(ev,els){ ev.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
         onClick:function(ev,els){
@@ -1168,7 +1174,10 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
         '<td class="mo-sym">'+r.symbol+'</td>'+
         (multi?('<td>'+dataBR(r.exp)+'</td>'):'')+
         '<td>'+money(r.strike)+'</td>'+
-        '<td>'+(r.close==null?'—':money(r.close))+'</td>'+
+        '<td>'+(r.close==null?'—':(r.close_data && d.data_pregao && r.close_data<d.data_pregao)
+          ? '<span style="opacity:.6;" title="Sem negócio em '+dataBR(d.data_pregao)+': este é o último preço, de '
+            +dataBR(r.close_data)+'">'+money(r.close)+' <small>('+dataBR(r.close_data).slice(0,5)+')</small></span>'
+          : money(r.close))+'</td>'+
         '<td>'+fmt(r.coberto)+'</td>'+
         '<td>'+fmt(r.travado)+'</td>'+
         '<td>'+fmt(r.descoberto)+'</td>'+

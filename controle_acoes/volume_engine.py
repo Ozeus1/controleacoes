@@ -579,31 +579,61 @@ def _monta(a, c, ativo):
     }
 
 
-def classifica(ativo, series, spot=None, vol_acao=None, data_ref=None,
-               qtd_min=400000, min_medio=None):
-    """Combina e classifica as séries de um ativo negociadas no pregão.
+def _escolhe(a, blocos=()):
+    """Melhor encaixe primeiro; cada série entra numa combinação só.
 
-    series: dicts com symbol, side, exp, strike, preco (médio do dia), qtd,
-            trades, fin e var_oi (None quando a fonte não informa).
+    blocos: séries que sozinhas já são um bloco grande. Só entram numa
+    combinação se a quantidade bater de perto, para um encaixe duvidoso não
+    esconder o bloco.
     """
-    if min_medio is None:
-        # Lote médio de bloco: 20 mil no corte padrão de 400 mil, acompanhando
-        # o corte quando ele é reduzido para papéis menos líquidos.
-        min_medio = max(2000, min(20000, qtd_min / 20.0))
-    spot = spot or spot_por_paridade(series)
-    a = _Ativo(series, spot, vol_acao, data_ref, qtd_min, min_medio)
-
     pares = _cands_mesmo_strike(a)
     cands = pares + _cands_box4(a, pares) + _cands_mesmo_venc(a) + _cands_vencimentos(a)
-    # Melhor encaixe primeiro; cada série entra numa combinação só.
     cands.sort(key=lambda c: (-c['score'], -min(p['qtd'] for p in c['pernas'])))
     usados, escolhidos = set(), []
     for c in cands:
         syms = [p['symbol'] for p in c['pernas']]
         if any(s in usados for s in syms):
             continue
+        if c['dif'] > TOL_JUSTA and any(s in blocos for s in syms):
+            continue
         usados.update(syms)
         escolhidos.append(c)
+    return escolhidos, usados
+
+
+def classifica(ativo, series, spot=None, vol_acao=None, data_ref=None,
+               qtd_min=400000, min_medio=None, qtd_est=None):
+    """Combina e classifica as séries de um ativo negociadas no pregão.
+
+    series: dicts com symbol, side, exp, strike, preco (médio do dia), qtd,
+            trades, fin e var_oi (None quando a fonte não informa).
+    qtd_min: corte de financiamento (box) e bloco isolado.
+    qtd_est: corte das demais estruturas. Trava, collar e rolagem saem em
+            lotes bem menores que um box; num corte único, ou elas somem ou
+            os blocos viram ruído. None = o mesmo de qtd_min.
+    """
+    if qtd_est is None:
+        qtd_est = qtd_min
+
+    def _lote(corte):
+        # Lote médio de bloco: 20 mil no corte padrão de 400 mil, acompanhando
+        # o corte quando ele é reduzido para papéis menos líquidos.
+        return min_medio or max(2000, min(20000, corte / 20.0))
+
+    spot = spot or spot_por_paridade(series)
+    a = _Ativo(series, spot, vol_acao, data_ref, qtd_min, _lote(qtd_min))
+    escolhidos, usados = _escolhe(a)
+    if qtd_est < qtd_min:
+        # Segunda passada só com o que sobrou: as operações grandes já estão
+        # formadas e não mudam por causa das séries menores. Os boxes pequenos
+        # também são montados aqui (e descartados no fim) para que as pernas
+        # deles não apareçam como travas falsas.
+        sobra = [s for s in series if s['symbol'] not in usados]
+        b = _Ativo(sobra, spot, vol_acao, data_ref, qtd_est, _lote(qtd_est))
+        mais, usados_b = _escolhe(b, {s['symbol'] for s in a.fortes
+                                      if s['qtd'] >= qtd_min and a.forca[s['symbol']] >= 1})
+        escolhidos += mais
+        usados |= usados_b
     escolhidos = _rolagens_de_par(a, escolhidos)
 
     for s in a.fortes:
@@ -611,4 +641,9 @@ def classifica(ativo, series, spot=None, vol_acao=None, data_ref=None,
                 and a.forca[s['symbol']] >= 1):
             escolhidos.append(dict(kind='bloco', pernas=[s], lados=[None],
                                    dif=0.0, forca=1.0, score=0))
-    return [_monta(a, c, ativo) for c in escolhidos]
+
+    ops = [_monta(a, c, ativo) for c in escolhidos]
+    # A perna parceira pode ficar até 10% abaixo do corte, como na montagem.
+    return [o for o in ops
+            if o['qtd'] >= 0.9 * (qtd_min if o['cat'] in ('financiamento', 'bloco')
+                                  else qtd_est)]

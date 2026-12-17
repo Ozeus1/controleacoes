@@ -11610,7 +11610,10 @@ def api_volume_anomalo():
 
     Query:
       data      = YYYY-MM-DD (opcional; vazio = pregão mais recente)
-      qtd_min   = volume mínimo em ações/unidades (padrão 400.000)
+      qtd_min   = volume mínimo em ações/unidades (padrão 400.000); vale para
+                  a tabela de séries, os boxes e os blocos isolados
+      qtd_est   = volume mínimo das demais estruturas: travas, collars,
+                  borboletas, rolagens (padrão 100.000, ou qtd_min se menor)
       vencs     = quantos vencimentos MENSAIS varrer por ativo, do mais
                   próximo (padrão 6)
       semanais  = '1' inclui as semanais até o último mensal varrido
@@ -11647,6 +11650,7 @@ def api_volume_anomalo():
         return max(lo, min(v, hi))
 
     qtd_min  = _int('qtd_min', 400000, 0, 10**9)
+    qtd_est  = _int('qtd_est', min(100000, qtd_min), 0, 10**9)
     n_vencs  = _int('vencs', 6, 1, 20)
     raw_mt   = (request.args.get('max_trades') or '').strip()
     max_trades = None
@@ -11806,7 +11810,8 @@ def api_volume_anomalo():
             spot = round(sum(hlc) / 3.0, 2) if all(hlc) else cd.get('close')
             if d_cd == data_real:
                 vol_acao = cd.get('volume') or None
-        for est in _ve.classifica(t, series, spot, vol_acao, data_real, qtd_min):
+        for est in _ve.classifica(t, series, spot, vol_acao, data_real, qtd_min,
+                                  qtd_est=qtd_est):
             # Com limite de negócios, basta uma perna dentro dele: a outra
             # ponta pode ter giro de varejo somado ao bloco.
             if max_trades is None or min(p['trades'] or 0 for p in est['pernas']) <= max_trades:
@@ -11844,7 +11849,7 @@ def api_volume_anomalo():
         'data_defasada': bool(data_pos and data_real and data_real != data_pos),
         'ativos': ativos, 'n_ativos': len(ativos), 'restantes': restantes,
         'n_chamadas': n_chamadas, 'n_velhas': velhas,
-        'qtd_min': qtd_min, 'max_trades': max_trades, 'tipo': tipo_busca,
+        'qtd_min': qtd_min, 'qtd_est': qtd_est, 'max_trades': max_trades, 'tipo': tipo_busca,
         'rows': linhas[:400], 'total': len(linhas),
         'estruturas': estruturas,
         'sem_opcoes': sem_opcoes, 'falhas': falhas,
@@ -11923,7 +11928,9 @@ def api_volume_anomalo_export_excel():
         ws = wb.create_sheet('Opções')
         _resumo_topo(ws, [
             f"Pregão: {_data_br(meta.get('data_ref')) or meta.get('data_ref') or '—'}",
-            f"Quantidade mínima: {meta.get('qtd_min') or 0:,}".replace(',', '.'),
+            f"Quantidade mínima: {meta.get('qtd_min') or 0:,}".replace(',', '.')
+            + (f" (travas e demais estruturas: {meta.get('qtd_est'):,})".replace(',', '.')
+               if meta.get('qtd_est') else ''),
             f"Máx. de negócios: {meta.get('max_trades') or 'sem limite'}",
         ])
         r0 = ws.max_row + 1

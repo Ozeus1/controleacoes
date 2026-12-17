@@ -56,16 +56,19 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
 .va-est-abre{background:rgba(16,185,129,.18);color:#34d399;}
 .va-est-fecha{background:rgba(239,68,68,.18);color:#f87171;}
 .va-est-perna{font-size:.8rem;color:var(--text-secondary);
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;}
-#va-ests .va-est-perna{font-size:.76rem;}
-@media (max-width:640px){ #va-ests .va-est-perna{white-space:normal;margin-bottom:.25rem;}}
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
+/* Cada dado da perna é um bloco inteiro: a linha quebra entre eles, nunca no
+   meio de um número, e a continuação fica recuada sob o ticker. */
+#va-ests .va-est-perna{font-size:.76rem;line-height:1.5;margin-bottom:.2rem;
+  padding-left:1.2rem;text-indent:-1.2rem;}
+#va-ests .va-est-perna span,#va-ests .va-est-perna a{white-space:nowrap;text-indent:0;}
 #va-ests{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,470px),1fr));gap:.6rem;}
 #va-ests .va-est-card{margin-bottom:0;display:flex;flex-direction:column;min-width:0;border-left-width:4px;}
 .va-est-leitura{font-size:.79rem;color:var(--text-secondary);line-height:1.4;margin:.1rem 0 .45rem;}
 .va-est-nums{font-size:.78rem;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:.15rem .9rem;
   margin:auto 0 0;padding-top:.4rem;border-top:1px dashed var(--border-color);}
 .va-est-nums strong{color:var(--text-primary);}
-.va-est-pernas{overflow-x:auto;margin-bottom:.45rem;}
+.va-est-pernas{margin-bottom:.45rem;}
 .va-chips{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-bottom:.5rem;}
 .va-chip{border:1px solid var(--border-color);background:var(--hover-bg);color:var(--text-secondary);
   border-radius:999px;padding:.22rem .7rem;font-size:.78rem;cursor:pointer;opacity:.55;}
@@ -120,11 +123,17 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       <li><strong>📅 Calendário / THL</strong>: dois vencimentos, os dois abrindo posição.</li>
       <li><strong>🧱 Bloco isolado</strong>: lote grande que não casa com nenhuma outra série.</li>
     </ul>
+    Há <strong>dois cortes de quantidade</strong>. <strong>Qtd. mínima</strong> (400.000) vale para
+    financiamento, blocos isolados e a tabela de séries. <strong>Mín. p/ travas</strong> (100.000) vale
+    para as demais estruturas, que saem em lotes bem menores que um box.
+    <br><br>
     Para ver só quem está apostando ou se protegendo, use o botão <strong>Sem financiamento
     nem rolagem</strong>.
     <br><br>
     <strong>Confiança</strong> mede se as pernas são uma operação só: quantidade quase idêntica,
-    poucos negócios e variação de OI coerente. O <strong>lado</strong> (compra ou venda) é
+    poucos negócios e variação de OI coerente. As de confiança baixa começam escondidas, porque em
+    lotes menores muitas quantidades batem por coincidência; o filtro <strong>Confiança</strong> mostra
+    todas. O <strong>lado</strong> (compra ou venda) é
     sempre presumido pela convenção da estrutura. A <strong>taxa implícita</strong> é aproximada: usa
     o preço médio do dia das opções e o preço típico da ação, e só aparece com 15 dias úteis ou mais.
     <br><br>
@@ -151,8 +160,12 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       <input type="date" id="va-data">
     </div>
     <div class="va-campo">
-      <label for="va-qtd" title="Quantidade mínima negociada no dia">Qtd. mínima</label>
+      <label for="va-qtd" title="Quantidade mínima negociada no dia. Vale para boxes, blocos isolados e a tabela de séries">Qtd. mínima</label>
       <input type="number" id="va-qtd" value="400000" min="0" step="50000">
+    </div>
+    <div class="va-campo" id="va-campo-est">
+      <label for="va-qtd-est" title="Quantidade mínima de travas, collars, borboletas, calendários e rolagens, que saem em lotes menores que os boxes">Mín. p/ travas</label>
+      <input type="number" id="va-qtd-est" value="100000" min="0" step="10000">
     </div>
     <div class="va-campo">
       <label for="va-tipo">Tipo</label>
@@ -514,6 +527,8 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
   function syncTipo() {
     document.getElementById('va-campo-lado').style.display =
       (elTipo.value === 'acoes') ? 'none' : '';
+    document.getElementById('va-campo-est').style.display =
+      (elTipo.value === 'acoes') ? 'none' : '';
   }
   elTipo.addEventListener('change', syncTipo);
   syncTipo();
@@ -532,6 +547,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     return {
       data:       document.getElementById('va-data').value || '',
       qtd_min:    document.getElementById('va-qtd').value || '400000',
+      qtd_est:    document.getElementById('va-qtd-est').value || '100000',
       vencs:      document.getElementById('va-vencs').value,
       max_trades: document.getElementById('va-maxtrades').value || '',
       tipo:       elTipo.value,
@@ -654,7 +670,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     if (/^[0-9]{4}-/.test(j.data_ref || '')) ACUM.datas[j.data_ref] = 1;
     if (j.data_defasada) ACUM.data_defasada = true;
     ACUM.data_pedida = j.data_pedida || ACUM.data_pedida;
-    ACUM.qtd_min = j.qtd_min; ACUM.max_trades = j.max_trades; ACUM.tipo = j.tipo;
+    ACUM.qtd_min = j.qtd_min; ACUM.qtd_est = j.qtd_est; ACUM.max_trades = j.max_trades; ACUM.tipo = j.tipo;
     ACUM.data_ref = Object.keys(ACUM.datas).sort().pop() || 'mais recente';
 
     // Maior lote por negócio no topo; ações depois, pelo financeiro.
@@ -1048,8 +1064,14 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
               ['bloco', '🧱 Bloco isolado', '#f472b6']];
   var CAT = {};
   CATS.forEach(function(c) { CAT[c[0]] = c; });
-  var FEST = {off: {}, conf: '0', mov: '', min: '0'};   // filtros das operações
-  try { FEST = Object.assign(FEST, JSON.parse(localStorage.getItem('va_fest') || '{}')); } catch (e) {}
+  // Filtros das operações. Confiança baixa começa escondida; `v` marca essa
+  // mudança de padrão, para o "todas" salvo antes dela não valer mais.
+  var FEST = {v: 2, off: {}, conf: '1', mov: '', min: '0'};
+  try {
+    var salvo = JSON.parse(localStorage.getItem('va_fest') || '{}') || {};
+    if (salvo.v !== 2) delete salvo.conf;
+    FEST = Object.assign(FEST, salvo, {v: 2});
+  } catch (e) {}
 
   function passaEst(e, semCat) {
     if (!semCat && FEST.off[e.cat]) return false;
@@ -1062,7 +1084,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
     if (ACUM) render(ACUM);
   }
   window.vaCat = function(id) { FEST.off[id] = !FEST.off[id]; refiltra(); };
-  window.vaCatTodas = function() { FEST = {off: {}, conf: '0', mov: '', min: '0'}; refiltra(); };
+  window.vaCatTodas = function() { FEST = {v: 2, off: {}, conf: '0', mov: '', min: '0'}; refiltra(); };
   window.vaCatSemFin = function() { FEST.off = {financiamento: true, rolagem: true}; refiltra(); };
   window.vaFest = function(campo, v) { FEST[campo] = v; refiltra(); };
 
@@ -1084,19 +1106,23 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
         + 'border:1px dashed var(--border-color);">🔗 '
         + (rodando ? 'Nenhuma operação casada até aqui; a busca continua.'
           : 'Nenhuma operação casada neste pregão: nenhuma combinação de séries do mesmo ativo saiu '
-          + 'com quantidades batendo e poucos negócios. Reduzir a quantidade mínima amplia a procura.')
+          + 'com quantidades batendo e poucos negócios. Reduzir "Mín. p/ travas" amplia a procura.')
         + '</div>';
       return;
     }
     ESTS = todas.filter(function(e) { return passaEst(e); });
     var cont = {};
     todas.forEach(function(e) { if (passaEst(e, true)) cont[e.cat] = (cont[e.cat] || 0) + 1; });
+    var baixas = todas.filter(function(e) { return e.conf_n < +FEST.conf; }).length;
 
     var h = '<div style="margin:.2rem 0 1rem;">'
       + '<div style="font-size:.8rem;color:var(--text-secondary);font-weight:600;'
       + 'text-transform:uppercase;letter-spacing:.03em;margin-bottom:.5rem;">'
       + '🔗 Operações reconhecidas (' + (ESTS.length === todas.length ? todas.length
-          : ESTS.length + ' de ' + todas.length) + ')</div>'
+          : ESTS.length + ' de ' + todas.length) + ')'
+      + (baixas ? ' <span style="font-weight:400;text-transform:none;letter-spacing:0;">· ' + num(baixas)
+          + ' escondida(s) pela confiança · <a href="#" onclick="vaFest(\'conf\',\'0\');return false;"'
+          + ' style="color:#a78bfa;">mostrar</a></span>' : '') + '</div>'
       + '<div class="va-chips">';
     CATS.forEach(function(c) {
       h += '<button type="button" class="va-chip' + (FEST.off[c[0]] ? '' : ' on') + '" aria-pressed="'
@@ -1145,8 +1171,8 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       + '</div><div class="va-est-leitura">' + esc(e.leitura) + '</div><div class="va-est-pernas">';
     if (e.com_acao) {
       h += '<div class="va-est-perna"><span class="va-acao">A</span> <strong style="color:var(--text-primary);">'
-        + esc(e.ativo) + '</strong>' + (e.spot ? ' · ≈ ' + brl(e.spot) : '')
-        + ' · ' + num(e.qtd) + ' un.' + badge('compra ou carteira', 'BUY', true) + '</div>';
+        + esc(e.ativo) + '</strong>' + badge('compra ou carteira', 'BUY', true)
+        + (e.spot ? dado('≈ ' + brl(e.spot)) : '') + dado(num(e.qtd) + ' un.') + '</div>';
     }
     e.pernas.forEach(function(p, k) {
       var l = ladoTxt(e, k), rol = (e.mov === 'rolagem');
@@ -1157,12 +1183,11 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
         + ' onclick="evAbrir(\'' + p.symbol + '\',\'' + e.ativo + '\',\'' + p.exp
         + '\');return false;"><strong style="color:var(--text-primary);">'
         + p.symbol + '</strong></a>'
-        + (umVenc ? '' : ' · ' + dateBR(p.exp))
-        + ' · K ' + brl(p.strike) + ' · ' + brl(p.preco)
-        + ' · ' + num(p.qtd) + ' un.'
-        + ' · ' + num(p.trades) + ' neg.'
-        + ' · ΔOI ' + oiTxt(p.var_oi)
         + (l ? badge(l, rol ? (l === 'entra' ? 'BUY' : 'SELL') : p.lado_presumido, !rol) : '')
+        + (umVenc ? '' : dado(dateBR(p.exp)))
+        + dado('K ' + brl(p.strike)) + dado(brl(p.preco))
+        + dado(num(p.qtd) + ' un.') + dado(num(p.trades) + ' neg.')
+        + dado('ΔOI ' + oiTxt(p.var_oi))
         + '</div>';
     });
     h += '</div><div class="va-est-nums">'
@@ -1185,6 +1210,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
           + '>🧮 Cálculo de Opções</a>' : '')
       + '</div></div>';
   }
+  function dado(txt) { return ' <span>· ' + txt + '</span>'; }
   function badge(txt, lado, presumido) {
     return ' <span class="va-est-tag" style="background:'
       + (lado === 'BUY' ? 'rgba(16,185,129,.18);color:#34d399' : 'rgba(239,68,68,.18);color:#f87171')
@@ -1231,7 +1257,7 @@ tr.va-tem-par td:first-child{box-shadow:inset 3px 0 0 #7c3aed;}
       estruturas: ESTS,
       meta: {
         data_ref: d.data_ref, tipo: d.tipo,
-        qtd_min: d.qtd_min, max_trades: d.max_trades,
+        qtd_min: d.qtd_min, qtd_est: d.qtd_est, max_trades: d.max_trades,
       }
     };
     exportBtn.style.display = (rows.length || ESTS.length) ? '' : 'none';

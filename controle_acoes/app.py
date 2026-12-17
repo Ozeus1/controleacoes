@@ -1771,9 +1771,10 @@ def opcoes():
             return '-'
         # Gravado com now_brt(): o SQLite descarta o tzinfo mas mantém a hora de Brasília.
         # astimezone() num datetime naive assumiria o fuso do servidor (UTC) e subtrairia 3h.
-        if lu.tzinfo is None:
-            return lu.strftime('%H:%M')
-        return lu.astimezone(_BRT).strftime('%H:%M')
+        if lu.tzinfo is not None:
+            lu = lu.astimezone(_BRT)
+        # Cotação de outro dia mostra a data: só "HH:MM" fazia um preço antigo parecer de hoje.
+        return lu.strftime('%H:%M') if lu.date() == now_brt().date() else lu.strftime('%d/%m %H:%M')
 
     for item in processed_options + venda_puts + compra_calls + compra_puts:
         exp = item['option'].expiration_date
@@ -27326,8 +27327,9 @@ def update_all_assets_logic(user_id=None, skip_tickers: set = None, only_types: 
         if a.type in allowed_types and a.type in ['ACAO', 'FII', 'ETF'] and a.ticker.upper() not in skip
     ]
     if not relevant:
-        _atualizar_subjacentes_fora_carteira(user_id, {a.ticker.upper() for a in assets})
+        _atualizar_subjacentes(user_id, {a.ticker.upper() for a in assets}, {})
         return 0, 0, []
+    frescos = {}     # ticker → (preço, variação) gravados NESTA rodada
 
     updated_count = 0
     errors = []
@@ -27354,6 +27356,7 @@ def update_all_assets_logic(user_id=None, skip_tickers: set = None, only_types: 
                             asset.current_price = price
                             asset.daily_change = quote_data.get('change_percent', 0.0)
                             asset.last_update = now_brt()
+                            frescos[asset.ticker.strip().upper()] = (price, asset.daily_change)
                             updated_count += 1
             
             # Commit after each chunk
@@ -27364,16 +27367,18 @@ def update_all_assets_logic(user_id=None, skip_tickers: set = None, only_types: 
             errors.append(str(e))
             continue
 
-    _atualizar_subjacentes_fora_carteira(user_id, {a.ticker.upper() for a in assets})
+    _atualizar_subjacentes(user_id, {a.ticker.upper() for a in assets}, frescos)
 
     return updated_count, total_tried, errors
 
 
-def _atualizar_subjacentes_fora_carteira(user_id, na_carteira):
-    """Cota (BRAPI/Yahoo) os subjacentes de opções, travas e estruturadas que NÃO estão na
-    carteira e grava o preço/variação nessas tabelas. Antes, só a OpLab gravava esse valor —
-    no modo Yahoo/BRAPI ele ficava parado, e para ETF a OpLab devolve um fechamento antigo
-    (ex.: SMAL11 de uma put vendida aparecia na página Opções com o preço de dias atrás)."""
+def _atualizar_subjacentes(user_id, na_carteira, frescos):
+    """Grava preço/variação dos subjacentes de opções, travas e estruturadas nessas tabelas.
+    - Fora da carteira: cota agora (BRAPI/Yahoo). Antes só a OpLab gravava esse valor — no modo
+      Yahoo/BRAPI ele ficava parado, e para ETF a OpLab devolve um fechamento antigo (ex.: SMAL11
+      de uma put vendida aparecia na página Opções com o preço de dias atrás).
+    - Na carteira: copia o preço que acabou de ser gravado no ativo (`frescos`), sem rede. Travas e
+      estruturadas mostram o valor salvo nelas mesmas, que sem isso também ficava parado."""
     try:
         hoje = date.today()
         unds = set()
@@ -27389,12 +27394,18 @@ def _atualizar_subjacentes_fora_carteira(user_id, na_carteira):
         for op in StructuredOp.query.filter_by(user_id=user_id, status='OPEN').all():
             if op.underlying_asset and not getattr(op, 'intl', False):
                 unds.add(op.underlying_asset.strip().upper())
-        unds -= {t.strip().upper() for t in na_carteira}
-        if not unds:
-            return
-        cot = get_quotes(sorted(unds), user_id=user_id) or {}
+        na_carteira = {t.strip().upper() for t in na_carteira}
         precos, varis = {}, {}
-        for t in unds:
+        for t in unds & set(frescos):
+            px, v = frescos[t]
+            if px and px > 0:
+                precos[t] = float(px)
+                v = _var_dia_sanitizada(v)
+                if v is not None:
+                    varis[t] = v
+        fora = unds - na_carteira
+        cot = (get_quotes(sorted(fora), user_id=user_id) or {}) if fora else {}
+        for t in fora:
             q = cot.get(t) or {}
             try:
                 px = float(q.get('price') or 0)
@@ -27410,7 +27421,7 @@ def _atualizar_subjacentes_fora_carteira(user_id, na_carteira):
             _apply_mt5_quotes(user_id, precos, varis, {})     # mesmo gravador do MT5 (todas as tabelas)
     except Exception as e:
         db.session.rollback()
-        print(f"Erro ao atualizar subjacentes fora da carteira: {e}")
+        print(f"Erro ao atualizar subjacentes de opções: {e}")
 
 def update_intl_quotes_logic(user_id):
     """
@@ -30583,9 +30594,10 @@ def update_market_indices():
 
 # --- MT5 Quote Feed API ---
 
-def _apply_mt5_quotes(user_id, quotes, changes, options_prices):
+def _apply_mt5_quotes(user_id, quotes, changes, options_prices, options_changes=None):
     """Grava cotações (ativos e opções) vindas do MT5 em todas as tabelas do usuário.
-    quotes/changes/options_prices: {ticker: valor}. Sem variação (changes) para o ativo = mantém a salva."""
+    quotes/changes/options_prices/options_changes: {ticker: valor}. Sem variação informada = mantém a salva."""
+    options_changes = {str(k).upper(): v for k, v in (options_changes or {}).items() if v is not None}
     updated_assets, not_found_assets, updated_options, not_found_options = [], [], [], []
     now = now_brt()
 
@@ -30657,10 +30669,16 @@ def _apply_mt5_quotes(user_id, quotes, changes, options_prices):
         found   = False
 
         # 1. Tabela Option (venda coberta, etc.)
+        try:
+            o_chg = float(options_changes[ticker]) if ticker in options_changes else None
+        except (TypeError, ValueError):
+            o_chg = None
         opt = Option.query.filter_by(ticker=ticker, user_id=user_id).first()
         if opt:
             opt.current_option_price = price_f
             opt.last_update = now
+            if o_chg is not None:          # Var dia % da opção e G. Dia
+                opt.daily_change = o_chg
             found = True
 
         # 2. StructuredLeg (pernas de estruturadas)
@@ -30672,6 +30690,8 @@ def _apply_mt5_quotes(user_id, quotes, changes, options_prices):
         for leg in legs:
             leg.current_price = price_f
             leg.last_update   = now
+            if o_chg is not None:
+                leg.daily_change = o_chg
             found = True
 
         # 3. PutSale
@@ -30688,9 +30708,13 @@ def _apply_mt5_quotes(user_id, quotes, changes, options_prices):
         for sp in OptionSpread.query.filter_by(user_id=user_id).all():
             if sp.leg_long_ticker and sp.leg_long_ticker.upper() == ticker:
                 sp.leg_long_current = price_f
+                if o_chg is not None:
+                    sp.leg_long_chg = o_chg
                 found = True
             if sp.leg_short_ticker and sp.leg_short_ticker.upper() == ticker:
                 sp.leg_short_current = price_f
+                if o_chg is not None:
+                    sp.leg_short_chg = o_chg
                 found = True
 
         if found:
@@ -30852,7 +30876,7 @@ def mt5_radar_refresh(uid, max_wait=150):
            for k in range(0, len(simbolos), 50)]
     out, erros, pend = _radar_mt5_esperar(uid, ids, max_wait=max_wait)
     opset = set(opcoes)
-    quotes, changes, opts, falhas, completas = {}, {}, {}, [], {}
+    quotes, changes, opts, opt_chg, falhas, completas = {}, {}, {}, {}, [], {}
     for res in out.values():
         for q in (res.get('quotes') or []):
             sym = str(q.get('symbol') or '').upper()
@@ -30870,6 +30894,11 @@ def mt5_radar_refresh(uid, max_wait=150):
                 continue
             if sym in opset:
                 opts[sym] = px
+                try:
+                    if q.get('change_pct') is not None:
+                        opt_chg[sym] = float(q['change_pct'])
+                except (TypeError, ValueError):
+                    pass
             else:
                 quotes[sym] = px
                 try:
@@ -30887,7 +30916,7 @@ def mt5_radar_refresh(uid, max_wait=150):
         app.logger.exception('_salvar_mt5_quotes')
     if not quotes and not opts:
         raise Mt5RadarError('o MT5 só devolveu cotações sem último negócio (bid/ask guardados para os hints)')
-    _apply_mt5_quotes(uid, quotes, changes, opts)
+    _apply_mt5_quotes(uid, quotes, changes, opts, opt_chg)
     msg = f'MT5 (VPS): {len(quotes)} ativo(s), {len(opts)} opção(ões)'
     if falhas:
         msg += f' · sem cotação: {len(falhas)}'
@@ -31005,7 +31034,8 @@ def api_update_quotes():
         return jsonify({'error': 'Invalid payload — need at least quotes key'}), 400
 
     user_id = int(data.get('user_id', 1))
-    res = _apply_mt5_quotes(user_id, data.get('quotes', {}), data.get('changes', {}), data.get('options', {}))
+    res = _apply_mt5_quotes(user_id, data.get('quotes', {}), data.get('changes', {}), data.get('options', {}),
+                            data.get('option_changes') or {})
 
     return jsonify({
         'status': 'ok',

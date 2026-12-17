@@ -44,8 +44,8 @@
                 <td class="{{ 'positive' if asset.profit >= 0 else 'negative' }}">
                     R$ {{ "%.2f"|format(asset.profit)|replace('.', ',') }}
                 </td>
-                <td class="{{ 'positive' if asset.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(asset.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if asset.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ asset.profit_pct|pcts(2) }}%
                 </td>
                 <td class="actions">
                     <a href="{{ url_for('edit_asset', id=asset.id) }}" class="btn btn-sm btn-primary">Editar</a>
@@ -94,8 +94,8 @@
                 <td class="{{ 'positive' if asset.profit >= 0 else 'negative' }}">
                     R$ {{ "%.2f"|format(asset.profit)|replace('.', ',') }}
                 </td>
-                <td class="{{ 'positive' if asset.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(asset.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if asset.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ asset.profit_pct|pcts(2) }}%
                 </td>
                 <td class="actions">
                     <a href="{{ url_for('edit_asset', id=asset.id) }}" class="btn btn-sm btn-primary">Editar</a>

@@ -70,6 +70,8 @@ def format_brl(value):
 def format_pct(value):
     if value is None:
         return '0,00%'
+    if round(value, 2) == 0:
+        value = 0.0          # evita "-0,00%"
     return f"{value:,.2f}%".replace('.', ',')
 
 @app.template_filter('usd')
@@ -120,9 +122,25 @@ def _unauthorized():
 def brl_fmt(value):
     if value is None:
         return ""
+    if round(value, 2) == 0:
+        value = 0.0          # evita "-0,00" (negativo minúsculo ou -0.0)
     return "{:,.2f}".format(value).replace(",", "X").replace(".", ",").replace("X", ".")
 
 app.jinja_env.filters['brl_fmt'] = brl_fmt
+
+
+def pcts(value, casas=2):
+    """Percentual de lucro/resultado: positivo SEM sinal, negativo com "-", e nunca "-0,0".
+    Não usa separador de milhar (como o "%.2f" que as tabelas já usavam)."""
+    try:
+        v = round(float(value), casas)
+    except (TypeError, ValueError):
+        return ''
+    if v == 0:
+        v = 0.0
+    return f"{v:.{casas}f}".replace('.', ',')
+
+app.jinja_env.filters['pcts'] = pcts
 
 
 class OplabApiError(Exception):
@@ -1815,7 +1833,9 @@ def opcoes():
         is_credit = net >= 0
         max_gain = net * sp.quantity if is_credit else (width + net) * sp.quantity
         max_loss = (width - net) * sp.quantity if is_credit else abs(net) * sp.quantity
-        result_pct = (result / max_gain * 100) if max_gain != 0 else 0
+        # % do lucro máximo: sem referência (lucro máximo <= 0) não há percentual com sentido — o sinal
+        # do % tem de acompanhar o do resultado, então mostra "—" em vez de um valor invertido
+        result_pct = (result / max_gain * 100) if max_gain > 0 else None
         days_left = du_count(today, sp.expiration_date)
 
         # ── POP da trava via BS ───────────────────────────────────────

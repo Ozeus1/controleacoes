@@ -95,8 +95,8 @@
                         <td class="{{ 'positive' if item.profit_value >= 0 else 'negative' }}">
                             R$ {{ "%.2f"|format(item.profit_value)|replace('.', ',') }}
                         </td>
-                        <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
-                            {{ "%.2f"|format(item.profit_pct)|replace('.', ',') }}%
+                        <td class="{{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
+                            {{ item.profit_pct|pcts(2) }}%
                         </td>
                         <td>{{ item.days_held }}</td>
                         <td>{{ item.reason or '-' }}</td>

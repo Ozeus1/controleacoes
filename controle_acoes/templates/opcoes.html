@@ -124,23 +124,23 @@
                     class="{{ 'positive' if (item.option.daily_change or 0) >= 0 else 'negative' }}">
                     {{ (item.option.daily_change or 0)|brl_fmt }}%
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 {{ gdia_td(item.g_dia) }}
-                <td class="{{ 'positive' if item.lucro_ex_rs >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lucro_ex_rs|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.lucro_ex_rs|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.lucro_ex_pct >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lucro_ex_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.lucro_ex_pct|brl_fmt }}%
                 </td>
-                <td class="{{ 'positive' if item.lucro_at_rs >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lucro_at_rs|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.lucro_at_rs|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.lucro_at_pct >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lucro_at_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.lucro_at_pct|brl_fmt }}%
                 </td>
 
@@ -238,17 +238,17 @@
                 <td>R$ {{ item.underlying_price|brl_fmt }}</td>
                 {{ var_dia_td(item.underlying_change) }}
                 <td>R$ {{ item.option.strike_price|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.lastro_rs >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lastro_rs|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.lastro_rs|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.lastro_pct >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lastro_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.lastro_pct|brl_fmt }}%
                 </td>
                 <td>R$ {{ item.breakeven|brl_fmt }}</td>
-                <td class="{{ 'positive' if item.lastrobk_rs >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lastrobk_rs|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.lastrobk_rs|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.lastrobk_pct >= 0 else 'negative' }}">
+                <td class="{{ 'positive' if item.lastrobk_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.lastrobk_pct|brl_fmt }}%
                 </td>
                 <td>{{ item.option.expiration_date.strftime('%d/%m/%Y') }}</td>
@@ -289,10 +289,10 @@
                             onclick="editDeltaPut({{ item.option.id }}, {{ delta_abs if delta_abs is not none else "''" }})">✏️</button>
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_val|brl_fmt }}</td>
-                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 {{ gdia_td(item.g_dia) }}
@@ -399,10 +399,10 @@
                     {{ (item.option.daily_change or 0)|brl_fmt }}%
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_value|brl_fmt }}</td>
-                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 {{ gdia_td(item.g_dia) }}
@@ -505,10 +505,10 @@
                     {{ (item.option.daily_change or 0)|brl_fmt }}%
                 </td>
                 <td data-optticker="{{ item.option.ticker }}" data-field="opt_value" data-qty="{{ item.option.quantity }}">R$ {{ item.current_value|brl_fmt }}</td>
-                <td class="profit-highlight {{ 'positive' if item.profit >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit|round(2) >= 0 else 'negative' }}">
                     R$ {{ item.profit|brl_fmt }}
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
+                <td class="profit-highlight {{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
                     {{ item.profit_pct|brl_fmt }}%
                 </td>
                 {{ gdia_td(item.g_dia) }}
@@ -606,11 +606,15 @@
                     {{ '✅' if item.is_credit else '💰' }}
                     R$ {{ item.net|abs|brl_fmt }}
                 </td>
-                <td class="{{ 'positive' if item.net_total >= 0 else 'negative' }}">R$ {{ item.net_total|abs|brl_fmt }}</td>
+                <td class="{{ 'positive' if item.net_total|round(2) >= 0 else 'negative' }}">R$ {{ item.net_total|abs|brl_fmt }}</td>
                 <td data-optticker="{{ item.spread.leg_long_ticker }}" data-field="opt_price">R$ {{ item.spread.leg_long_current|brl_fmt }}</td>
                 <td data-optticker="{{ item.spread.leg_short_ticker }}" data-field="opt_price">R$ {{ item.spread.leg_short_current|brl_fmt }}</td>
-                <td class="profit-highlight {{ 'positive' if item.result >= 0 else 'negative' }}">R$ {{ item.result|brl_fmt }}</td>
-                <td class="profit-highlight {{ 'positive' if item.result_pct >= 0 else 'negative' }}">{{ "%.1f"|format(item.result_pct)|replace('.', ',') }}%</td>
+                <td class="profit-highlight {{ 'positive' if item.result|round(2) >= 0 else 'negative' }}">R$ {{ item.result|brl_fmt }}</td>
+                {% if item.result_pct is none %}
+                <td class="profit-highlight" style="background:rgba(148,163,184,.08); box-shadow:inset 2px 0 0 rgba(148,163,184,.35);" title="Sem lucro máximo positivo na trava: o percentual do lucro máximo não se aplica">—</td>
+                {% else %}
+                <td class="profit-highlight {{ 'positive' if item.result_pct|round(1) >= 0 else 'negative' }}">{{ item.result_pct|pcts(1) }}%</td>
+                {% endif %}
                 {{ gdia_td(item.g_dia) }}
                 <td class="positive">R$ {{ item.max_gain|brl_fmt }}</td>
                 <td class="negative">R$ {{ item.max_loss|brl_fmt }}</td>
@@ -764,14 +768,16 @@
                     {{ cur + ' ' + item.net|abs|brl_fmt }}
                     <br><small>{{ '✅ crédito' if item.net >= 0 else '💰 débito' }}</small>
                 </td>
-                <td class="profit-highlight {{ 'positive' if item.current_pnl >= 0 else 'negative' }}" style="white-space:nowrap;">
+                <td class="profit-highlight {{ 'positive' if item.current_pnl|round(2) >= 0 else 'negative' }}" style="white-space:nowrap;">
                     {{ cur }} {{ item.current_pnl|brl_fmt }}
                 </td>
-                {% if not item.unlimited_profit and item.max_profit and item.max_profit != 0 %}
+                {# % do lucro máximo. Só com lucro máximo POSITIVO: com ele <= 0 (estrutura que não tem como lucrar) a conta
+                   invertia o sinal em relação ao Lucro R$ — o sinal do % tem de acompanhar o do R$ #}
+                {% if not item.unlimited_profit and item.max_profit and item.max_profit > 0 %}
                     {% set pct = (item.current_pnl / item.max_profit * 100) %}
-                <td class="profit-highlight {{ 'positive' if pct >= 0 else 'negative' }}" style="white-space:nowrap; font-size:.85rem;">{{ "%.1f"|format(pct)|replace('.', ',') }}%</td>
+                <td class="profit-highlight {{ 'positive' if pct|round(1) >= 0 else 'negative' }}" style="white-space:nowrap; font-size:.85rem;">{{ pct|pcts(1) }}%</td>
                 {% else %}
-                <td class="profit-highlight" style="white-space:nowrap; font-size:.85rem; background:rgba(148,163,184,.08); box-shadow:inset 2px 0 0 rgba(148,163,184,.35);">—</td>
+                <td class="profit-highlight" style="white-space:nowrap; font-size:.85rem; background:rgba(148,163,184,.08); box-shadow:inset 2px 0 0 rgba(148,163,184,.35);"{% if not item.unlimited_profit %} title="Sem lucro máximo positivo na estrutura: o percentual do lucro máximo não se aplica"{% endif %}>—</td>
                 {% endif %}
                 {% if intl %}<td style="color:var(--text-secondary);" title="Prêmios internacionais são atualizados manualmente">—</td>{% else %}{{ gdia_td(item.g_dia, cur) }}{% endif %}
                 <td class="positive" style="white-space:nowrap;">

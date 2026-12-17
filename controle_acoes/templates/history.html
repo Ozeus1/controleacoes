@@ -92,8 +92,8 @@
                 <td class="{{ 'positive' if trade.profit_value >= 0 else 'negative' }}">
                     R$ {{ "%.2f"|format(trade.profit_value)|replace('.', ',') }}
                 </td>
-                <td class="{{ 'positive' if trade.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(trade.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if trade.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ trade.profit_pct|pcts(2) }}%
                 </td>
                 <td>{{ trade.days_held }}</td>
                 <td class="actions" style="white-space:nowrap;">
@@ -299,8 +299,8 @@
                 <td class="{{ 'positive' if row.profit >= 0 else 'negative' }}">
                     R$ {{ "%.2f"|format(row.profit)|replace('.', ',') }}
                 </td>
-                <td class="{{ 'positive' if row.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(row.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if row.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ row.profit_pct|pcts(2) }}%
                 </td>
             </tr>
             {% set ns.total_invested = ns.total_invested + row.invested %}
@@ -402,8 +402,8 @@
         return sign + Math.abs(v || 0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     }
     function fmtPctd2(v) {
-        v = v || 0;
-        return (v >= 0 ? '+' : '') + v.toFixed(2).replace('.', ',') + '%';
+        v = Math.round((v || 0) * 100) / 100;      // positivo sem sinal; negativo com "-"; sem "-0,00"
+        return (v === 0 ? 0 : v).toFixed(2).replace('.', ',') + '%';
     }
     function dateBRd2(iso) {
         var p = (iso || '').split('-');
@@ -437,7 +437,7 @@
                         '<td>' + t.strategy + '</td>' +
                         '<td>' + (t.quantity != null ? t.quantity : '—') + '</td>' +
                         '<td class="' + (t.profit_value >= 0 ? 'positive' : 'negative') + '">' + fmtBRLd2(t.profit_value) + '</td>' +
-                        '<td class="' + (t.profit_pct >= 0 ? 'positive' : 'negative') + '">' + fmtPctd2(t.profit_pct) + '</td>' +
+                        '<td class="' + (Math.round(t.profit_pct * 100) >= 0 ? 'positive' : 'negative') + '">' + fmtPctd2(t.profit_pct) + '</td>' +
                         '<td>' + (t.reason || '—') + '</td>' +
                         '</tr>';
                 });

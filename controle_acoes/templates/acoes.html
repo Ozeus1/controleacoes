@@ -45,8 +45,8 @@
                 <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
                     {{ item.profit | brl }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(item.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ item.profit_pct|pcts(2) }}%
                 </td>
                 <td class="{{ 'positive' if item.day_gain >= 0 else 'negative' }}">
                     {{ item.day_gain | brl }}
@@ -152,8 +152,8 @@
                 <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
                     {{ item.profit | brl }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(item.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ item.profit_pct|pcts(2) }}%
                 </td>
                 <td class="{{ 'positive' if item.day_gain >= 0 else 'negative' }}">
                     {{ item.day_gain | brl }}
@@ -262,8 +262,8 @@
                 <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
                     {{ item.profit | brl }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(item.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ item.profit_pct|pcts(2) }}%
                 </td>
                 <td class="{{ 'positive' if item.day_gain >= 0 else 'negative' }}">
                     {{ item.day_gain | brl }}
@@ -372,7 +372,7 @@
                         $ {{ profit | brl_fmt }}
                     </td>
                     {% set profit_pct = (profit / (quantity * avg_price) * 100) if (quantity * avg_price) > 0 else 0 %}
-                    <td class="{{ 'positive' if profit_pct >= 0 else 'negative' }}">
+                    <td class="{{ 'positive' if profit_pct|round(2) >= 0 else 'negative' }}">
                         {{ profit_pct | pct }}
                     </td>
                     {% set change_pct = item.daily_change or 0 %}
@@ -472,8 +472,8 @@
                 <td class="{{ 'positive' if item.profit >= 0 else 'negative' }}">
                     {{ item.profit | brl }}
                 </td>
-                <td class="{{ 'positive' if item.profit_pct >= 0 else 'negative' }}">
-                    {{ "%.2f"|format(item.profit_pct)|replace('.', ',') }}%
+                <td class="{{ 'positive' if item.profit_pct|round(2) >= 0 else 'negative' }}">
+                    {{ item.profit_pct|pcts(2) }}%
                 </td>
                 <td class="{{ 'positive' if item.day_gain >= 0 else 'negative' }}">
                     {{ item.day_gain | brl }}
@@ -571,7 +571,7 @@
                         $ {{ profit | brl_fmt }}
                     </td>
                     {% set profit_pct = (profit / invested * 100) if invested > 0 else 0 %}
-                    <td class="{{ 'positive' if profit_pct >= 0 else 'negative' }}">
+                    <td class="{{ 'positive' if profit_pct|round(2) >= 0 else 'negative' }}">
                         {{ profit_pct | pct }}
                     </td>
                     {% set change_pct = item.daily_change or 0 %}

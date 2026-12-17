@@ -1536,7 +1536,7 @@ function loadStratDetail(s, box) {
       if (pnl != null) {
         var cls = pnl >= 0 ? '#34d399' : '#f87171';
         pnlHtml = '<span style="color:' + cls + ';font-weight:700;">' + (pnl >= 0 ? '+' : '−') + brl(Math.abs(pnl))
-          + (pnlPct != null ? ' (' + (pnlPct >= 0 ? '+' : '') + pnlPct.toFixed(1).replace('.', ',') + '%)' : '') + '</span>';
+          + (pnlPct != null ? ' (' + (Math.round(pnlPct * 10) === 0 ? 0 : pnlPct).toFixed(1).replace('.', ',') + '%)' : '') + '</span>';
       }
       box.innerHTML =
         '<span style="color:var(--text-secondary);">Venc:</span> <strong>' + dt(d.expiration) + '</strong>'

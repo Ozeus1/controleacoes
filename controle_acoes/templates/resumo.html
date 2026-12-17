@@ -382,8 +382,8 @@
         return sign + Math.abs(v || 0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     }
     function fmtPctm(v) {
-        v = v || 0;
-        return (v >= 0 ? '+' : '') + v.toFixed(2).replace('.', ',') + '%';
+        v = Math.round((v || 0) * 100) / 100;      // positivo sem sinal; negativo com "-"; sem "-0,00"
+        return (v === 0 ? 0 : v).toFixed(2).replace('.', ',') + '%';
     }
     function dateBRm(iso) {
         var p = (iso || '').split('-');
@@ -447,7 +447,7 @@
                         '<td>' + fmtBRLm(r.current_total) + '</td>' +
                         '<td>' + r.pct.toFixed(1).replace('.', ',') + '%</td>' +
                         '<td class="' + (r.profit >= 0 ? 'positive' : 'negative') + '">' + fmtBRLm(r.profit) + '</td>' +
-                        '<td class="' + (r.profit_pct >= 0 ? 'positive' : 'negative') + '">' + fmtPctm(r.profit_pct) + '</td>' +
+                        '<td class="' + (Math.round(r.profit_pct * 100) >= 0 ? 'positive' : 'negative') + '">' + fmtPctm(r.profit_pct) + '</td>' +
                         '</tr>';
                 });
                 h2 += '</tbody><tfoot><tr style="font-weight:bold;"><td>TOTAL</td><td></td><td></td>' +
@@ -495,7 +495,7 @@
                             '<td>' + t.strategy + '</td>' +
                             '<td>' + (t.quantity != null ? t.quantity : '—') + '</td>' +
                             '<td class="' + (t.profit_value >= 0 ? 'positive' : 'negative') + '">' + fmtBRLm(t.profit_value) + '</td>' +
-                            '<td class="' + (t.profit_pct >= 0 ? 'positive' : 'negative') + '">' + fmtPctm(t.profit_pct) + '</td>' +
+                            '<td class="' + (Math.round(t.profit_pct * 100) >= 0 ? 'positive' : 'negative') + '">' + fmtPctm(t.profit_pct) + '</td>' +
                             '<td>' + (t.reason || '—') + '</td>' +
                             '</tr>';
                     });

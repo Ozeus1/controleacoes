@@ -27326,6 +27326,7 @@ def update_all_assets_logic(user_id=None, skip_tickers: set = None, only_types: 
         if a.type in allowed_types and a.type in ['ACAO', 'FII', 'ETF'] and a.ticker.upper() not in skip
     ]
     if not relevant:
+        _atualizar_subjacentes_fora_carteira(user_id, {a.ticker.upper() for a in assets})
         return 0, 0, []
 
     updated_count = 0
@@ -27362,8 +27363,54 @@ def update_all_assets_logic(user_id=None, skip_tickers: set = None, only_types: 
             print(f"Error updating chunk {tickers}: {e}")
             errors.append(str(e))
             continue
-    
+
+    _atualizar_subjacentes_fora_carteira(user_id, {a.ticker.upper() for a in assets})
+
     return updated_count, total_tried, errors
+
+
+def _atualizar_subjacentes_fora_carteira(user_id, na_carteira):
+    """Cota (BRAPI/Yahoo) os subjacentes de opções, travas e estruturadas que NÃO estão na
+    carteira e grava o preço/variação nessas tabelas. Antes, só a OpLab gravava esse valor —
+    no modo Yahoo/BRAPI ele ficava parado, e para ETF a OpLab devolve um fechamento antigo
+    (ex.: SMAL11 de uma put vendida aparecia na página Opções com o preço de dias atrás)."""
+    try:
+        hoje = date.today()
+        unds = set()
+        for o in Option.query.filter_by(user_id=user_id).all():
+            if o.underlying_asset and (not o.expiration_date or o.expiration_date >= hoje):
+                unds.add(o.underlying_asset.strip().upper())
+        for ps in PutSale.query.filter_by(user_id=user_id).all():
+            if ps.underlying_asset and ps.expiration_date and ps.expiration_date >= hoje:
+                unds.add(ps.underlying_asset.strip().upper())
+        for sp in OptionSpread.query.filter_by(user_id=user_id).all():
+            if sp.underlying_asset and sp.expiration_date and sp.expiration_date >= hoje:
+                unds.add(sp.underlying_asset.strip().upper())
+        for op in StructuredOp.query.filter_by(user_id=user_id, status='OPEN').all():
+            if op.underlying_asset and not getattr(op, 'intl', False):
+                unds.add(op.underlying_asset.strip().upper())
+        unds -= {t.strip().upper() for t in na_carteira}
+        if not unds:
+            return
+        cot = get_quotes(sorted(unds), user_id=user_id) or {}
+        precos, varis = {}, {}
+        for t in unds:
+            q = cot.get(t) or {}
+            try:
+                px = float(q.get('price') or 0)
+            except (TypeError, ValueError):
+                continue
+            if px <= 0:
+                continue
+            precos[t] = px
+            v = _var_dia_sanitizada(q.get('change_percent'))
+            if v is not None:
+                varis[t] = v
+        if precos:
+            _apply_mt5_quotes(user_id, precos, varis, {})     # mesmo gravador do MT5 (todas as tabelas)
+    except Exception as e:
+        db.session.rollback()
+        print(f"Erro ao atualizar subjacentes fora da carteira: {e}")
 
 def update_intl_quotes_logic(user_id):
     """
@@ -30586,6 +30633,15 @@ def _apply_mt5_quotes(user_id, quotes, changes, options_prices):
             sp.underlying_price  = price_f
             if has_chg:
                 sp.underlying_change = change_f
+            found = True
+
+        # 6. Atualiza Option (subjacente das tabelas da página Opções). Ativo fora
+        #    da carteira (ex.: SMAL11 só com put vendida) só tem a cotação salva
+        #    aqui — sem isso a página mostrava um preço de dias atrás.
+        for o in Option.query.filter_by(underlying_asset=ticker, user_id=user_id).all():
+            o.underlying_price = price_f
+            if has_chg:
+                o.underlying_change = change_f
             found = True
 
         if found:

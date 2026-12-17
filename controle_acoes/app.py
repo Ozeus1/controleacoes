@@ -4851,6 +4851,46 @@ def api_busca_rolagem_buscar():
     return jsonify({'resultados': resultados, 'market_open': market_open})
 
 
+def _brapi_iv_delta(itens, user_id):
+    """{símbolo: (IV, delta)} das séries de UM vencimento do /analytics.
+
+    Não usa os campos 'impliedVolatility' e 'delta' da BRAPI: com provento
+    previsto até o vencimento ela desconta o dividendo do ativo, o que não
+    vale na B3 (ver _smile_iv). Em PETR4 (jan/2027, strike 38,98) ela dava
+    delta 0,48 na CALL e -0,63 na PUT, quando o prêmio indica 0,58 e -0,42.
+    Sem provento, os números daqui coincidem com os dela.
+
+    A IV sai do prêmio da própria série. Dentro do dinheiro e quase sem
+    valor de tempo, um centavo muda a IV em dezenas de pontos (e um negócio
+    velho fica até abaixo do intrínseco): aí vale a curva do vencimento.
+    """
+    try:        # user_id explícito: o agendador roda fora de uma requisição
+        r_cont = math.log(1 + float(Settings.get_value(
+            'selic_rate', user_id=user_id, default='14.5')) / 100.0)
+    except (TypeError, ValueError):
+        r_cont = math.log(1.145)
+    curva, out = _smile_iv(itens, r_cont), {}
+    for it in itens or []:
+        sym = str(it.get('symbol') or '').upper()
+        try:
+            S, K = float(it.get('underlyingPrice') or 0), float(it.get('strike') or 0)
+            T = float(it.get('timeToExpirationYears') or 0)
+            px = float(it.get('optionPrice') or 0)
+        except (TypeError, ValueError):
+            continue
+        if not sym or S <= 0 or K <= 0 or T <= 0:
+            continue
+        call = (it.get('side') or '').lower() != 'put'
+        intr = max((S - K * math.exp(-r_cont * T)) * (1 if call else -1), 0.0)
+        medivel = px > 0 and (not intr or px - intr >= max(0.05, 0.01 * px))
+        iv = _implied_vol(S, K, T, r_cont, px, call) if medivel else 0
+        if not 0.05 <= iv <= 3.0:
+            iv = curva(K) if curva else None
+        if iv:
+            out[sym] = (iv, _bs_greeks(S, K, T, r_cont, iv, 'CALL' if call else 'PUT').get('delta'))
+    return out
+
+
 def _brapi_montar_cadeia(ticker, user_id, weekly, n_meses, n_strikes):
     """Monta a mesma estrutura de resposta de api_cadeia, mas buscando os
     preços via BRAPI (/v2/options/analytics) em vez do OpLab.
@@ -4883,6 +4923,7 @@ def _brapi_montar_cadeia(ticker, user_id, weekly, n_meses, n_strikes):
 
     def _adiciona_expiration(result_exps, exp_date, items, n_strikes):
         calls, puts = [], []
+        calc = _brapi_iv_delta(items, user_id)
         for it in items:
             sym = str(it.get('symbol') or '').upper()
             if not sym:
@@ -4892,7 +4933,7 @@ def _brapi_montar_cadeia(ticker, user_id, weekly, n_meses, n_strikes):
                 continue
             px = it.get('optionPrice')
             px = round(float(px), 2) if px is not None and float(px) > 0 else 0
-            iv = it.get('impliedVolatility')
+            iv, delta = calc.get(sym, (None, None))
             row = {
                 'symbol':   sym,
                 'strike':   round(float(strike), 2),
@@ -4901,7 +4942,7 @@ def _brapi_montar_cadeia(ticker, user_id, weekly, n_meses, n_strikes):
                 'ask':      px,
                 'var_pct':  0,
                 'vol_fin':  0,
-                'delta':    round(float(it['delta']), 2) if it.get('delta') is not None else None,
+                'delta':    round(delta, 2) if delta is not None else None,
                 'teorico':  px,
                 'liquidez': 0,
                 'iv':       round(float(iv) * 100, 2) if iv is not None else None,
@@ -5082,6 +5123,7 @@ def _brapi_opt_list_raw(ticker, user_id, max_days=None):
     opt_list = []
     with ThreadPoolExecutor(max_workers=8) as pool:
         for items in pool.map(_busca, all_exps):
+            calc = _brapi_iv_delta(items, user_id)
             for it in items:
                 sym = str(it.get('symbol') or '').upper()
                 strike = it.get('strike')
@@ -5098,7 +5140,7 @@ def _brapi_opt_list_raw(ticker, user_id, max_days=None):
                     'close':           px,
                     'financial_volume': 0,
                     'due_date':        it.get('expirationDate') or '',
-                    'delta':           it.get('delta'),
+                    'delta':           calc.get(sym, (None, None))[1],
                     'bid_src':         'brapi',
                     'ask_src':         'brapi',
                 })
@@ -13044,7 +13086,8 @@ def api_simulador_bs_resolver_ticker(symbol):
                     return jsonify({
                         'underlying': underlying, 'strike': o.get('strike'),
                         'exp': exp, 'side': (o.get('side') or '').upper(),
-                        'spot': o.get('underlyingPrice'), 'iv': o.get('impliedVolatility'),
+                        'spot': o.get('underlyingPrice'),
+                        'iv': _brapi_iv_delta(d['analytics'], uid).get(sym, (None, None))[0],
                         'price': o.get('optionPrice'),
                     })
     return jsonify({'error': f'Não encontrei {sym} nos vencimentos abertos de {", ".join(candidatos)}. '
@@ -33141,6 +33184,7 @@ def _brapi_options_bulk_update(uid: int, budget_secs: float = 40.0):
     precos: dict = {}      # símbolo da opção → preço (último negócio)
     deltas: dict = {}      # símbolo da opção → delta
     und_px: dict = {}      # subjacente → preço no fechamento
+    und_dia: dict = {}     # subjacente → pregão desse preço
     erros:  list = []
 
     # Sequencial de propósito: a BRAPI limita a 20 req/min e responde 429
@@ -33157,19 +33201,21 @@ def _brapi_options_bulk_update(uid: int, budget_secs: float = 40.0):
             if err not in erros:
                 erros.append(err)
             continue
-        for it in ((d or {}).get('analytics') or []):
+        itens = (d or {}).get('analytics') or []
+        for sym, (_iv, dl) in _brapi_iv_delta(itens, uid).items():
+            if dl is not None:
+                deltas[sym] = dl
+        for it in itens:
             sym = str(it.get('symbol') or '').upper()
             if not sym:
                 continue
             px = it.get('optionPrice')
             if px is not None and float(px) > 0:
                 precos[sym] = float(px)
-            dl = it.get('delta')
-            if dl is not None:
-                deltas[sym] = float(dl)
-            up = it.get('underlyingPrice')
-            if up is not None and float(up) > 0:
-                und_px[u] = float(up)
+            # Vencimento longo pode trazer um pregão anterior: vale o mais recente.
+            up, dia = it.get('underlyingPrice'), it.get('date') or ''
+            if up is not None and float(up) > 0 and dia >= und_dia.get(u, ''):
+                und_px[u], und_dia[u] = float(up), dia
 
     if not precos:
         return 0, (erros[0] if erros else 'A BRAPI não retornou preços de opções.')

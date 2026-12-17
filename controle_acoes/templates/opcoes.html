@@ -672,7 +672,7 @@
 
 {# ===== MACRO: tabela de operações estruturadas (nacional e Tastytrade) ===== #}
 {% macro estruturada_card(items, title, add_url, cur, intl=False) %}
-<div class="card" style="margin-top: 2rem;">
+<div class="card est-card" style="margin-top: 2rem;">
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>{{ title }}</h3>
         <a href="{{ add_url }}" class="btn btn-primary btn-sm">+ Nova Operação</a>
@@ -1665,6 +1665,113 @@ function editDeltaPut(optId, current) {
         if (data.mode === 'mt5') makeMt5Badge(data);
         else makeBadge('🔄 OpLab ' + (data.oplab_interval_ms/60000) + 'min', '#2563eb');
     }).catch(function(){});
+})();
+</script>
+
+<!-- ── Estruturadas: controle deslizante na linha clicada (computador) ──
+     Tabela larga e longa: a barra de rolagem nativa fica no fim da tabela. Clicar numa linha
+     abre logo abaixo dela uma barra que rola as colunas (arrastar, ◀ ▶, roda do mouse, Esc fecha). -->
+<style>
+#rl-bar { position:absolute; z-index:1500; display:none; align-items:center; gap:.45rem; padding:.3rem .5rem;
+          background:var(--card-bg); border:1px solid #10b981; border-radius:8px; box-sizing:border-box;
+          box-shadow:0 4px 14px rgba(0,0,0,.5); }
+#rl-bar input[type=range] { flex:1; min-width:0; margin:0; padding:0; height:18px; border:none; background:transparent;
+                            box-shadow:none; outline:none; accent-color:#10b981; cursor:pointer; }
+#rl-bar button { background:none; border:1px solid var(--border-color); color:var(--text-primary); border-radius:5px;
+                 padding:0 .45rem; cursor:pointer; font-size:.85rem; line-height:1.5; }
+#rl-bar button:hover { border-color:#10b981; }
+#rl-bar .rl-info { font-size:.72rem; color:var(--text-secondary); white-space:nowrap; min-width:2.6em; text-align:right; }
+@media (hover:hover) and (pointer:fine) { .est-card tbody tr { cursor:pointer; } }
+.est-card tbody tr.rl-sel > td { box-shadow: inset 0 2px 0 #10b981, inset 0 -2px 0 #10b981 !important; }
+</style>
+<script>
+(function () {
+    if (!window.matchMedia || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;   // só no computador
+    var bar = null, rng, info, scroller = null, row = null, sinc = false;
+
+    function scrollerDe(table) {        // contêiner que de fato rola a tabela na horizontal
+        for (var el = table && table.parentElement; el && el !== document.body; el = el.parentElement) {
+            var ov = getComputedStyle(el).overflowX;
+            if ((ov === 'auto' || ov === 'scroll') && el.scrollWidth > el.clientWidth + 2) return el;
+        }
+        return null;
+    }
+    function mostrarInfo() {
+        var max = scroller.scrollWidth - scroller.clientWidth;
+        info.textContent = max > 0 ? Math.round(scroller.scrollLeft / max * 100) + '%' : '';
+    }
+    function criar() {
+        bar = document.createElement('div');
+        bar.id = 'rl-bar';
+        bar.innerHTML = '<button type="button" data-p="-1" title="Colunas à esquerda">◀</button>' +
+            '<input type="range" min="0" step="1" value="0" title="Arraste para ver as colunas da tabela">' +
+            '<button type="button" data-p="1" title="Colunas à direita">▶</button>' +
+            '<span class="rl-info"></span>' +
+            '<button type="button" data-x="1" title="Fechar (Esc)">✕</button>';
+        document.body.appendChild(bar);
+        rng = bar.querySelector('input');
+        info = bar.querySelector('.rl-info');
+        rng.addEventListener('input', function () {
+            if (!scroller) return;
+            sinc = true; scroller.scrollLeft = +rng.value; sinc = false;
+            mostrarInfo();
+        });
+        bar.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var b = e.target.closest('button');
+            if (!b) return;
+            if (b.dataset.x) { fechar(); return; }
+            if (scroller) scroller.scrollBy({ left: (+b.dataset.p) * scroller.clientWidth * 0.6, behavior: 'smooth' });
+        });
+        bar.addEventListener('wheel', function (e) {     // roda do mouse sobre a barra rola as colunas
+            if (!scroller) return;
+            e.preventDefault();
+            scroller.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        }, { passive: false });
+    }
+    function aoRolar() {                 // barra nativa, Shift+roda etc. → acompanha
+        if (sinc || !rng) return;
+        rng.value = scroller.scrollLeft;
+        mostrarInfo();
+    }
+    function posicionar() {
+        if (!row || !scroller) return;
+        var rr = row.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+        bar.style.left = (sr.left + window.scrollX) + 'px';
+        bar.style.width = scroller.clientWidth + 'px';
+        bar.style.top = (rr.bottom + window.scrollY + 2) + 'px';
+        rng.max = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
+        rng.value = scroller.scrollLeft;
+        mostrarInfo();
+    }
+    function fechar() {
+        if (bar) bar.style.display = 'none';
+        if (row) row.classList.remove('rl-sel');
+        if (scroller) scroller.removeEventListener('scroll', aoRolar);
+        row = null; scroller = null;
+    }
+    function abrir(tr) {
+        var sc = scrollerDe(tr.closest('table'));
+        if (!sc) return;                 // tabela cabe inteira na tela: nada a rolar
+        fechar();
+        if (!bar) criar();
+        row = tr; scroller = sc;
+        tr.classList.add('rl-sel');
+        sc.addEventListener('scroll', aoRolar);
+        bar.style.display = 'flex';
+        posicionar();
+    }
+    document.addEventListener('click', function (e) {
+        var tr = e.target.closest && e.target.closest('.est-card tbody tr');
+        if (!tr) { if (bar && !bar.contains(e.target)) fechar(); return; }
+        // botões, links, nome editável etc. mantêm o comportamento deles
+        if (e.target.closest('a, button, input, select, textarea, label, .estruturada-nome, [onclick]')) return;
+        if (window.getSelection && String(window.getSelection()).length) return;     // selecionando texto
+        if (tr === row) { fechar(); return; }
+        abrir(tr);
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') fechar(); });
+    window.addEventListener('resize', posicionar);
 })();
 </script>
 

@@ -192,6 +192,7 @@
           <th class="col-num" title="Cotação atual de mercado do ticker">Prêmio</th>
           <th class="col-num" title="Lucro/prejuízo mark-to-market do braço: (Prêmio atual − PM) × qtd, ajustado por C/V — só se aplica a braços já existentes na estrutura">Lucro</th>
           <th class="col-num" title="Lucro do braço ÷ valor de entrada (PM × qtd)">Lucro %</th>
+          <th class="col-num" title="Ganho do dia do braço: qtd × variação do preço no dia (última cotação gravada), venda com o sinal invertido — só para braços já existentes na estrutura, quando a variação do dia já foi gravada (Atualizar Cotações)">G. Dia</th>
           <th class="col-num">Entrada</th>
           <th class="col-num" title="Pré-preenchida a partir do prêmio atual — pode ser editada com o valor real da transação">Saída</th>
           <th class="col-num" title="Volatilidade implícita — usada no cálculo de travas com vencimentos diferentes">VI %</th>
@@ -201,7 +202,7 @@
       <tbody id="mg-body"></tbody>
       <tfoot>
         <tr class="mg-tot">
-          <td colspan="13" style="text-align:right;">Total da operação</td>
+          <td colspan="14" style="text-align:right;">Total da operação</td>
           <td id="mg-tot-ent">—</td>
           <td id="mg-tot-sai">—</td>
           <td colspan="2"></td>
@@ -504,6 +505,7 @@ var OP_LEGS_DATA = [
   { legId: {{ l.id }}, ticker: {{ (l.ticker or '')|tojson }}, side: {{ (l.side or 'SELL')|tojson }},
     optType: {{ (l.opt_type or 'CALL')|tojson }}, qty: {{ l.quantity or 1 }},
     strike: {{ l.strike or 0 }}, premium: {{ l.entry_price or 0 }},
+    gdia: {{ gdia_by_leg.get(l.id)|tojson }},
     exp: {{ (l.expiration_date.isoformat() if l.expiration_date else '')|tojson }} }{{ ',' if not loop.last }}
   {% endfor %}
 ];
@@ -512,10 +514,12 @@ var OP_LEGS_DATA = [
   { legId: 'long', ticker: {{ (sp.leg_long_ticker or '')|tojson }}, side: 'BUY',
     optType: {{ ('PUT' if 'PUT' in sp.spread_type else 'CALL')|tojson }}, qty: {{ sp.quantity or 1 }},
     strike: {{ sp.leg_long_strike or 0 }}, premium: {{ sp.leg_long_price or 0 }},
+    gdia: {{ gdia_by_leg.get('long')|tojson }},
     exp: {{ (sp.expiration_date.isoformat() if sp.expiration_date else '')|tojson }} },
   { legId: 'short', ticker: {{ (sp.leg_short_ticker or '')|tojson }}, side: 'SELL',
     optType: {{ ('PUT' if 'PUT' in sp.spread_type else 'CALL')|tojson }}, qty: {{ sp.quantity or 1 }},
     strike: {{ sp.leg_short_strike or 0 }}, premium: {{ sp.leg_short_price or 0 }},
+    gdia: {{ gdia_by_leg.get('short')|tojson }},
     exp: {{ (sp.expiration_date.isoformat() if sp.expiration_date else '')|tojson }} }
 ];
 {% else %}
@@ -660,6 +664,7 @@ function novaLinha(tipo, origem) {
       +   (isStock ? ' title="Cotação buscada via OpLab"' : ' title="Preenchido ao escolher o strike"') + '></td>'
       + '<td class="leg-lucro mg-hint" title="Lucro/prejuízo mark-to-market: (Prêmio atual − PM) × qtd, ajustado por C/V">—</td>'
       + '<td class="leg-lucro-pct mg-hint" title="Lucro do braço ÷ valor de entrada (PM × qtd)">—</td>'
+      + '<td class="leg-gdia mg-hint" title="Ganho do dia: qtd × variação do preço no dia, ajustado por C/V">—</td>'
       + '<td class="leg-ent">—</td>'
       + '<td><input type="text" class="leg-sai" value="—" onchange="mgSaiEditada(this)"'
       +   ' title="Pré-preenchida a partir do prêmio atual — edite com o valor real da transação, se diferente"></td>'
@@ -1353,8 +1358,9 @@ window.mgRecalc = function () {
                 var pctCel = l._tr.querySelector('.leg-lucro-pct');
                 if (pctCel) {
                     var lp = lucro / (pmVal * l.qty) * 100;
-                    pctCel.innerHTML = '<span class="' + (lp >= 0 ? 'positive' : 'negative') + '">' + (lp >= 0 ? '+' : '−')
-                        + Math.abs(lp).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%</span>';
+                    var lpR = Math.round(lp * 10) / 10;      // positivo sem sinal; negativo com "−"; sem "−0,0"
+                    pctCel.innerHTML = '<span class="' + (lpR >= 0 ? 'positive' : 'negative') + '">' + (lpR < 0 ? '−' : '')
+                        + Math.abs(lpR).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%</span>';
                 }
             } else {
                 lucroCel.textContent = '—';
@@ -2110,6 +2116,11 @@ window.mgSalvarProducao = function () {
             tr.dataset.strikeOriginal = l.strike || 0;
             tr.dataset.expOriginal = l.exp || '';
             tr.dataset.typeOriginal = l.optType;
+            // G. Dia (calculado no servidor com a última cotação gravada)
+            var gdCel = tr.querySelector('.leg-gdia');
+            if (gdCel && l.gdia != null) {
+                gdCel.innerHTML = '<span class="' + (l.gdia >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(l.gdia) + '</span>';
+            }
             tr.querySelector('.leg-side').value = l.side;
             tr.querySelector('.leg-qty').value = l.qty;
             var tEl = tr.querySelector('.leg-ticker');

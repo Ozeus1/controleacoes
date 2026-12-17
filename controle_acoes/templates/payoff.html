@@ -778,6 +778,8 @@
                     <th style="padding:.45rem .6rem; text-align:right;">Lucro (R$)</th>
                     <th style="padding:.45rem .6rem; text-align:right;"
                         title="Lucro da perna ÷ valor de entrada da perna (preço de entrada × qtd): venda lucra quando a cotação cai, compra quando sobe">Lucro %</th>
+                    <th style="padding:.45rem .6rem; text-align:right;"
+                        title="Ganho do dia: qtd × variação do preço da perna no dia (venda: o sinal é invertido). Aparece após o próximo Atualizar Cotações quando a variação ainda não foi gravada">G. Dia</th>
                 </tr>
             </thead>
             <tbody id="legs-tbody">
@@ -851,10 +853,19 @@
                         style="padding:.4rem .6rem; text-align:right;">
                         {{ '+' if leg_pnl >= 0 else '-' }}R$ {{ "%.2f"|format(leg_pnl|abs)|replace('.', ',') }}
                     </td>
-                    <td class="leg-pct-cell {{ ('positive' if leg_pct >= 0 else 'negative') if leg_pct is not none else '' }}"
+                    <td class="leg-pct-cell {{ ('positive' if leg_pct|round(1) >= 0 else 'negative') if leg_pct is not none else '' }}"
                         style="padding:.4rem .6rem; text-align:right;">
-                        {% if leg_pct is not none %}{{ '+' if leg_pct >= 0 else '-' }}{{ "%.1f"|format(leg_pct|abs)|replace('.', ',') }}%{% else %}—{% endif %}
+                        {% if leg_pct is not none %}{{ leg_pct|pcts(1) }}%{% else %}—{% endif %}
                     </td>
+                    {% if leg.g_dia is not none %}
+                    <td class="leg-gdia-cell {{ 'positive' if leg.g_dia|round(2) >= 0 else 'negative' }}"
+                        style="padding:.4rem .6rem; text-align:right; white-space:nowrap;">
+                        {{ '+' if leg.g_dia|round(2) >= 0 else '-' }}R$ {{ "%.2f"|format(leg.g_dia|abs)|replace('.', ',') }}
+                    </td>
+                    {% else %}
+                    <td class="leg-gdia-cell" style="padding:.4rem .6rem; text-align:right; color:var(--text-secondary);"
+                        title="Sem a variação do dia desta perna — aparece após o próximo Atualizar Cotações">—</td>
+                    {% endif %}
                 </tr>
             {% endfor %}
             </tbody>
@@ -862,6 +873,18 @@
                 <tr style="font-weight:bold; background:var(--total-row-bg);">
                     <td colspan="9" style="padding:.5rem .6rem; text-align:right;">Saldo da montagem:</td>
                     <td id="tfoot-net" style="padding:.5rem .6rem; text-align:right;"></td>
+                    {# soma do G. Dia das pernas: basta uma perna sem variação para não mostrar total parcial #}
+                    {% set _gl = legs|map(attribute='g_dia')|list %}
+                    <td colspan="2" style="padding:.5rem .6rem; text-align:right; font-weight:600; color:var(--text-secondary);"
+                        title="Soma do ganho do dia das pernas">G. Dia total:</td>
+                    {% if _gl and none not in _gl %}
+                    {% set _gt = _gl|sum %}
+                    <td id="tfoot-gdia" class="{{ 'positive' if _gt|round(2) >= 0 else 'negative' }}" style="padding:.5rem .6rem; text-align:right; white-space:nowrap;">
+                        {{ '+' if _gt|round(2) >= 0 else '-' }}R$ {{ "%.2f"|format(_gt|abs)|replace('.', ',') }}
+                    </td>
+                    {% else %}
+                    <td id="tfoot-gdia" style="padding:.5rem .6rem; text-align:right; color:var(--text-secondary);">—</td>
+                    {% endif %}
                 </tr>
                 {% if roll_adjustment is defined and roll_adjustment %}
                 <tr style="font-weight:bold; background:rgba(15,23,42,.35);">

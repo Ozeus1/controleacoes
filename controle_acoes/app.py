@@ -1658,6 +1658,16 @@ def _gdia_leg(qty, cur, chg, sign):
         return None
 
 
+def _legs_gdia(legs):
+    """Acrescenta leg['g_dia'] (ganho do dia em R$) a cada perna das telas de payoff:
+    sinal × qtd × (cotação atual − fechamento anterior), com o fechamento anterior vindo da variação % do dia
+    (leg['daily_change']). None quando a perna não tem a variação."""
+    for l in legs:
+        l['g_dia'] = _gdia_leg(l.get('quantity'), l.get('current_price'), l.get('daily_change'),
+                               -1 if l.get('side') == 'SELL' else 1)
+    return legs
+
+
 def _gdia_soma(parcelas):
     """Soma o G. Dia das pernas; basta uma perna sem variação conhecida para não mostrar valor (evita total parcial)."""
     parcelas = list(parcelas)
@@ -4113,8 +4123,17 @@ def manejo_grafico():
     travas_abertas = OptionSpread.query.filter_by(user_id=current_user.id).order_by(
         OptionSpread.underlying_asset).all()
 
+    # G. Dia dos braços existentes (com a última cotação gravada — o "Prêmio" da tela muda com a fonte escolhida)
+    gdia_by_leg = {}
+    if op:
+        for _l in op.legs:
+            gdia_by_leg[_l.id] = _gdia_leg(_l.quantity, _l.current_price, _l.daily_change, -1 if _l.side == 'SELL' else 1)
+    elif sp:
+        gdia_by_leg['long'] = _gdia_leg(sp.quantity, sp.leg_long_current, sp.leg_long_chg, 1)
+        gdia_by_leg['short'] = _gdia_leg(sp.quantity, sp.leg_short_current, sp.leg_short_chg, -1)
+
     ranking_vol = _ranking_dropdown_rows(current_user.id)
-    return render_template('manejo_grafico.html', op=op, sp=sp, roll_adjustment=roll_adjustment,
+    return render_template('manejo_grafico.html', op=op, sp=sp, roll_adjustment=roll_adjustment, gdia_by_leg=gdia_by_leg,
                            roll_extrato=roll_extrato,
                            estruturas_abertas=estruturas_abertas, travas_abertas=travas_abertas,
                            selic=_selic(), ranking_vol=ranking_vol)
@@ -21596,6 +21615,7 @@ def payoff_spread(id):
             'strike':           sp.leg_long_strike,
             'entry_price':      sp.leg_long_price,
             'current_price':    sp.leg_long_current,
+            'daily_change':     sp.leg_long_chg,
             'expiration_date':  exp_str,
             'leg_ref':          f'spread_long:{sp.id}',
         },
@@ -21607,6 +21627,7 @@ def payoff_spread(id):
             'strike':           sp.leg_short_strike,
             'entry_price':      sp.leg_short_price,
             'current_price':    sp.leg_short_current,
+            'daily_change':     sp.leg_short_chg,
             'expiration_date':  exp_str,
             'leg_ref':          f'spread_short:{sp.id}',
         },
@@ -21618,6 +21639,7 @@ def payoff_spread(id):
     import json as _json
     roll_adjustment, roll_history = _spread_roll_adjustment(sp)
     _legs_com_teorico(legs, sp.underlying_asset, und_price, _pf, 4 if _modo_mt5(current_user.id) else 15)
+    _legs_gdia(legs)
     return render_template('payoff.html',
                            obs_kind='spread', obs_id=sp.id, obs_text=sp.obs or '',
                            pop_save_url=url_for('save_payoff_pop', kind='spread', id=sp.id),
@@ -21653,6 +21675,7 @@ def payoff_estruturada(id):
             'strike':           leg.strike,
             'entry_price':      leg.entry_price,
             'current_price':    leg.current_price,
+            'daily_change':     None if getattr(op, 'intl', False) else leg.daily_change,   # Tastytrade: prêmios manuais
             'expiration_date':  leg.expiration_date.strftime('%Y-%m-%d') if leg.expiration_date else '',
             'leg_ref':          f'structured:{leg.id}',
         }
@@ -21684,6 +21707,7 @@ def payoff_estruturada(id):
     import json as _json
     if not getattr(op, 'intl', False):
         _legs_com_teorico(legs, op.underlying_asset, und_price, _pf, 4 if _modo_mt5(current_user.id) else 15)
+    _legs_gdia(legs)
     return render_template('payoff.html',
                            obs_kind='estruturada', obs_id=op.id, obs_text=op.obs or '',
                            pop_save_url=url_for('save_payoff_pop', kind='estruturada', id=op.id),
@@ -21773,6 +21797,7 @@ def payoff_option(id):
                 'strike':          0,
                 'entry_price':     asset.avg_price,
                 'current_price':   asset.current_price or 0,
+                'daily_change':    asset.daily_change,
                 'expiration_date': '',
                 'leg_ref':         f'asset:{asset.id}',
             })
@@ -21785,6 +21810,7 @@ def payoff_option(id):
         'strike':          opt.strike_price,
         'entry_price':     opt.sale_price,
         'current_price':   opt.current_option_price or 0,
+        'daily_change':    opt.daily_change,
         'expiration_date': opt.expiration_date.strftime('%Y-%m-%d') if opt.expiration_date else '',
         'leg_ref':         f'option:{opt.id}',
     })
@@ -21801,6 +21827,7 @@ def payoff_option(id):
 
     import json as _json
     _legs_com_teorico(legs, opt.underlying_asset, und_price, _pf, 4 if _modo_mt5(current_user.id) else 15)
+    _legs_gdia(legs)
     return render_template('payoff.html',
                            obs_kind='option', obs_id=opt.id, obs_text=opt.obs or '',
                            title=f"{titles.get(ot, 'Opção')} — {opt.ticker}",

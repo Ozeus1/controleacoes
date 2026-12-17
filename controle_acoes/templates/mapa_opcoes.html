@@ -36,6 +36,9 @@
 .mo-exp-item:hover{background:rgba(148,163,184,.12);}
 .mo-exp-item input{margin:0;cursor:pointer;}
 .mo-exp-item.sel{background:rgba(37,99,235,.18);}
+.mo-exp-acoes{display:flex;gap:.4rem;padding:.2rem .5rem .4rem;}
+.mo-exp-acoes button{flex:1;background:var(--hover-bg);color:var(--text-primary);cursor:pointer;
+  border:1px solid var(--border-color);border-radius:4px;padding:.2rem .4rem;font-size:.75rem;}
 
 #mo-loading{display:none;padding:2rem;text-align:center;color:var(--text-secondary);}
 #mo-error{display:none;color:#f87171;padding:1rem;background:rgba(239,68,68,.08);
@@ -548,16 +551,39 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
     if(!vencsDisponiveis.length){ elExpBtnTxt.textContent='— sem vencimentos —'; return; }
     if(!expSelecionados.length){ elExpBtnTxt.textContent='Selecione…'; return; }
     if(expSelecionados.length===1){ elExpBtnTxt.textContent=dataBR(expSelecionados[0]); return; }
-    elExpBtnTxt.textContent=expSelecionados.length+' vencimentos selecionados';
+    elExpBtnTxt.textContent=expSelecionados.length+' vencimentos';
+  }
+  // Seleção inicial: os 4 próximos mensais e todos os semanais até o último
+  // deles. Conta meses, e não datas marcadas (M): com vencimento diário
+  // (índice), mais de uma data cai perto da 3ª sexta do mesmo mês.
+  function vencsPadrao(vs){
+    var meses=[], ultimo=null;
+    vs.slice().sort().forEach(function(v){
+      if(!isVencMensal(v)) return;
+      var m=v.slice(0,7);
+      if(meses.indexOf(m)<0){ if(meses.length===4) return; meses.push(m); }
+      ultimo=v;
+    });
+    return ultimo ? vs.filter(function(v){ return v<=ultimo; }) : vs.slice(0,1);
   }
   function renderExpPanel(){
-    elExpPanel.innerHTML=vencsDisponiveis.map(function(v){
+    elExpPanel.innerHTML=
+      '<div class="mo-exp-acoes"><button type="button" data-acao="padrao" title="4 próximos mensais e os semanais até eles">Padrão</button>'+
+      '<button type="button" data-acao="limpar" title="Desmarca todos">Limpar</button></div>'+
+      vencsDisponiveis.map(function(v){
       var marcado=expSelecionados.indexOf(v)>=0;
       return '<label class="mo-exp-item'+(marcado?' sel':'')+'" data-v="'+v+'">'+
         '<input type="checkbox" data-v="'+v+'" '+(marcado?'checked':'')+'>'+
         '<span>'+labelVenc(v)+'</span></label>';
     }).join('');
   }
+  elExpPanel.addEventListener('click', function(ev){
+    var b=ev.target.closest('button[data-acao]'); if(!b) return;
+    ev.stopPropagation();       // o painel é redesenhado: sem isto o clique fecharia a lista
+    expSelecionados = b.dataset.acao==='padrao' ? vencsPadrao(vencsDisponiveis) : [];
+    renderExpPanel();
+    atualizaTextoExpBtn();
+  });
   elExpPanel.addEventListener('change', function(ev){
     var chk=ev.target.closest('input[type=checkbox]'); if(!chk) return;
     var v=chk.dataset.v, idx=expSelecionados.indexOf(v);
@@ -590,7 +616,7 @@ table.mo-tab tr:hover{background:rgba(37,99,235,.12);}
         var vs=res.j.vencimentos||[];
         vencsDisponiveis=vs;
         if(!vs.length){ atualizaTextoExpBtn(); return; }
-        expSelecionados=[vs[0]];    // padrão: o vencimento mais próximo, como antes
+        expSelecionados=vencsPadrao(vs);
         renderExpPanel();
         atualizaTextoExpBtn();
       })

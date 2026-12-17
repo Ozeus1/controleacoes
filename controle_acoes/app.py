@@ -11177,10 +11177,12 @@ def _smile_iv(itens, r_cont):
     """Curva de volatilidade implícita de UM vencimento: função K -> IV.
 
     A IV sai do preço da opção, e não do campo 'impliedVolatility' da BRAPI:
-    conferido em PETR4 (seis pregões, 09 a 16/12/2026), perto do dinheiro ela
-    publica ~40% nas CALLs e ~18% nas PUTs, como se o ativo valesse uns 3%
-    menos, enquanto os preços dão 28-30% dos dois lados e respeitam a
-    paridade. Além disso quase toda PUT dentro do dinheiro vem sem IV.
+    ela desconta do ativo o dividendo previsto até o vencimento (o campo
+    'dividendYield'), mas na B3 o strike é ajustado pelos proventos e o prêmio
+    não embute esse desconto. Conferido em PETR4 (dezembro/2026): com
+    provento previsto, ela publica ~40% nas CALLs e ~18% nas PUTs, e os
+    preços dão 28-30% dos dois lados; sem provento, os números coincidem.
+    Além disso, nesses casos quase toda PUT dentro do dinheiro vem sem IV.
 
     Usa uma IV só por strike para CALL e PUT, tirada da ponta fora do
     dinheiro (a que tem valor de tempo para medir). Com IVs diferentes, um
@@ -11332,77 +11334,147 @@ def _gex_curva(series, spot, pontos=90, faixa=0.30):
     return curva, flip, mx, mn
 
 
-def _gama_series_fut(posicoes, precos_por_symbol, spot, T, r_cont, fator=1.0):
-    """Monta a lista de séries para GEX a partir de /positions + /chain de
-    futuros (IND/DOL) — usado tanto no vencimento principal quanto nos
-    'próximos' dos Jumba Walls. A IV sai do preço de tela de cada série
-    (o /analytics da BRAPI não calcula gregas para esse mercado).
+def _fut_historico(symbol, ate, uid):
+    """{data ISO: (fechamento, ajuste)} do contrato futuro até `ate`.
 
-    No índice, boa parte das CALLs (mesmo líquidas) tem 'close' desatualizado
-    e devolve IV degenerada, enquanto a PUT do mesmo strike costuma ter preço
-    são — confirmado comparando as duas: quando a call falha, o smile da put
-    naquele strike é coerente. Put e call do mesmo strike/vencimento
-    compartilham a mesma superfície de vol (paridade put-call), então a IV
-    da ponta que falhou usa a da oposta como proxy antes de descartar.
-
-    No dólar (DOL/WDO) é outro problema: 'close' vem nulo em quase toda a
-    cadeia (só 3 de 172 séries, no dia conferido) — a B3 publica 'close'
-    normalmente para índice, mas para moeda o campo populado é
-    'referencePrice' (o preço teórico/ajuste do dia), presente em 100% das
-    séries no mesmo teste. Sem esse fallback, praticamente toda a cadeia de
-    DOL era descartada por falta de preço, não por IV ruim.
-
-    `fator` converte o strike bruto (referenciado ao ativo à vista) para a
-    escala do futuro usado como `spot` — precisa ser aplicado antes do
-    cálculo de IV, senão strike e spot ficam em escalas diferentes dentro
-    do próprio Black-Scholes (não é só um problema de exibição das paredes).
+    O /futures/quote só devolve o último dia; para uma data passada o preço
+    tem de vir do /historical.
     """
-    def _iv_de(K, side, s):
-        px = s.get('close') or s.get('referencePrice')
-        if not px or px <= 0:
-            return None
+    fim = date.fromisoformat(ate)
+    d, _e = _brapi_fut_get('/historical', {
+        'symbol': symbol, 'startDate': (fim - timedelta(days=15)).isoformat(),
+        'endDate': ate}, uid)
+    out = {}
+    for h in ((d or {}).get('future') or {}).get('history') or []:
         try:
-            iv = _implied_vol(spot, K, T, r_cont, float(px), side == 'call')
-        except Exception:
-            return None
-        return iv if (iv and 0.02 <= iv <= 3.0) else None
-
-    # Indexa os preços de tela por (strike, lado) para achar a ponta oposta
-    # (strike bruto, ainda não convertido — casa com o K0 abaixo).
-    por_strike_lado = {}
-    for sym, s in (precos_por_symbol or {}).items():
-        K0 = s.get('strike')
-        sd0 = (s.get('side') or '').lower()
-        if K0 is not None and sd0 in ('call', 'put'):
-            por_strike_lado[(round(float(K0), 2), sd0)] = s
-
-    out = []
-    for o in posicoes or []:
-        sym = (o.get('symbol') or '').upper()
-        s = precos_por_symbol.get(sym) or {}
-        Kbruto = o.get('strike')
-        oi = o.get('openInterest') or 0
-        if not Kbruto or oi <= 0:
+            dia = (datetime(1970, 1, 1) + timedelta(seconds=int(h['date']))).date().isoformat()
+            fech, aj = float(h.get('close') or 0), float(h.get('settlement') or 0)
+        except (KeyError, TypeError, ValueError):
             continue
-        Kbruto = float(Kbruto)
-        K = Kbruto * fator
-        side = (o.get('side') or '').lower()
-        if side not in ('call', 'put'):
-            continue
-
-        iv = _iv_de(K, side, s)
-        if iv is None:
-            oposto = 'put' if side == 'call' else 'call'
-            s_op = por_strike_lado.get((round(Kbruto, 2), oposto))
-            if s_op:
-                iv = _iv_de(K, oposto, s_op)
-        if iv is None:
-            continue
-
-        out.append({'side': side, 'K': K, 'T': T, 'iv': iv,
-                    'oi': oi, 'lote': int(o.get('allocationRoundLot') or 1),
-                    'r': r_cont})
+        if dia <= ate and (fech > 0 or aj > 0):
+            out[dia] = (fech or aj, aj or fech)
     return out
+
+
+def _fut_carrego(hist, exp, hist2, exp2, dia):
+    """Taxa contínua entre dois vencimentos do futuro, pelos ajustes do dia.
+
+    No índice é o juro; no dólar, a diferença entre o juro e o cupom.
+    Devolve None se faltar ajuste ou o número não fizer sentido.
+    """
+    try:
+        a, b = hist[dia][1], hist2[dia][1]
+        prazo = (date.fromisoformat(exp2) - date.fromisoformat(exp)).days / 365.0
+        c = math.log(b / a) / prazo
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    return c if -0.05 <= c <= 0.30 else None
+
+
+def _fut_mult(symbol):
+    """R$ por ponto de cada unidade do open interest da opção.
+
+    Índice: a B3 cota o prêmio por lote de 100 (fator de cotação 100 no
+    arquivo de cotações), então cada unidade vale R$ 0,01 por ponto. Dólar:
+    contrato de US$ 50 mil cotado em R$ por US$ 1.000, R$ 50 por ponto;
+    o mini (WDO), de US$ 10 mil, R$ 10.
+    """
+    s = (symbol or '').upper()
+    return 10.0 if s.startswith('WDO') else 50.0 if s.startswith('DOL') else 0.01
+
+
+def _smile_fut(cadeia, exp, hist, data_ref, fator, carrego, r_cont):
+    """_smile_iv para as opções de índice e dólar, na escala do futuro.
+
+    A BRAPI não calcula gregas para esse mercado; a IV sai do preço da
+    série. No dólar o 'close' vem nulo em quase tudo e o preço bom é o
+    'referencePrice' (prêmio de referência da B3, em todas as séries); no
+    índice é o contrário.
+
+    Strike E prêmio vão multiplicados por `fator`: se só o strike sobe, a
+    opção dentro do dinheiro fica abaixo do valor intrínseco e perde a IV.
+    O futuro entra pelo ajuste do dia de cada preço, e o termo levado ao
+    vencimento da opção pelo `carrego` do próprio futuro: no dólar, usar a
+    Selic inteira dava 9% na CALL e 18% na PUT do mesmo strike, quando as
+    duas valem 14,3%.
+    """
+    limite = (date.fromisoformat(data_ref) - timedelta(days=5)).isoformat()
+    itens = []
+    for s in (cadeia or {}).get('series') or []:
+        try:
+            dia = data_ref
+            if s.get('date'):            # carimbo unix à meia-noite de Brasília
+                dia = (datetime(1970, 1, 1)
+                       + timedelta(seconds=int(s['date']) - 10800)).date().isoformat()
+            px = float(s.get('referencePrice') or s.get('close') or 0)
+            T = (date.fromisoformat(exp) - date.fromisoformat(dia)).days / 365.0
+            if px <= 0 or T <= 0 or not limite <= dia <= data_ref or dia not in hist:
+                continue
+            itens.append({'side': s.get('side'), 'strike': float(s['strike']) * fator,
+                          'optionPrice': px * fator, 'timeToExpirationYears': T,
+                          'underlyingPrice': hist[dia][1] * math.exp((carrego - r_cont) * T)})
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return _smile_iv(itens, r_cont)
+
+
+def _gama_cadeia_fut(dados, hist, data_ref, spot, fator, carrego, r_cont):
+    """Séries para o GEX de índice e dólar: ({venc: [série]}, nº sem preço).
+
+    dados: {venc: (posições, resposta do /chain)}. O 'oi' de cada série já
+    sai em R$ por ponto (_fut_mult), descontado o fator de escala do strike,
+    para _gex_curva e _gex_walls devolverem reais.
+    """
+    ref = date.fromisoformat(data_ref)
+    prazo = {}
+    for x in dados:
+        dias = (date.fromisoformat(x) - ref).days
+        if dias > 0:                 # no próprio dia do vencimento já virou pó
+            prazo[x] = dias / 365.0
+    smiles = {x: _smile_fut(dados[x][1], x, hist, data_ref, fator, carrego, r_cont)
+              for x in prazo}
+    com = [x for x in prazo if smiles[x]]
+    if not com:
+        return {}, 0
+    out, sem_preco = {}, 0
+    for x, T in prazo.items():
+        f = smiles[x]
+        if not f:
+            viz = min(com, key=lambda y: abs(prazo[y] - T))
+            iv0 = smiles[viz](spot * math.exp(carrego * prazo[viz]))
+            f = lambda _k, _iv=iv0: _iv
+            sem_preco += 1
+        desc = math.exp((carrego - r_cont) * T) / fator
+        lista = []
+        for o in dados[x][0] or []:
+            K, oi = float(o.get('strike') or 0) * fator, int(o.get('openInterest') or 0)
+            side = (o.get('side') or '').lower()
+            if K > 0 and oi > 0 and side in ('call', 'put'):
+                lista.append({'side': side, 'K': K, 'T': T, 'iv': f(K), 'r': carrego,
+                              'oi': oi * _fut_mult(o.get('symbol')) * desc})
+        if lista:
+            out[x] = lista
+    return out, sem_preco
+
+
+def _gex_no_preco(series, spot):
+    """GEX líquido no preço exato (o ponto da curva mais perto fica a até
+    0,3% de distância, e ela é íngreme perto do vencimento)."""
+    return round(sum((1 if o['side'] == 'call' else -1)
+                     * (_bs_gamma(spot, o['K'], o['T'], o['r'], o['iv']) or 0.0)
+                     * o['oi'] * spot * spot * 0.01 for o in series), 2)
+
+
+def _gex_relevantes(itens, peso):
+    """Tira os strikes com gama irrelevante: com a cadeia inteira são
+    centenas de colunas, e as que importam viravam riscos de 1 pixel."""
+    corte = 0.005 * max((peso(i) for i in itens), default=0)
+    return [i for i in itens if peso(i) >= corte]
+
+
+def _peso_wall(w):
+    return max(w['call_atual'] + w['call_proximo'] + w['call_demais'],
+               w['put_atual'] + w['put_proximo'] + w['put_demais'])
 
 
 def _gex_walls(series, spot, faixa=0.30):
@@ -12337,24 +12409,12 @@ def api_market_gamma(ticker):
     # grupos usam o vencimento mais próximo do calendário como referência.
     walls = _gex_walls(series_walls, spot)
 
-    # Strikes com gama irrelevante só afinam as barras: com a cadeia inteira
-    # são quase 500 colunas, e as que importam viravam riscos de 1 pixel.
-    def _relevantes(itens, peso):
-        corte = 0.005 * max((peso(i) for i in itens), default=0)
-        return [i for i in itens if peso(i) >= corte]
-    lista_par = _relevantes(lista_par, lambda p: max(p['call'], -p['put']))
-    walls = _relevantes(walls, lambda w: max(
-        w['call_atual'] + w['call_proximo'] + w['call_demais'],
-        w['put_atual'] + w['put_proximo'] + w['put_demais']))
+    lista_par = _gex_relevantes(lista_par, lambda p: max(p['call'], -p['put']))
+    walls = _gex_relevantes(walls, _peso_wall)
 
     # Gama atual (no spot) e Gamma Score: quão longe do zero a curva está,
     # em desvios-padrão da própria curva — dá noção de regime.
-    # Calculado no preço exato: o ponto da curva mais perto dele fica a até
-    # 0,3% de distância, e a curva é íngreme perto do vencimento.
-    gama_atual = {'total': round(sum(
-        (1 if o['side'] == 'call' else -1)
-        * (_bs_gamma(spot, o['K'], o['T'], o['r'], o['iv']) or 0.0)
-        * o['oi'] * spot * spot * 0.01 for o in series), 2)}
+    gama_atual = {'total': _gex_no_preco(series, spot)}
     score = None
     try:
         vals = [c['total'] for c in curva]
@@ -12402,12 +12462,10 @@ def api_market_gamma(ticker):
 # 20 req/min e uma chamada por pregão estouraria esse limite em ranges
 # longos).
 #
-# Gamma e Theta NÃO usam os campos brutos da BRAPI: o mesmo problema já
-# mapeado em _smile_iv (campos nulos/inconsistentes em parte das
-# séries) se aplica aqui, então ambos são recalculados localmente via
-# Black-Scholes (_bs_greeks) a partir da IV histórica retornada —
-# conferido manualmente que o Theta bate (~2% de diferença), e o Gamma
-# bruto da BRAPI diverge sistematicamente do BS padrão.
+# Gamma, Theta e a própria IV NÃO usam os campos da BRAPI: a IV publicada
+# tem o viés descrito em _smile_iv quando há provento previsto até o
+# vencimento, e nesses trechos as bandas saíam ~27% largas demais. A IV sai
+# do prêmio do dia ('optionPrice') e as gregas, de _bs_greeks com ela.
 
 @app.route('/walls')
 @login_required
@@ -12452,10 +12510,10 @@ def api_bgt_bands(ticker):
 
     Query: days = 30 (padrão, 1 mês) a 730 (24 meses). Mínimo de 1 mês: com
     janelas menores o "ciclo vigente" às vezes usa um strike ATM escolhido
-    há muitas semanas, e conforme o preço se afasta dele a BRAPI para de
-    convergir a IV dessa série ("iv_not_converged") — os dias mais recentes
-    ficariam sem dado. Com 1 mês o strike ATM tende a ter sido escolhido
-    recentemente o bastante para não esbarrar nisso.
+    há muitas semanas, e conforme o preço se afasta dele o prêmio deixa de
+    ter valor de tempo para medir a IV — os dias mais recentes ficariam sem
+    dado. Com 1 mês o strike ATM tende a ter sido escolhido recentemente o
+    bastante para não esbarrar nisso.
     """
     t = (ticker or '').strip().upper()
     if not t:
@@ -12528,11 +12586,19 @@ def api_bgt_bands(ticker):
         out = {}
         for a in ((hist or {}).get('option') or {}).get('analytics') or []:
             dt = a.get('date')
-            # Só entra se a IV convergiu naquele dia — quando o preço se
-            # afasta muito do strike a BRAPI para de calcular a IV
-            # ("iv_not_converged"), e sem esse filtro o buraco ficaria
+            # Só entra se o prêmio do dia permite medir a IV — quando o
+            # preço se afasta muito do strike (ou no próprio vencimento)
+            # não sobra valor de tempo, e sem esse filtro o buraco ficaria
             # mascarado com um dia "presente" mas sem dado utilizável.
-            if not dt or a.get('impliedVolatility') is None:
+            try:
+                S, T = float(a.get('underlyingPrice') or 0), float(a.get('timeToExpirationYears') or 0)
+                px = float(a.get('optionPrice') or 0)
+                if not dt or S <= 0 or T <= 0 or px < 0.02:
+                    continue
+                iv = _implied_vol(S, float(strike), T, r_cont, px, True)
+            except (TypeError, ValueError):
+                continue
+            if not (0.05 <= iv <= 3.0):
                 continue
             # As entradas diárias de /analytics/history não trazem 'strike'
             # (só o objeto 'option' pai tem) — carimba aqui, porque quando o
@@ -12541,6 +12607,7 @@ def api_bgt_bands(ticker):
             # não de um único valor fixo para a série toda.
             a = dict(a)
             a['strike'] = strike
+            a['iv'] = iv
             out[dt] = a
         return out, None
 
@@ -12554,8 +12621,8 @@ def api_bgt_bands(ticker):
 
         # O strike ATM escolhido no início do ciclo pode ficar muito
         # ITM/OTM se o preço andar bastante dentro do próprio ciclo — a
-        # BRAPI para de convergir a IV dessa série a partir de certo ponto
-        # ("iv_not_converged"), deixando os dias mais recentes sem dado
+        # partir de certo ponto o prêmio não tem mais valor de tempo para
+        # medir a IV, deixando os dias mais recentes sem dado
         # utilizável mesmo que a opção ainda exista. Isso só importa para
         # o CICLO VIGENTE (exp ainda não venceu): nos ciclos já fechados
         # o vencimento "resolve" a janela inteira, então correr atrás de
@@ -12604,7 +12671,7 @@ def api_bgt_bands(ticker):
             try:
                 dt = a.get('date')
                 S  = float(a.get('underlyingPrice') or 0)
-                iv = a.get('impliedVolatility')
+                iv = a.get('iv')
                 T  = float(a.get('timeToExpirationYears') or 0)
                 K  = float(a.get('strike') or option.get('strike') or 0)
                 is_call = (a.get('side') or option.get('side') or 'call').lower() == 'call'
@@ -13346,22 +13413,33 @@ def api_trader_futuros(ativo):
     exp = (request.args.get('exp') or '').strip()
     data_pos = (request.args.get('data') or '').strip()
     modo_walls = (request.args.get('walls') or 'todos').strip().lower()
-    if not exp:
-        return jsonify({'error': 'Informe o vencimento.'}), 400
+    try:
+        date.fromisoformat(exp)
+        if data_pos:
+            date.fromisoformat(data_pos)
+    except ValueError:
+        return jsonify({'error': 'Informe o vencimento e uma data válida.'}), 400
 
     uid = current_user.id
+    avisos = []
 
     # ── Posições do dia ──────────────────────────────────────────────
-    par = {'underlying': cfg['opt'], 'expirationDate': exp}
-    if data_pos:
-        par['date'] = data_pos
-    pos, err = _brapi_opt_get('/positions', par, uid)
+    # O topo da resposta traz a data pedida (ou a de hoje em UTC), não a das
+    # posições; e, sem data, a BRAPI omite séries paradas. Repetir com a data
+    # real resolve os dois.
+    par_pos = {'underlying': cfg['opt'], 'expirationDate': exp}
+    pos, err = _brapi_opt_get('/positions', dict(
+        par_pos, **({'date': data_pos} if data_pos else {})), uid)
     if err:
         return jsonify({'error': err}), 502
-    atuais = (pos or {}).get('positions') or []
+    data_oi = _oi_data_real(pos)
+    if data_oi and data_oi != data_pos:
+        pos2, _e2 = _brapi_opt_get('/positions', dict(par_pos, date=data_oi), uid)
+        if (pos2 or {}).get('positions'):
+            pos = pos2
+    atuais = _oi_vigentes(pos, data_oi)
     if not atuais:
         return jsonify({'error': f'Sem posições em aberto para {a} em {exp}.'}), 404
-    data_ref = (pos or {}).get('date')
 
     # ── Contrato futuro: preço de referência e multiplicador ─────────
     # Vencimentos de opções não têm um contrato futuro próprio (as
@@ -13381,12 +13459,26 @@ def api_trader_futuros(ativo):
     # O minicontrato é a referência exibida (é o mais negociado); sem ele,
     # cai no contrato cheio.
     alvo = c_mini or c_cheio
-    spot = None
-    if alvo:
+    # O pregão do preço: o último do futuro até a data pedida. É depois dele
+    # que os Walls valem (o OI costuma ser do pregão anterior).
+    limite = min(data_pos or '9999', now_brt().date().isoformat())
+    hist = _fut_historico(alvo['symbol'], limite, uid) if alvo else {}
+    data_ref = max(hist) if hist else (data_pos or data_oi)
+    spot, ajuste = hist.get(data_ref) or (None, None)
+    if alvo and not hist and not data_pos:
         q, _eq = _brapi_fut_get('/quote', {'symbols': alvo['symbol']}, uid)
         for x in (q or {}).get('quotes') or []:
             spot = x.get('close') or x.get('settlement') or x.get('referencePrice')
+            ajuste = x.get('settlement') or spot
+            hist = {data_ref: (spot, ajuste)} if spot else {}
             break
+    if not spot:
+        avisos.append('Sem preço do contrato futuro nessa data: o gama não pôde ser calculado.')
+
+    try:
+        r_cont = math.log(1 + _selic() / 100.0)
+    except Exception:
+        r_cont = math.log(1.145)
 
     # ── Fator de conversão dos strikes para a escala do futuro ───────
     # As opções de IND/DOL são referenciadas ao ativo à vista (IBOV/dólar
@@ -13397,36 +13489,43 @@ def api_trader_futuros(ativo):
     # (ex.: um muro real em 213.000 do futuro aparece plotado em 210.000).
     # Convertido = strike_bruto × (spot_futuro / preço_à_vista no dia).
     #
-    # O proxy à vista de DOL (USDBRL=X) vem em R$/US$ (ex.: 5,09), mas o
-    # strike das opções de DOL já é cotado em "pontos" (5150 ≈ 5156 do
-    # WDOV26, ou seja, R$/US$ × 1000) — sem escalar o preço à vista por
-    # esse mesmo fator antes de dividir, o fator de conversão saía ~1000x
-    # maior do que devia e inflava todos os strikes (regressão encontrada
-    # comparando com o Jumba: strikes saíam como 4.977.162,65 em vez de
-    # ~5.100). Índice não tem esse problema — IBOV à vista já é cotado na
-    # mesma escala de pontos que as opções e o futuro.
-    _UNIDADE_CASH = {'IND': 1, 'DOL': 1000}
-    fator_strike = 1.0
-    proxy = _WALLS_PROXY.get(a)
-    if spot and proxy and data_ref:
-        cash, _ecash = _brapi_quote_candles_5m(proxy, 95, uid)
-        if cash:
-            try:
-                alvo_d = datetime.strptime(data_ref, '%Y-%m-%d').date()
-                melhor = None
-                for c in (cash.get('historicalDataPrice') or []):
-                    ts = c.get('date')
-                    px = c.get('close')
-                    if not ts or not px:
-                        continue
-                    d_c = datetime.utcfromtimestamp(ts).date()
-                    if d_c <= alvo_d and (melhor is None or d_c > melhor[0]):
-                        melhor = (d_c, float(px))
-                if melhor and melhor[1] > 0:
-                    cash_px = melhor[1] * _UNIDADE_CASH.get(a, 1)
-                    fator_strike = spot / cash_px
-            except Exception:
-                fator_strike = 1.0
+    # No índice, o à vista é o último candle do IBOV no MESMO pregão, contra
+    # o ajuste do futuro (as duas pontas são do fim da tarde). No dólar, o
+    # USDBRL=X é um câmbio de 24h que não fecha junto com a B3 e dava fator
+    # abaixo de 1 (o futuro valendo menos que o à vista); ali o à vista sai
+    # dos ajustes de dois vencimentos do próprio futuro.
+    seguinte = next((c for c in (minis if c_mini else contratos)
+                     if alvo and c['exp'] and alvo['exp'] and c['exp'] > alvo['exp']), None)
+    carrego, fator_strike = None, None
+    if spot:
+        prazo_alvo = max((date.fromisoformat(alvo['exp']) - date.fromisoformat(data_ref)).days, 0) / 365.0
+        if seguinte:
+            carrego = _fut_carrego(hist, alvo['exp'],
+                                   _fut_historico(seguinte['symbol'], limite, uid),
+                                   seguinte['exp'], data_ref)
+        if a == 'IND':
+            dias_atras = (now_brt().date() - date.fromisoformat(data_ref)).days + 3
+            cash, _ecash = _brapi_quote_candles_5m(_WALLS_PROXY[a], dias_atras, uid)
+            ult = None
+            for c in (cash or {}).get('historicalDataPrice') or []:
+                ts, px = c.get('date'), c.get('close')
+                if ts and px and (ult is None or ts > ult[0]) and (
+                        datetime(1970, 1, 1) + timedelta(seconds=int(ts) - 10800)
+                        ).date().isoformat() == data_ref:
+                    ult = (ts, float(px))
+            if ult:
+                f = ajuste / ult[1]
+                # Longe do custo de carregar até o vencimento, é dado trocado.
+                if abs(math.log(f) - (carrego if carrego is not None else r_cont) * prazo_alvo) <= 0.015:
+                    fator_strike = f
+        if fator_strike is None and carrego is not None:
+            fator_strike = math.exp(carrego * prazo_alvo)
+        if carrego is None:
+            carrego = r_cont if a == 'IND' else r_cont / 2
+    if fator_strike is None:
+        fator_strike = 1.0
+        if spot:
+            avisos.append('Sem preço à vista nessa data: os strikes estão na escala original da B3.')
 
     # ── Base para as "Mudanças": snapshot anterior com conteúdo distinto
     def _assin(lst):
@@ -13434,8 +13533,8 @@ def api_trader_futuros(ativo):
 
     base_map, data_base = {}, None
     try:
-        cursor = datetime.strptime(data_ref, '%Y-%m-%d').date()
-    except Exception:
+        cursor = date.fromisoformat(data_oi)
+    except (TypeError, ValueError):
         cursor = date.today()
     sig_atual = _assin(atuais)
     tent = 0
@@ -13450,28 +13549,37 @@ def api_trader_futuros(ativo):
         lst = (cand or {}).get('positions') or []
         if ce or not lst:
             continue
-        sc = _assin(lst)
-        comuns = set(sc) & set(sig_atual)
-        if comuns and all(sc[s] == sig_atual[s] for s in comuns):
-            continue           # snapshot republicado, não é pregão anterior
-        base_map = {(o.get('symbol') or '').upper(): o for o in lst}
-        data_base = (cand or {}).get('date')
+        real = _oi_data_real(cand)
+        if any(o.get('openInterestDate') for o in lst):
+            if data_oi and real >= data_oi:
+                continue
+        else:                  # sem a data do OI, só o conteúdo denuncia a repetição
+            sc = _assin(lst)
+            comuns = set(sc) & set(sig_atual)
+            if comuns and all(sc[s] == sig_atual[s] for s in comuns):
+                continue
+        data_base = real
+        base_map = {(o.get('symbol') or '').upper(): o for o in _oi_vigentes(cand, real)}
         break
 
     # ── Agrega por strike (convertido p/ escala do futuro, ver fator_strike) ──
     ag = {}
-    for o in atuais:
-        k = o.get('strike')
-        if k is None:
+    # Série que existia na base e saiu do arquivo entra zerada: é posição encerrada.
+    presentes = {(o.get('symbol') or '').upper() for o in atuais}
+    encerradas = [dict(o, openInterest=0, coveredQuantity=0, blockedQuantity=0,
+                       uncoveredQuantity=0)
+                  for sym, o in base_map.items() if sym not in presentes]
+    for o in atuais + encerradas:
+        k0 = o.get('strike')
+        if k0 is None:
             continue
-        k = round(float(k) * fator_strike, 3)
+        k = round(float(k0) * fator_strike, 3)
         side = (o.get('side') or '').lower()
         oi = o.get('openInterest') or 0
         sym = (o.get('symbol') or '').upper()
-        ant = (base_map.get(sym) or {}).get('openInterest')
-        var = (oi - ant) if (ant is not None) else 0
+        var = (oi - ((base_map.get(sym) or {}).get('openInterest') or 0)) if base_map else 0
 
-        d = ag.setdefault(k, {'strike': k, 'call': 0, 'put': 0,
+        d = ag.setdefault(k, {'strike': k, 'orig': float(k0), 'call': 0, 'put': 0,
                               'var_call': 0, 'var_put': 0,
                               'cob': 0, 'trav': 0, 'desc': 0})
         if side == 'call':
@@ -13491,94 +13599,69 @@ def api_trader_futuros(ativo):
     oi_call = sum(b['call'] for b in barras)
     oi_put = sum(b['put'] for b in barras)
 
-    # ── Gama: a BRAPI não calcula gregas para índice (analytics vem com
-    # underlyingPrice/IV/gamma nulos), então a IV sai do preço de tela da
-    # própria série e o gama é calculado por Black-Scholes aqui.
+    # ── Gama e Jumba Walls (vencimento atual / próximo / demais) ─────
     curva, flip, gmax, gmin, score, gatual = [], None, None, None, None, None
-    try:
-        r_cont = math.log(1 + _selic() / 100.0)
-    except Exception:
-        r_cont = math.log(1.145)
+    walls, sem_preco = [], 0
+    if spot:
+        # Só o que vem depois de 'exp': os anteriores não entram em nenhum
+        # grupo dos Walls.
+        todos_vencs, ex_err = _brapi_vencimentos(cfg['opt'], uid, data_pos)
+        depois = [v for v in todos_vencs if v > exp]
+        pedidos = [exp] + (depois if modo_walls == 'todos' else depois[:6])
+        fila_disco = []
 
-    if spot and spot > 0:
-        ch, _ec2 = _brapi_opt_get('/chain', par, uid)
-        precos = {}
-        for s in (ch or {}).get('series') or []:
-            sym = (s.get('symbol') or '').upper()
-            if sym:
-                precos[sym] = s
-        try:
-            venc = datetime.strptime(exp, '%Y-%m-%d').date()
-            ref = datetime.strptime(data_ref, '%Y-%m-%d').date() if data_ref else date.today()
-            T = max((venc - ref).days / 365.0, 1.0 / 365.0)
-        except Exception:
-            T = 30 / 365.0
+        def _puxa_venc(x):
+            par2 = {'underlying': cfg['opt'], 'expirationDate': x}
+            with app.app_context():
+                c2, e2 = _brapi_insiste('/chain', dict(par2, **({'date': data_pos} if data_pos else {})),
+                                        uid, 15, fila_disco)
+                p2, e3 = (pos, None) if x == exp else _brapi_insiste(
+                    '/positions', dict(par2, **({'date': data_oi} if data_oi else {})),
+                    uid, 15, fila_disco)
+            return x, c2, p2, e2, e3
 
-        series = _gama_series_fut(atuais, precos, spot, T, r_cont, fator_strike)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            resultados = list(pool.map(_puxa_venc, pedidos))
+        _brapi_opt_grava(fila_disco)
+
+        dados = {x: (_oi_vigentes(p2, data_oi), c2) for x, c2, p2, _e, _f in resultados if p2}
+        falhas = [(x, e3 or e2) for x, _c, _p, e2, e3 in resultados
+                  if any(t in (e3 or e2 or '') for t in ('BRAPI 429', 'BRAPI 5', 'demorou', 'conectar'))]
+        if falhas or ex_err:
+            avisos.append((f'{len(falhas)} vencimento(s) com dados incompletos' if falhas
+                           else 'A lista de vencimentos não veio completa')
+                          + f' porque a BRAPI não respondeu ({(ex_err or falhas[0][1]).rstrip(".")}). '
+                            'Gere de novo para completar.')
+
+        por_venc, sem_preco = _gama_cadeia_fut(dados, hist, data_ref, spot, fator_strike,
+                                               carrego, r_cont)
+        series = por_venc.get(exp) or []
         if series:
             curva, flip, mx, mn = _gex_curva(series, spot)
             gmax = {'s': mx['s'], 'v': mx['total']} if mx else None
             gmin = {'s': mn['s'], 'v': mn['total']} if mn else None
-            if curva:
-                p = min(curva, key=lambda c: abs(c['s'] - spot))
-                gatual = p['total']
-                vals = [c['total'] for c in curva]
-                media = sum(vals) / len(vals)
-                dp = math.sqrt(sum((v - media) ** 2 for v in vals) / len(vals))
-                if dp > 0:
-                    score = round((gatual - media) / dp, 2)
+            gatual = _gex_no_preco(series, spot)
+            vals = [c['total'] for c in curva]
+            media = sum(vals) / len(vals)
+            dp = math.sqrt(sum((v - media) ** 2 for v in vals) / len(vals))
+            if dp > 0:
+                score = round((gatual - media) / dp, 2)
+        elif exp <= data_ref:
+            avisos.append('O vencimento escolhido já passou nessa data: não há gama a calcular.')
+        else:
+            avisos.append('Nenhuma série desse vencimento tem preço para calcular o gama.')
 
-    # ── Jumba Walls: gama por strike — atual / próximo / demais ──────
-    walls = []
-    if spot and spot > 0 and series:
-        ex_data, ex_err = _brapi_opt_get('/expirations', {'underlying': cfg['opt']}, uid)
-        todos_vencs = ((ex_data or {}).get('expirations') or []) if not ex_err else []
-        # Só o que vem depois de 'exp': vencimentos anteriores (já vencidos
-        # na prática) não entram em nenhum grupo dos Walls.
-        depois = [v for v in todos_vencs if v > exp]
-        proximo_venc = depois[0] if depois else None
-        vencs_extra = depois if modo_walls == 'todos' else depois[:6]
-
-        def _puxa_venc(x):
-            par2 = {'underlying': cfg['opt'], 'expirationDate': x}
-            if data_pos:
-                par2['date'] = data_pos
-            with app.app_context():
-                p2, e2 = _brapi_opt_get('/positions', par2, uid, timeout=12)
-                c2, e3 = _brapi_opt_get('/chain', par2, uid, timeout=12)
-            if e2 or e3 or not p2:
-                return None
-            pos2 = (p2 or {}).get('positions') or []
-            if not pos2:
-                return None
-            precos2 = {}
-            for s in (c2 or {}).get('series') or []:
-                sym2 = (s.get('symbol') or '').upper()
-                if sym2:
-                    precos2[sym2] = s
-            try:
-                venc2 = datetime.strptime(x, '%Y-%m-%d').date()
-                ref2 = datetime.strptime((p2 or {}).get('date') or data_ref, '%Y-%m-%d').date()
-                T2 = max((venc2 - ref2).days / 365.0, 1.0 / 365.0)
-            except Exception:
-                T2 = 30 / 365.0
-            return _gama_series_fut(pos2, precos2, spot, T2, r_cont, fator_strike)
-
-        series_walls = [dict(o, grupo='atual') for o in series]
-        if vencs_extra:
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                resultados_extra = list(pool.map(_puxa_venc, vencs_extra))
-            for x, parte in zip(vencs_extra, resultados_extra):
-                if not parte:
-                    continue
-                grupo = 'proximo' if x == proximo_venc else 'demais'
-                series_walls.extend(dict(o, grupo=grupo) for o in parte)
-        walls = _gex_walls(series_walls, spot)
+        series_walls = []
+        for x, lista in por_venc.items():
+            grupo = 'atual' if x == exp else 'proximo' if depois and x == depois[0] else 'demais'
+            series_walls.extend(dict(o, grupo=grupo) for o in lista)
+        walls = _gex_relevantes(_gex_walls(series_walls, spot), _peso_wall)
 
     return jsonify({
         'ativo': a, 'nome': cfg['nome'], 'exp': exp,
-        'data_ref': data_ref, 'data_base': data_base,
+        'data_ref': data_ref, 'data_oi': data_oi, 'data_base': data_base,
+        'fator': round(fator_strike, 6), 'avisos': avisos, 'n_sem_preco': sem_preco,
         'contrato': (alvo or {}).get('symbol'),
         'contrato_cheio': (c_cheio or {}).get('symbol'),
         'mult': (alvo or {}).get('mult'),

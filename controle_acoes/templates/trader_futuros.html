@@ -87,6 +87,7 @@
 
   <div id="tf-res">
     <div id="tf-info" class="tf-nota"></div>
+    <div id="tf-avisos" class="tf-nota" style="display:none;color:#fbbf24;"></div>
 
     <h3 class="tf-titulo">Posições em Aberto (Open Interest)</h3>
     <p class="tf-sub" id="tf-conv"></p>
@@ -175,6 +176,10 @@
     if(n>=1e3) return s+(n/1e3).toFixed(0)+' mil';
     return s+n.toFixed(0);
   }
+  // Strike na escala do futuro e, entre parênteses, o da série na B3
+  function tituloStrike(b){
+    return 'Strike '+pts(b.strike)+(b.orig && Math.abs(b.orig-b.strike)>0.01 ? ' (série '+pts(b.orig)+')' : '');
+  }
   function dt(s){ return s? s.split('-').reverse().join('/') : ''; }
 
   (function preencheDatas(){
@@ -241,7 +246,11 @@
     document.getElementById('tf-info').innerHTML=
       '<strong>'+d.ativo+' FUT</strong> · '+d.nome+' · vencimento '+dt(d.exp)+
       (d.spot?(' · referência <strong>'+pts(d.spot)+'</strong> pts'):'')+
-      (d.data_ref?(' · dados de '+dt(d.data_ref)):'')+' · '+d.n_series+' séries';
+      (d.data_ref?(' · preços de '+dt(d.data_ref)):'')+
+      (d.data_oi?(' · posições de '+dt(d.data_oi)):'')+' · '+d.n_series+' séries';
+    var av=document.getElementById('tf-avisos');
+    av.textContent=(d.avisos||[]).length?('⚠️ '+d.avisos.join(' ')):'';
+    av.style.display=(d.avisos||[]).length?'block':'none';
     document.getElementById('tf-conv').textContent =
       d.contrato ? ('Convertidos para o '+d.contrato) : '';
     var txtBase = d.data_base ? ('contra o pregão de '+dt(d.data_base)) : 'sem base anterior para comparar';
@@ -308,7 +317,7 @@
         interaction:{mode:'index',intersect:false},
         plugins:{legend:{display:false},
           tooltip:{callbacks:{
-            title:function(it){ return 'Strike '+pts(Number(it[0].label)); },
+            title:function(it){ return tituloStrike(d.barras[it[0].dataIndex]); },
             label:function(c){ return c.dataset.label+': '+nb(Math.abs(c.raw)); }
           }}},
         scales:eixos(tick, true)},
@@ -353,7 +362,7 @@
         options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:22}},
           plugins:{legend:{display:false},
             tooltip:{callbacks:{
-              title:function(it){ return 'Strike '+pts(Number(it[0].label)); },
+              title:function(it){ return tituloStrike(bs[it[0].dataIndex]); },
               label:function(c){ return (c.raw>=0?'+':'')+nb(c.raw)+' contratos'; }
             }}},
           scales:eixos(tick)},
@@ -401,7 +410,7 @@
         interaction:{mode:'index',intersect:false},
         plugins:{legend:{display:false},
           tooltip:{callbacks:{
-            title:function(it){ return 'Índice a '+pts(Number(it[0].label)); },
+            title:function(it){ return (d.ativo==='DOL'?'Dólar':'Índice')+' a '+pts(Number(it[0].label)); },
             label:function(c){ return 'GEX: '+fmtBig(c.raw); }
           }}},
         scales:eixos(tick)},

@@ -568,7 +568,8 @@
     var nomeTitulo=(lastData.ativo==='DOL'?'Dólar':'Índice')+' — candles de '+dia.split('-').reverse().join('/');
     abrirGraficoWalls({
       titulo: nomeTitulo,
-      endpoint: '/api/walls-candles/'+encodeURIComponent(lastData.ativo)+'?dia='+encodeURIComponent(dia),
+      endpoint: '/api/walls-candles/'+encodeURIComponent(lastData.ativo)+'?dia='+encodeURIComponent(dia)+
+                '&fator='+(lastData.fator||1)+'&ref='+(lastData.spot||0)+'&data_ref='+encodeURIComponent(lastData.data_ref||''),
       dados: lastData,
       dia: dia,
       spot: lastData.spot

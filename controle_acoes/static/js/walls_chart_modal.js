@@ -95,7 +95,9 @@
                      clFlip: 'Flip', clMaxGamma: 'Gama máximo', clMinGamma: 'Gama mínimo' };
 
   function fmtEixo(v) {
-    return v >= 1000 ? Math.round(v).toLocaleString('pt-BR') : Number(v).toFixed(2).replace('.', ',');
+    if (v >= 10000) return Math.round(v).toLocaleString('pt-BR');
+    if (v >= 1000) return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });   // dólar em pontos
+    return Number(v).toFixed(2).replace('.', ',');
   }
 
   /**
@@ -150,7 +152,7 @@
     g.clearRect(0, 0, W, H);
 
     var grande = W > 700;
-    var padL = grande ? 78 : 62, padR = grande ? 20 : 14, padT = grande ? 20 : 14, padB = grande ? 34 : 26;
+    var padL = grande ? 78 : 62, padR = grande ? 58 : 48, padT = grande ? 20 : 14, padB = grande ? 34 : 26;
     var esc = montaEscala(candles, spot, view, W, H, padL, padR, padT, padB);
     var yPix = esc.yPix, xPix = esc.xPix;
     var fonteEixo = grande ? 12 : 10, fonteLabel = grande ? 12 : 10, fonteX = grande ? 11 : 9;
@@ -226,11 +228,15 @@
 
     // rótulos das linhas mais relevantes na margem direita
     g.textAlign = 'left'; g.font = '600 ' + fonteLabel + 'px sans-serif';
+    var usados = [];   // fora da faixa, dois rótulos caem na mesma borda: empilha para dentro
     linhas.filter(function (l) { return ['clFlip', 'clMaxGamma', 'clMinGamma'].indexOf(l.cor) >= 0; })
+      .sort(function (a, b) { return a.valor - b.valor; })
       .forEach(function (l) {
-        var y = yPix(l.valor);
+        var y = yPix(l.valor), dir = y > padT + esc.plotH / 2 ? -1 : 1;
+        while (usados.some(function (u) { return Math.abs(u - y) < fonteLabel + 2; })) y += dir * (fonteLabel + 2);
+        usados.push(y);
         g.fillStyle = CORES_WALL[l.cor];
-        g.fillText(fmtEixo(l.valor), W - padR - 2, y - 3);
+        g.fillText(fmtEixo(l.valor), W - padR + 4, y + 4);
       });
 
     return esc;   // devolvido para o hover reaproveitar a mesma projeção

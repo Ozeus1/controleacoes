@@ -13732,7 +13732,8 @@ def api_trader_futuros(ativo):
 # ele, na mesma ordem de grandeza de pontos/preço do IND e do DOL
 # respectivamente (diferente do minicontrato WIN, que exigiria reescalar
 # os strikes pelo fator 0,2). Por isso o proxy usado aqui é o ativo à
-# vista, não o futuro.
+# vista, não o futuro — e ele precisa ir para a escala do futuro, em que os
+# walls estão (ver _escala_candles_fut).
 
 _WALLS_PROXY = {'IND': '%5EBVSP', 'DOL': 'USDBRL=X'}
 
@@ -13769,6 +13770,24 @@ def _brapi_quote_candles_5m(symbol, dias_atras, user_id):
     return results[0], None
 
 
+def _escala_candles_fut(ativo, por_dia, fator, ref, data_ref):
+    """Multiplicador que leva os candles à vista para a escala do futuro.
+
+    Índice: o mesmo fator dos strikes. Dólar: o USDBRL=X vem em R$ por dólar
+    (5,76) e os walls em pontos (5.773); a escala sai do próprio mercado,
+    casando o fechamento do futuro (`ref`, em `data_ref`) com o último candle
+    à vista daquele pregão. Sem esse par, vale 1000 x o fator dos strikes.
+    """
+    base = (1000.0 if ativo == 'DOL' else 1.0) * fator
+    if ativo == 'DOL' and ref > 0:
+        fim = [c for c in por_dia.get(data_ref) or [] if c['t'] >= '17:00']
+        if fim:
+            esc = ref / max(fim, key=lambda c: c['t'])['c']
+            if abs(math.log(esc / base)) <= 0.015:
+                return esc
+    return base
+
+
 @app.route('/api/walls-candles/<ativo>')
 @login_required
 def api_walls_candles(ativo):
@@ -13780,6 +13799,8 @@ def api_walls_candles(ativo):
       simbolo = ticker de ação/FII/ETF (opcional) — quando informado, ignora
                 o mapeamento IND/DOL e usa esse símbolo direto (página de
                 ações). Sem ele, `ativo` precisa ser 'IND' ou 'DOL'.
+      fator, ref, data_ref = conversão dos strikes, fechamento do futuro e o
+                pregão dele, como vieram do /api/trader-fut (só IND e DOL).
     """
     a = (ativo or '').strip().upper()
     dia = (request.args.get('dia') or '').strip()
@@ -13800,9 +13821,25 @@ def api_walls_candles(ativo):
         if not proxy:
             return jsonify({'error': 'Ativo inválido. Use IND, DOL, ou informe "simbolo".'}), 400
         symbol_api = proxy
-        nome_exib = {'IND': 'Ibovespa (à vista)', 'DOL': 'Dólar (à vista)'}[a]
+        nome_exib = {'IND': 'Ibovespa à vista, na escala do futuro',
+                     'DOL': 'Dólar à vista, na escala do futuro'}[a]
 
-    dias_atras = (date.today() - alvo).days + 3   # +3 de folga p/ fim de semana/feriado
+    def _num(nome, padrao):
+        try:
+            v = float(request.args.get(nome) or padrao)
+            return v if 0 < v < 1e7 else padrao
+        except ValueError:
+            return padrao
+    fator, ref = _num('fator', 1.0), _num('ref', 0.0)
+    if not 0.8 <= fator <= 1.3:
+        fator = 1.0
+    try:
+        data_ref = date.fromisoformat(request.args.get('data_ref') or '')
+    except ValueError:
+        data_ref = alvo
+
+    # +3 de folga p/ fim de semana/feriado
+    dias_atras = (date.today() - min(alvo, data_ref)).days + 3
     dias_atras = max(dias_atras, 1)
     dado, err = _brapi_quote_candles_5m(symbol_api, dias_atras, current_user.id)
     if err:
@@ -13822,6 +13859,10 @@ def api_walls_candles(ativo):
             dt_brt = dt_c - timedelta(hours=3)
             o, h, l, cl = c.get('open'), c.get('high'), c.get('low'), c.get('close')
             if o is None or h is None or l is None or cl is None:
+                continue
+            # O câmbio roda 24h: de madrugada apareciam candles soltos como
+            # se fossem o pregão do dia.
+            if not simbolo_livre and not '09:00' <= dt_brt.strftime('%H:%M') <= '18:30':
                 continue
             por_dia.setdefault(dt_brt.date(), []).append({
                 't': dt_brt.strftime('%H:%M'),
@@ -13849,6 +13890,10 @@ def api_walls_candles(ativo):
         return jsonify({'error': f'Sem candles de 5min para {dia}. '
                         'Pode ser fim de semana/feriado, ou a data está fora '
                         'da janela que a BRAPI ainda mantém em 5min.'}), 404
+
+    if not simbolo_livre:
+        esc = _escala_candles_fut(a, por_dia, fator, ref, data_ref)
+        candles = [dict(c, **{k: round(c[k] * esc, 2) for k in 'ohlc'}) for c in candles]
 
     return jsonify({
         'ativo': a, 'simbolo': symbol_api.replace('%5E', '^'), 'nome': nome_exib,

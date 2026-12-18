@@ -39,8 +39,15 @@
            style="font-size:.78rem; padding:.2rem .6rem; opacity:.7;" title="Exportar histórico completo para Excel">
             ⬇️ Excel
         </a>
+        <button type="button" id="hist-toggle" class="btn btn-secondary btn-sm" onclick="histToggle()"
+                aria-expanded="false" aria-controls="hist-trades-wrap"
+                title="Mostrar ou ocultar a tabela de trades (buscar ou filtrar por estratégia também a mostra)">
+            ▸ Mostrar tabela de trades
+        </button>
     </div>
 
+    {# Tabela de trades: oculta por padrão (os resumos abaixo aparecem primeiro). #}
+    <div id="hist-trades-wrap" style="display:none;">
     <div class="table-scroll">
     <table id="historyTable" class="no-datatable">
         <thead>
@@ -116,6 +123,7 @@
         </tbody>
     </table>
     </div>
+    </div>{# /hist-trades-wrap #}
 </div>
 
 {# Detalhamento de cada trade (pernas + manejos). Fica FORA da tabela porque o
@@ -1394,5 +1402,27 @@ $(document).ready(function () {
         }
     }
 });
+</script>
+<script>
+// Tabela de trades oculta por padrão: botão mostra/oculta; buscar ou filtrar por estratégia também a mostra.
+function histToggle(show) {
+    var wrap = document.getElementById('hist-trades-wrap'), btn = document.getElementById('hist-toggle');
+    if (!wrap || !btn) return;
+    if (typeof show !== 'boolean') show = wrap.style.display === 'none';
+    wrap.style.display = show ? '' : 'none';
+    btn.textContent = show ? '▾ Ocultar tabela de trades' : '▸ Mostrar tabela de trades';
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    if (show && window.jQuery && $.fn.dataTable && $.fn.dataTable.isDataTable('#historyTable')) {
+        $('#historyTable').DataTable().columns.adjust();     // a tabela foi iniciada oculta: recalcula as larguras
+    }
+}
+(function () {
+    function auto() {
+        var q = (document.getElementById('searchInput').value || '').trim();
+        if (q || document.getElementById('strategyFilter').value) histToggle(true);
+    }
+    document.getElementById('searchInput').addEventListener('input', auto);
+    document.getElementById('strategyFilter').addEventListener('change', auto);
+})();
 </script>
 {% endblock %}

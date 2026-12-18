@@ -213,6 +213,8 @@
                 ev.preventDefault();
                 var u = new URL(a.href), chave = u.pathname + u.search, existe = tabs.some(function(k) { return k.chave === chave; });
                 if (tabs.length >= MAX && !existe) { ativa = null; salvar(); location.assign(a.href); return; }
+                // A página não recarrega: fecha os submenus (e o Perfil/menu do celular) que o clique deixou abertos.
+                document.querySelectorAll('.nav-dropdown.open, #profile-dropdown.open, #main-nav.open').forEach(function(d) { d.classList.remove('open'); });
                 abrir(a.href);
             });
             document.addEventListener('DOMContentLoaded', restaura);

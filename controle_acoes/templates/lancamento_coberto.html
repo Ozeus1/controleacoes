@@ -209,6 +209,22 @@ table.lc-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
                   '<span>' + volK(m.vol_fin) + (m.trades ? ' · ' + m.trades + ' neg.' : '') +
                   (m.var_dia != null ? ' · ' + varCel(m.var_dia) : '') + '</span></li>';
          }).join('') + '</ul></div>';
+    // Maiores altas e quedas do prêmio no dia (todas as séries negociadas).
+    function moverCard(titulo, lista, vazio) {
+      return '<div class="lc-card" style="grid-column:span 2;min-width:0;"><span class="lbl">' + titulo + '</span><ul>' +
+        (lista && lista.length ? lista.map(function(m) {
+          return '<li><span><span class="lc-badge lc-pick" data-sym="' + m.symbol + '" style="cursor:pointer;" ' +
+                 'title="Clique para ver o detalhamento">' + m.symbol + '</span> ' +
+                 brl(m.premium) + ' · ' + brl(m.strike) + ' · ' + dateBR(m.exp) +
+                 ' <span style="color:var(--text-secondary);">(' + m.dc + 'd)</span></span>' +
+                 '<span>' + varCel(m.var_dia) +
+                 (m.vol_fin ? ' <span style="color:var(--text-secondary);">· ' + volK(m.vol_fin) + '</span>' : '') +
+                 '</span></li>';
+        }).join('') : '<li><span style="color:var(--text-secondary);">' + vazio + '</span></li>') +
+        '</ul></div>';
+    }
+    h += moverCard('Maiores valorizações do dia', s.altas, 'Nenhuma série em alta.');
+    h += moverCard('Maiores desvalorizações do dia', s.baixas, 'Nenhuma série em queda.');
     el.innerHTML = h;
   }
 

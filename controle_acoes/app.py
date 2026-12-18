@@ -10443,6 +10443,24 @@ def api_booking(ticker):
                     'n_tipo': n_tipo, 'selic': selic})
 
 
+def _movers_dia(rows, n=5):
+    """Maiores altas e baixas (% do prêmio no dia) entre as séries buscadas.
+
+    Usa TODAS as séries (antes do corte por vencimento da tabela). Só entram
+    séries negociadas na última sessão (`hoje` is not False); sem a data do
+    último negócio (None) a variação informada pela OpLab é aceita.
+    """
+    def _item(r):
+        return {'symbol': r['symbol'], 'exp': r['exp'], 'dc': r['dc'],
+                'strike': r['strike'], 'premium': r.get('premium'),
+                'var_dia': r['var_dia'], 'vol_fin': r.get('vol_fin') or 0}
+    ok = [r for r in rows
+          if r.get('var_dia') is not None and r.get('hoje') is not False]
+    altas = sorted((r for r in ok if r['var_dia'] > 0), key=lambda r: -r['var_dia'])[:n]
+    baixas = sorted((r for r in ok if r['var_dia'] < 0), key=lambda r: r['var_dia'])[:n]
+    return {'altas': [_item(r) for r in altas], 'baixas': [_item(r) for r in baixas]}
+
+
 @app.route('/api/lancamento-coberto/<ticker>')
 @login_required
 def api_lancamento_coberto(ticker):
@@ -10654,6 +10672,7 @@ def api_lancamento_coberto(ticker):
                         'vol_alto': r['vol_alto']}
                        for r in sorted(rows, key=lambda x: -x['vol_fin'])[:5]
                        if r['vol_fin'] > 0],
+        **_movers_dia(rows),
     }
 
     rows.sort(key=lambda x: -x['taxa_ex'])
@@ -20791,6 +20810,7 @@ def api_venda_put_longa(ticker):
                         'vol_alto': r['vol_alto']}
                        for r in sorted(rows, key=lambda x: -x['vol_fin'])[:5]
                        if r['vol_fin'] > 0],
+        **_movers_dia(rows),
     }
 
     rows.sort(key=lambda x: (-x.get('score', 0), -x['vol_fin']))

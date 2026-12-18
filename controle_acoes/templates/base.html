@@ -73,20 +73,30 @@
                     '#app-tabs .at .x:hover{opacity:1;background:rgba(248,113,113,.25)}' +
                     '#app-frames iframe{display:none;width:100%;border:0;background:transparent;color-scheme:normal}' +
                     '#app-frames iframe.sel{display:block}' +
-                    'html.app-tab-ativa .container > header, html.app-tab-ativa .indicators-bar{display:none}' +
-                    'html.app-tab-ativa, html.app-tab-ativa body{overflow:hidden}';       // quem rola é a sub-aba (sem barra dupla)
+                    // O menu superior continua visível em todas as abas. Quando a sub-aba cabe na janela, quem rola é ela
+                    // (sem barra dupla); se a janela for baixa demais (celular), a página inteira rola normalmente.
+                    'html.app-tab-ativa.app-tab-cabe, html.app-tab-ativa.app-tab-cabe body{overflow:hidden}';
                 document.head.appendChild(css);
                 barra = document.createElement('div'); barra.id = 'app-tabs'; barra.setAttribute('role', 'tablist');
                 head.insertAdjacentElement('afterend', barra);
                 quadros = document.createElement('div'); quadros.id = 'app-frames';
                 main.insertAdjacentElement('afterend', quadros);
                 window.addEventListener('resize', ajusta);
+                // Menu/faixa de indicadores mudam de altura (ocultar a faixa, menu quebrando linha): reajusta a sub-aba.
+                if (window.ResizeObserver) {
+                    var ro = new ResizeObserver(function() { ajusta(); });
+                    ro.observe(head);
+                    var ind = document.querySelector('.indicators-bar');
+                    if (ind) ro.observe(ind);
+                }
                 return true;
             }
             function ajusta() {
                 if (!quadros || !ativa) return;
                 var topo = quadros.getBoundingClientRect().top + window.pageYOffset;
-                ativa.frame.style.height = Math.max(320, window.innerHeight - topo - 8) + 'px';
+                var h = window.innerHeight - topo - 8;
+                document.documentElement.classList.toggle('app-tab-cabe', h >= 320);
+                ativa.frame.style.height = Math.max(320, h) + 'px';
             }
             function avisaResize(w) { try { w.dispatchEvent(new Event('resize')); } catch (e) {} }
             function render() {

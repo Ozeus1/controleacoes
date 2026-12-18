@@ -40,7 +40,41 @@
             document.documentElement.appendChild(st);
             document.documentElement.classList.add('app-embed');
         } else {
-            var MAX = 8, tabs = [], ativa = null, barra = null, quadros = null;
+            var MAX = 8, tabs = [], ativa = null, barra = null, quadros = null, CHAVE = 'appTabs.v1';
+            // Telas de payoff/manejo: as "abas de payoff". Quando o limite de abas é atingido, uma nova tela de payoff
+            // substitui a última aba desse tipo.
+            function ehPayoff(path) { return /^\/(payoff|manejo)/.test(path || ''); }
+            // As sub-abas sobrevivem à troca da página principal (clique no menu superior): a lista fica guardada
+            // na sessão da janela e as abas são recriadas (o quadro só carrega quando a aba é aberta).
+            function salvar() {
+                try {
+                    sessionStorage.setItem(CHAVE, JSON.stringify({
+                        a: tabs.indexOf(ativa),
+                        t: tabs.map(function(k) { return { c: k.atual || k.chave, t: k.titulo }; })
+                    }));
+                } catch (e) {}
+            }
+            function criaFrame(t) {
+                var f = document.createElement('iframe');
+                t.frame = f;
+                f.addEventListener('load', function() {
+                    try {
+                        var lo = f.contentWindow.location;
+                        t.titulo = rotulo(f.contentDocument, lo.pathname);
+                        t.atual = lo.pathname + lo.search;
+                    } catch (e) {}
+                    render(); salvar();
+                });
+                f.src = new URL(t.atual || t.chave, location.origin).href;
+                quadros.appendChild(f);
+            }
+            function restaura() {
+                var st = null;
+                try { st = JSON.parse(sessionStorage.getItem(CHAVE) || 'null'); } catch (e) {}
+                if (!st || !st.t || !st.t.length || !ui()) return;
+                st.t.slice(0, MAX).forEach(function(x) { if (x && x.c) tabs.push({ chave: x.c, titulo: x.t || 'Nova aba', frame: null }); });
+                if (tabs.length) ativar(st.a >= 0 && tabs[st.a] ? tabs[st.a] : null);
+            }
             var sufixo = /\s*[—–|-]\s*MyInvest.*$/i;
             function rotulo(doc, url) {
                 var t = '';
@@ -125,37 +159,63 @@
                 var main = document.getElementById('app-main');
                 if (main) main.style.display = t ? 'none' : '';
                 document.documentElement.classList.toggle('app-tab-ativa', !!t);
-                tabs.forEach(function(k) { k.frame.classList.toggle('sel', k === t); });
+                if (t && !t.frame) criaFrame(t);
+                tabs.forEach(function(k) { if (k.frame) k.frame.classList.toggle('sel', k === t); });
                 render();
+                salvar();
                 window.scrollTo(0, 0);
                 if (t) { ajusta(); avisaResize(t.frame.contentWindow); } else avisaResize(window);   // gráficos escondidos remedem o tamanho
             }
             function fechar(arg) {
                 var t = null;
-                tabs.forEach(function(k) { if (k === arg || (arg && k.frame.contentWindow === arg)) t = k; });
+                tabs.forEach(function(k) { if (k === arg || (arg && k.frame && k.frame.contentWindow === arg)) t = k; });
                 if (!t) return;
                 var i = tabs.indexOf(t); tabs.splice(i, 1);
-                t.frame.parentNode.removeChild(t.frame);
-                if (ativa === t) ativar(tabs[i - 1] || tabs[i] || null); else render();
+                if (t.frame && t.frame.parentNode) t.frame.parentNode.removeChild(t.frame);
+                if (ativa === t) ativar(tabs[i - 1] || tabs[i] || null); else { render(); salvar(); }
             }
             function abrir(url) {
                 var u = new URL(url, location.href), chave = u.pathname + u.search;
                 if (!ui()) return false;
                 var t = null;
                 tabs.forEach(function(k) { if (k.chave === chave) t = k; });
-                if (t) { try { t.frame.contentWindow.location.replace(u.href); } catch (e) { t.frame.src = u.href; } ativar(t); return true; }   // mesma tela: recarrega com os dados novos
-                if (tabs.length >= MAX) { alert('Há ' + MAX + ' sub-abas abertas. Feche alguma antes de abrir outra.'); return false; }
-                var f = document.createElement('iframe');
-                t = { chave: chave, frame: f, titulo: rotulo(null, u.pathname) };
-                f.addEventListener('load', function() {
-                    try { t.titulo = rotulo(f.contentDocument, f.contentWindow.location.pathname); } catch (e) {}
-                    render();
-                });
-                f.src = u.href;
-                quadros.appendChild(f); tabs.push(t);
-                ativar(t);
+                if (t) {   // mesma tela: recarrega com os dados novos
+                    t.atual = null;
+                    if (t.frame) { try { t.frame.contentWindow.location.replace(u.href); } catch (e) { t.frame.src = u.href; } }
+                    ativar(t); return true;
+                }
+                if (tabs.length >= MAX) {
+                    if (!ehPayoff(u.pathname)) { alert('Há ' + MAX + ' sub-abas abertas. Feche alguma antes de abrir outra.'); return false; }
+                    // Limite atingido: o payoff novo substitui a última aba de payoff aberta.
+                    var alvo = null;
+                    tabs.forEach(function(k) { if (ehPayoff((k.atual || k.chave).split('?')[0])) alvo = k; });
+                    if (!alvo) alvo = tabs[tabs.length - 1];
+                    alvo.chave = chave; alvo.atual = null; alvo.titulo = rotulo(null, u.pathname);
+                    if (alvo.frame) { try { alvo.frame.contentWindow.location.replace(u.href); } catch (e) { alvo.frame.src = u.href; } }
+                    ativar(alvo);
+                    return true;
+                }
+                t = { chave: chave, frame: null, titulo: rotulo(null, u.pathname) };
+                tabs.push(t);
+                ativar(t);   // cria o quadro
                 return true;
             }
+            // Menu superior clicado de dentro de uma sub-aba: abre numa nova aba; com o limite de abas atingido,
+            // substitui o conteúdo da 1ª aba (a página principal) e as sub-abas continuam abertas.
+            document.addEventListener('click', function(ev) {
+                if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+                var a = ev.target && ev.target.closest ? ev.target.closest('.container > header a[href]') : null;
+                if (!a || a.hasAttribute('download') || a.target === '_blank') return;
+                var h = a.getAttribute('href');
+                if (!h || h.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(h) || !interna(a.href)) return;
+                if (/\/logout\b/.test(a.pathname)) { try { sessionStorage.removeItem(CHAVE); } catch (e) {} return; }
+                if (!ativa) return;                                   // 1ª aba ativa: o conteúdo dela é substituído (navegação normal)
+                ev.preventDefault();
+                var u = new URL(a.href), chave = u.pathname + u.search, existe = tabs.some(function(k) { return k.chave === chave; });
+                if (tabs.length >= MAX && !existe) { ativa = null; salvar(); location.assign(a.href); return; }
+                abrir(a.href);
+            });
+            document.addEventListener('DOMContentLoaded', restaura);
             window.AppTabs = { abrir: abrir, fechar: fechar };
             abrirAba = function(u) { if (!abrir(u)) { /* sem a faixa de abas (página fora do layout): abre na mesma janela */ if (!barra) location.assign(u); } };
         }

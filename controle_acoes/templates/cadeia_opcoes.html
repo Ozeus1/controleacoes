@@ -38,6 +38,14 @@ table.cadeia td.empty{color:#334155;}
 .ba-v.ask{border-color:#34d399;color:#6ee7b7;}
 .ba-v.ask:hover{background:rgba(52,211,153,.2);}
 .sym-link{cursor:pointer;color:inherit;border-bottom:1px dotted #475569;}
+/* Botões C (comprar) / V (vender) no Último, Teór. e Mid: levam a perna ao simulador a esse preço */
+.cv-b{display:inline-block;margin-left:2px;padding:0 .24rem;border:1px solid #475569;border-radius:3px;
+  font-size:.6rem;font-weight:700;line-height:1.35;cursor:pointer;opacity:.45;vertical-align:middle;}
+.cv-b.buy{border-color:#34d399;color:#6ee7b7;}
+.cv-b.buy:hover{background:rgba(52,211,153,.25);}
+.cv-b.sell{border-color:#f87171;color:#fca5a5;}
+.cv-b.sell:hover{background:rgba(248,113,113,.25);}
+table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
 .sym-link:hover{color:#e2e8f0;border-color:#e2e8f0;}
 #cadeia-spot{font-size:1rem;font-weight:700;color:var(--text-primary);display:inline-flex;gap:.5rem;align-items:baseline;}
 #cadeia-spot .chg-pos{color:#34d399;font-size:.85rem;}
@@ -141,6 +149,12 @@ table.cadeia td.empty{color:#334155;}
     </label>
     <label style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;">
       <input type="radio" name="n-strikes" value="40" style="cursor:pointer;margin:0;"> 40
+    </label>
+    <label style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;">
+      <input type="radio" name="n-strikes" value="50" style="cursor:pointer;margin:0;"> 50
+    </label>
+    <label style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;">
+      <input type="radio" name="n-strikes" value="todos" style="cursor:pointer;margin:0;"> Todos
     </label>
   </div>
 
@@ -311,7 +325,7 @@ function nStrikes(){
 }
 (function(){
   var saved=localStorage.getItem('cadeia-n-strikes');
-  if(saved && ['10','20','30','40'].indexOf(saved)!==-1){
+  if(saved && ['10','20','30','40','50','todos'].indexOf(saved)!==-1){
     var r=document.querySelector('input[name="n-strikes"][value="'+saved+'"]');
     if(r) r.checked=true;
   }
@@ -495,15 +509,15 @@ function renderTable(expData,spot){
     if(c){
       var cE=enc(c.symbol,'CALL','SELL',c.close,s,exp,c.iv);
       html+='<td style="text-align:left"><span class="sym-link" data-opt="'+cE+'" title="VENDER">'+c.symbol+'</span></td>';
-      html+=fV(c.close)+fTeor(c);
-      html+='<td class="val">'+brlK(c.vol_fin)+'</td>'+fVar(c.var_pct)+fV(c.mid||null);
+      html+=fCV(c,'CALL',s,exp,c.close)+fTeor(c,'CALL',s,exp);
+      html+='<td class="val">'+brlK(c.vol_fin)+'</td>'+fVar(c.var_pct)+fCV(c,'CALL',s,exp,c.mid||null);
       html+=baCell(c.symbol,'CALL',c.bid,c.ask,s,exp,c.close,c.iv);
     } else { html+='<td class="empty">—</td>'.repeat(7); }
     html+='<td class="'+sClass+'"'+sTitle+'>R$ '+brl(s)+(isSpot?' ◀':'')+'</td>';
     if(p){
       html+=baCell(p.symbol,'PUT',p.bid,p.ask,s,exp,p.close,p.iv);
-      html+=fV(p.mid||null)+fVar(p.var_pct)+'<td class="val">'+brlK(p.vol_fin)+'</td>';
-      html+=fTeor(p)+fV(p.close);
+      html+=fCV(p,'PUT',s,exp,p.mid||null)+fVar(p.var_pct)+'<td class="val">'+brlK(p.vol_fin)+'</td>';
+      html+=fTeor(p,'PUT',s,exp)+fCV(p,'PUT',s,exp,p.close);
       var pE=enc(p.symbol,'PUT','SELL',p.close,s,exp,p.iv);
       html+='<td style="text-align:left"><span class="sym-link" data-opt="'+pE+'" title="VENDER">'+p.symbol+'</span></td>';
     } else { html+='<td class="empty">—</td>'.repeat(7); }
@@ -1161,12 +1175,22 @@ function brlK(v){
 }
 function fmtDate(s){if(!s) return '-'; var p=s.split('-'); return p[2]+'/'+p[1]+'/'+p[0];}
 // Valor teórico: '~' quando foi estimado pelo servidor (a OpLab não trouxe o campo)
-function fTeor(o){
+function fTeor(o,type,strike,exp){
   if(!o||!o.teorico) return '<td class="empty">-</td>';
   var est=o.teorico_src==='calc';
   var tip=est?' title="Estimado: Black-Scholes com a VI da série (sem a EWMA do ativo)"'
     :(o.teorico_src==='ewma'?' title="Black-Scholes com a EWMA do ativo (dias úteis/252, r = Selic) — mesmo critério do Teór. da OpLab"':'');
-  return '<td class="val"'+tip+'>'+(est?'~':'')+brl(o.teorico)+'</td>';
+  return '<td class="val"'+tip+'>'+(est?'~':'')+brl(o.teorico)+cvBtns(o,type,strike,exp,o.teorico)+'</td>';
+}
+// C/V no preço da célula (Último, Teór., Mid): perna COMPRA/VENDA ao simulador por esse valor.
+function cvBtns(o,type,strike,exp,val){
+  if(!type||!val) return '';
+  return '<span class="cv-b buy" data-opt="'+enc(o.symbol,type,'BUY',val,strike,exp,o.iv)+'" title="COMPRAR a R$ '+brl(val)+'">C</span>'
+        +'<span class="cv-b sell" data-opt="'+enc(o.symbol,type,'SELL',val,strike,exp,o.iv)+'" title="VENDER a R$ '+brl(val)+'">V</span>';
+}
+function fCV(o,type,strike,exp,val){
+  if(val===null||val===undefined||val===0) return '<td class="empty">-</td>';
+  return '<td class="val">'+brl(val)+cvBtns(o,type,strike,exp,val)+'</td>';
 }
 function fV(v){
   if(v===null||v===undefined||v===0) return '<td class="empty">-</td>';

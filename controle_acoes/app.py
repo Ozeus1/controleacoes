@@ -5445,6 +5445,17 @@ def api_oplab_campos(ticker):
                     'exemplo': [{k: _plano(v) for k, v in o.items()} for o in amostra]})
 
 
+def _cadeia_n_strikes(v):
+    """Strikes por lado do spot na cadeia: 10 (padrão), 20, 30, 40, 50 ou 'todos' (sem corte)."""
+    if str(v or '').strip().lower() == 'todos':
+        return 100000
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 10
+    return n if n in (10, 20, 30, 40, 50) else 10
+
+
 @app.route('/api/cadeia/<ticker>')
 @login_required
 def api_cadeia(ticker):
@@ -5472,12 +5483,7 @@ def api_cadeia(ticker):
             n_meses_brapi = max(1, min(12, -(-_days // 30)))
         else:
             n_meses_brapi = 3
-        try:
-            n_strikes_brapi = int(request.args.get('n', 10))
-        except (TypeError, ValueError):
-            n_strikes_brapi = 10
-        if n_strikes_brapi not in (10, 20, 30, 40):
-            n_strikes_brapi = 10
+        n_strikes_brapi = _cadeia_n_strikes(request.args.get('n'))
         weekly_brapi = request.args.get('weekly', '0') == '1'
         try:
             resp = _brapi_montar_cadeia(ticker, current_user.id, weekly_brapi, n_meses_brapi, n_strikes_brapi)
@@ -5731,13 +5737,8 @@ def api_cadeia(ticker):
         if not selected_exps:
             selected_exps = within[:3] or all_exp_keys[:3]
 
-    # Quantidade de strikes exibidos abaixo/acima do spot (10 padrão; 20/30/40 opcionais)
-    try:
-        n_strikes = int(request.args.get('n', 10))
-    except (TypeError, ValueError):
-        n_strikes = 10
-    if n_strikes not in (10, 20, 30, 40):
-        n_strikes = 10
+    # Quantidade de strikes exibidos abaixo/acima do spot (10 padrão; 20/30/40/50 ou 'todos')
+    n_strikes = _cadeia_n_strikes(request.args.get('n'))
 
     # Estrutura vinda da Simulação de Opções ("Editar em Cadeia"): garante os vencimentos e os strikes
     # das pernas (e os intermediários + 2 vizinhos) mesmo fora da janela padrão de meses/strikes.

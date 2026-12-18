@@ -984,6 +984,11 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     </div>
 
     <div class="fyt-campo" style="justify-content:flex-end;">
+      <label>Lote base</label>
+      <span class="qtd-step-host" data-target="fytm-qty"></span>
+    </div>
+
+    <div class="fyt-campo" style="justify-content:flex-end;">
       <label>&nbsp;</label>
       <button class="btn btn-primary btn-sm" id="fyt-buscar" style="padding:.45rem .9rem;">
         🔎 Buscar
@@ -6614,4 +6619,5 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   }
 })();
 </script>
+<script src="{{ url_for('static', filename='js/qty_step.js') }}?v=1"></script>
 {% endblock %}

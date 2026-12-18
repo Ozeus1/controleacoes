@@ -170,6 +170,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
                style="display:none;background:var(--card-bg);color:var(--text-primary);
                       border:1px solid var(--border-color);border-radius:5px;
                       padding:.35rem .55rem;font-size:.85rem;width:110px;text-transform:uppercase;">
+        <span class="qtd-step-host" data-target="bam-qty"></span>
         <button class="btn btn-primary btn-sm" id="ba-buscar-btn">🔎 Buscar</button>
       </div>
     </div>
@@ -290,6 +291,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/qty_step.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/vol_strip.js') }}?v=1"></script>
 <script>
 (function() {

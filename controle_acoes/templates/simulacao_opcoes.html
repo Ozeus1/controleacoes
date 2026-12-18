@@ -5,6 +5,9 @@
 #legs-table { width: 100%; border-collapse: collapse; font-size: .87rem; }
 #legs-table th { padding: .4rem .5rem; text-align: left; white-space: nowrap; background: var(--hover-bg); }
 #legs-table td { padding: .3rem .4rem; }
+/* Perna desmarcada: fica fora do cálculo e esmaecida */
+.leg-row:has(.leg-on:not(:checked)) { opacity: .45; }
+#legs-table .leg-on { width: 16px; height: 16px; cursor: pointer; margin: 0; }
 #legs-table input, #legs-table select {
     background: var(--card-bg); color: var(--text-primary);
     border: 1px solid var(--border-color); border-radius: 4px; padding: .25rem .4rem;
@@ -428,6 +431,7 @@
 <table id="legs-table">
             <thead>
                 <tr>
+                    <th class="col-on-hdr" title="Marque para incluir a perna no cálculo">✓</th>
                     <th>Tipo</th>
                     <th>C/V</th>
                     <th>Ticker</th>
@@ -445,6 +449,7 @@
                 {% for leg in sim.legs %}
                 {% set isSt = leg.leg_type == 'STOCK' %}
                 <tr class="leg-row">
+                    <td class="col-on"><input type="checkbox" class="leg-on" checked title="Incluir esta perna no cálculo"></td>
                     <td>
                         <select name="leg_type" onchange="legTypeChanged(this);scheduleRedraw();" style="width:72px;">
                             <option value="CALL"  {% if leg.leg_type=='CALL'  %}selected{% endif %}>CALL</option>
@@ -497,6 +502,7 @@
                 {% endfor %}
             {% else %}
                 <tr class="leg-row">
+                    <td class="col-on"><input type="checkbox" class="leg-on" checked title="Incluir esta perna no cálculo"></td>
                     <td>
                         <select name="leg_type" onchange="legTypeChanged(this);scheduleRedraw();" style="width:72px;">
                             <option value="CALL">CALL</option>
@@ -807,6 +813,7 @@ function rowTemplate(type) {
     // Usa readonly (não disabled) para que os valores ocultos sejam submetidos no form
     var ro   = isSt ? ' readonly' : '';
     return '<tr class="leg-row">' +
+        '<td class="col-on"><input type="checkbox" class="leg-on" checked title="Incluir esta perna no cálculo"></td>' +
         '<td><select name="leg_type" onchange="legTypeChanged(this);scheduleRedraw();" style="width:72px;">' +
             '<option value="CALL"'  + (type==='CALL' ?' selected':'') + '>CALL</option>' +
             '<option value="PUT"'   + (type==='PUT'  ?' selected':'') + '>PUT</option>'  +
@@ -872,6 +879,7 @@ function legTypeChanged(sel) {
 function updateIVVisibility() {
     var exps = [];
     document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
+        var on = row.querySelector('.leg-on'); if (on && !on.checked) return;   // desmarcada não conta p/ calendarização
         var lt  = row.querySelector('[name=leg_type]').value;
         var exp = row.querySelector('[name=leg_exp]');
         if (lt !== 'STOCK' && exp && exp.value) {
@@ -925,6 +933,7 @@ function parseVal(s) {
 function readLegs() {
     var legs = [];
     document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
+        var on = row.querySelector('.leg-on'); if (on && !on.checked) return;   // perna desmarcada fica fora do cálculo
         var lt   = row.querySelector('[name=leg_type]').value;
         var side = row.querySelector('[name=leg_side]').value;
         var qty  = parseInt(row.querySelector('[name=leg_qty]').value) || 1;
@@ -1538,7 +1547,8 @@ window.atualizarCotacoesSim = function() {
                 var lt = row.querySelector('[name=leg_type]').value;
                 var sign = row.querySelector('[name=leg_side]').value === 'SELL' ? -1 : 1;
                 var qty = parseInt(row.querySelector('[name=leg_qty]').value) || 1;
-                if (lt === 'STOCK') { dTot += sign * qty; anyGreek = anyGreek || spot > 0; return; }
+                var inclS = row.querySelector('.leg-on'); inclS = !inclS || inclS.checked;
+                if (lt === 'STOCK') { if (inclS) { dTot += sign * qty; anyGreek = anyGreek || spot > 0; } return; }
                 var tk = (row.querySelector('[name=leg_ticker]').value || '').trim().toUpperCase();
                 if (!tk) return;
                 var o = byTicker[tk];
@@ -1586,11 +1596,14 @@ window.atualizarCotacoesSim = function() {
                     var theta = (-spot * normPDFSim(d1) * iv / (2 * sq)
                                  - (isCall ? 1 : -1) * r * K * Math.exp(-r * T) * normCDF(isCall ? d2 : -d2)) / 365;
                     var vega = spot * normPDFSim(d1) * sq / 100;
-                    dTot += sign * qty * delta;
-                    gTot += sign * qty * gamma;
-                    tTot += sign * qty * theta;
-                    vTot += sign * qty * vega;
-                    anyGreek = true;
+                    var incl = row.querySelector('.leg-on'); incl = !incl || incl.checked;   // desmarcada não entra nas gregas
+                    if (incl) {
+                        dTot += sign * qty * delta;
+                        gTot += sign * qty * gamma;
+                        tTot += sign * qty * theta;
+                        vTot += sign * qty * vega;
+                        anyGreek = true;
+                    }
                 }
             });
 
@@ -1634,6 +1647,7 @@ window.atualizarCotacoesSim = function() {
 function abrirEmCalculos() {
     var legs = [];
     document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
+        var on = row.querySelector('.leg-on'); if (on && !on.checked) return;   // perna desmarcada não vai
         var lt = row.querySelector('[name=leg_type]').value;
         legs.push({
             type: lt,
@@ -1964,6 +1978,7 @@ window.simAplicaBE = function () {
 function editarEmCadeia() {
     var parts = [];
     document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
+        var on = row.querySelector('.leg-on'); if (on && !on.checked) return;   // perna desmarcada não vai
         var lt = row.querySelector('[name=leg_type]').value;
         var tk = (row.querySelector('[name=leg_ticker]').value || '').trim().toUpperCase();
         if (!tk && lt !== 'STOCK') return;

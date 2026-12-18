@@ -120,6 +120,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
                style="display:none;background:var(--card-bg);color:var(--text-primary);
                       border:1px solid var(--border-color);border-radius:5px;
                       padding:.35rem .55rem;font-size:.85rem;width:110px;text-transform:uppercase;">
+        <span class="qtd-step-host" data-target="bm-qty"></span>
         <button class="btn btn-primary btn-sm" id="bo-buscar-btn">🔎 Buscar</button>
       </div>
     </div>
@@ -202,6 +203,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/qty_step.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/vol_strip.js') }}?v=1"></script>
 <script>
 (function() {

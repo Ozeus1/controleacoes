@@ -427,6 +427,14 @@
   <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">
     <input type="checkbox" id="chk-lot100" style="margin:0;cursor:pointer;"> Qtd em lotes de 100
   </label>
+  <span id="sim-qtd-step" style="display:inline-flex;align-items:center;gap:.25rem;"
+        title="Lote base da estrutura (mínimo 100, de 100 em 100). Escala todas as pernas mantendo a proporção entre elas: strangle 100/100 → 200/200; booster 100/200 → 200/400; 200/300 → 400/600. Cada quantidade continua editável.">
+    <button type="button" id="sim-qtd-menos" class="btn btn-secondary btn-sm" style="padding:.1rem .45rem;" aria-label="Diminuir quantidade">▼</button>
+    <span>Qtd</span>
+    <input type="number" id="sim-qtd-val" min="100" step="100" value="100"
+           style="width:80px;text-align:right;background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:4px;padding:.2rem .4rem;">
+    <button type="button" id="sim-qtd-mais" class="btn btn-secondary btn-sm" style="padding:.1rem .45rem;" aria-label="Aumentar quantidade">▲</button>
+  </span>
 </div>
 <table id="legs-table">
             <thead>
@@ -2063,5 +2071,60 @@ document.addEventListener('DOMContentLoaded', function() {
         typeField: 'leg_type', after: scheduleRedraw
     });
 });
+
+// ── Botão ▼ Qtd ▲: escala todas as pernas em passos de 100, mantendo a proporção entre elas ──────────────
+// Lote atual = máximo divisor comum das quantidades (100/200 → 100; 200/400 → 200; 200/300 → 100). ▲ soma 100 ao lote:
+// 100/200 → 200/400; 200/300 → 400/600; strangle 100/100 → 200/200. Se as quantidades não forem múltiplas de 100
+// (sem lote claro), soma/subtrai 100 em cada perna. Os campos de cada perna seguem editáveis.
+(function () {
+    var PASSO = 100, MIN = 100;
+    var inp = document.getElementById('sim-qtd-val');
+    if (!inp) return;
+    function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+    function linhas() {
+        return [].map.call(document.querySelectorAll('#legs-body .leg-row'), function (r) {
+            var el = r.querySelector('[name=leg_qty]');
+            return { el: el, q: parseInt(el && el.value, 10) || 0 };
+        }).filter(function (x) { return x.el && x.q > 0; });
+    }
+    function lote(ls) {
+        if (!ls.length) return null;
+        var g = ls.reduce(function (a, x) { return gcd(a, x.q); }, 0);
+        return (g >= MIN && g % PASSO === 0) ? g : null;      // null = sem lote claro
+    }
+    function mostra() {
+        var g = lote(linhas());
+        if (g) inp.value = g;
+    }
+    function escala(novoLote) {
+        var ls = linhas(); if (!ls.length) return;
+        var g = lote(ls);
+        ls.forEach(function (x) {
+            x.el.value = g ? (x.q / g) * novoLote : Math.max(MIN, x.q + (novoLote - (parseInt(inp.value, 10) || MIN)));
+        });
+        inp.value = g ? novoLote : inp.value;
+        scheduleRedraw(); atualizaTeoricos();
+        mostra();
+    }
+    function passo(d) {
+        var ls = linhas(), g = lote(ls);
+        if (g) { var n = g + d; if (n >= MIN) escala(n); return; }
+        // sem lote claro: ±100 em cada perna (nenhuma abaixo de 100)
+        if (ls.some(function (x) { return x.q + d < MIN; })) return;
+        ls.forEach(function (x) { x.el.value = x.q + d; });
+        scheduleRedraw(); atualizaTeoricos();
+    }
+    document.getElementById('sim-qtd-mais').addEventListener('click', function () { passo(PASSO); });
+    document.getElementById('sim-qtd-menos').addEventListener('click', function () { passo(-PASSO); });
+    inp.addEventListener('change', function () {
+        var v = Math.round((parseInt(inp.value, 10) || MIN) / PASSO) * PASSO;
+        if (v < MIN) v = MIN;
+        if (lote(linhas())) escala(v); else inp.value = v;
+    });
+    var body = document.getElementById('legs-body');
+    body.addEventListener('input', function (ev) { if (ev.target && ev.target.name === 'leg_qty') mostra(); });
+    new MutationObserver(mostra).observe(body, { childList: true });
+    mostra();
+})();
 </script>
 {% endblock %}

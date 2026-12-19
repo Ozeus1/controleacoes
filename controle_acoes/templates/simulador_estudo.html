@@ -363,7 +363,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
@@ -1322,8 +1322,9 @@ function desenha(legs) {
 
     // Curvas teóricas (payoff real / delta / theta) na data do slider
     var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-sim'),
-                                         function () { desenha(lerPernasPlot()); });
+                                         function () { desenha(lerPernasPlot()); }, { sigma: true });
     _ctrl.sincroniza(legs);
+    if (PayoffStyle.desenhaDesvios) PayoffStyle.desenhaDesvios(_ctrl, ctx, geo, xPx, Smin, Smax, stockRef, legs, SELIC_RATE);   // faixas ±1σ/±2σ (se marcadas)
     if (_ctrl.ativo()) {
         var _ser = PayoffStyle.serieTeorica(Sarr, legs, _ctrl.dataSel(), SELIC_RATE);
         if (_ctrl.cRe.checked)

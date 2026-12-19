@@ -527,6 +527,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             });
         }
         var ivAvg = ivN ? ivSum / ivN : null;
+        cfg._ivAvg = ivAvg;                        // usada nas faixas de desvio padrão do gráfico
 
         // POP: probabilidade risk-neutral (lognormal) de terminar em região de lucro
         var pop = null;
@@ -640,6 +641,29 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         }
         mbar.innerHTML = buildMetricsBar(payoff, cfg);
 
+        // Caixas 1σ / 2σ (mesma preferência das outras telas de payoff)
+        var sigBox = document.getElementById(canvasId + '-sig');
+        if (!sigBox) {
+            sigBox = document.createElement('div');
+            sigBox.id = canvasId + '-sig';
+            sigBox.style.cssText = 'display:flex;gap:1rem;align-items:center;flex-wrap:wrap;padding:.4rem .9rem 0;font-size:.8rem;color:var(--text-secondary);';
+            var salvo = [];
+            try { salvo = JSON.parse(localStorage.getItem('ps-sigmas') || '[]') || []; } catch (eS) {}
+            sigBox.innerHTML = [[1, '#b5c43a', 'Faixa de ±1 desvio padrão do ativo até o vencimento (≈ 68% de probabilidade de terminar dentro), com a probabilidade de cada região'],
+                                [2, '#e08a3a', 'Faixa de ±2 desvios padrão (≈ 95% de probabilidade de terminar dentro)']].map(function(o) {
+                return '<label title="' + o[2] + '" style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;margin:0;">' +
+                       '<input type="checkbox" value="' + o[0] + '"' + (salvo.indexOf(o[0]) >= 0 ? ' checked' : '') + ' style="margin:0;cursor:pointer;"> ' +
+                       '<span style="color:' + o[1] + '">┆</span> ' + o[0] + 'σ</label>';
+            }).join('') + '<span class="pf-sig-info" style="font-size:.76rem;"></span>';
+            wrap.insertBefore(sigBox, canvas);
+            sigBox.addEventListener('change', function() {
+                var ks = [].filter.call(sigBox.querySelectorAll('input'), function(i) { return i.checked; }).map(function(i) { return +i.value; });
+                try { localStorage.setItem('ps-sigmas', JSON.stringify(ks)); } catch (eS2) {}
+                if (sigBox._args) drawPayoff.apply(null, sigBox._args);
+            });
+        }
+        sigBox._args = [canvasId, tipId, wrapId, payoff, cfg];
+
         var W = wrap.clientWidth || 800, H = 300;
         var dpr = window.devicePixelRatio || 1;
         canvas.width = W * dpr; canvas.height = H * dpr;
@@ -732,6 +756,20 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             ctx.fillStyle = '#fff'; ctx.fill();
             ctx.strokeStyle = '#60a5fa'; ctx.stroke();
         }
+
+        // Faixas de ±1σ / ±2σ (VI média das pernas; prazo em dias úteis até o vencimento)
+        var sigKs = [].filter.call(sigBox.querySelectorAll('input'), function(i) { return i.checked; }).map(function(i) { return +i.value; });
+        var sigInfo = sigBox.querySelector('.pf-sig-info'), sigRes = null;
+        if (sigKs.length && window.PayoffStyle && PayoffStyle.desvios && cfg.spot > 0 && cfg._ivAvg > 0) {
+            var duS = cfg.expIso ? PayoffStyle.diasUteisAte(cfg.expIso) : null;
+            sigRes = PayoffStyle.desvios(ctx,
+                { W: W, H: H, PAD: { top: PAD.t, left: PAD.l, right: PAD.r, bottom: PAD.b }, cW: W - PAD.l - PAD.r, cH: H - PAD.t - PAD.b },
+                X, cfg.lo, cfg.hi,
+                { S: cfg.spot, sigma: cfg._ivAvg, T: duS != null ? Math.max(duS, 1) / 252 : cfg.T, selicPct: SELIC }, sigKs);
+            if (sigRes) sigRes.du = duS;
+        }
+        if (sigInfo) sigInfo.textContent = sigRes ? 'σ ' + (sigRes.sigma * 100).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) +
+            '% a.a.' + (sigRes.du != null ? ' · ' + sigRes.du + ' d.u.' : '') : (sigKs.length ? 'sem VI para calcular' : '');
 
         // tooltip
         canvas.onmousemove = function(ev) {
@@ -1921,7 +1959,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             var ks = strikeMarks.map(function(m) { return m.k; });
             var rngE = payoffRange(ks, spot);
             drawPayoff('e-chart', 'e-chart-tip', 'e-chart-wrap', payoffFn,
-                       {lo: rngE.lo, hi: rngE.hi, spot: spot, T: dc / 365,
+                       {lo: rngE.lo, hi: rngE.hi, spot: spot, T: dc / 365, expIso: expS,
                         qty: qty, legs: legsArr, strikes: strikeMarks});
             // Guarda as pernas com ticker para o botão "Adicionar perna"
             var tks = {
@@ -2307,4 +2345,5 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
 })();
 </script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
 {% endblock %}

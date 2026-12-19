@@ -34,6 +34,9 @@
     real:      '#4a7fe0',                    // payoff real (marcado a mercado)
     delta:     '#e05252',                    // curva de delta
     theta:     '#e0a020',                    // curva de theta
+    sig1:      '#b5c43a',                    // linhas de ±1σ
+    sig2:      '#e08a3a',                    // linhas de ±2σ
+    sigProb:   '#facc15',                    // % de cada região entre as linhas σ
     faixa:     'rgba(120, 150, 200, 0.07)'   // realce entre marcos
   };
 
@@ -452,9 +455,10 @@
     document.head.appendChild(st);
   }
 
-  function controleData(host, onChange) {
+  function controleData(host, onChange, opts) {
     if (host._ctrlData) return host._ctrlData;
     _injetaCss();
+    opts = opts || {};
     host.classList.add('ps-curvas');
     host.innerHTML =
       '<label class="ps-chk"><input type="checkbox" class="ps-c-real"> '
@@ -463,6 +467,7 @@
       + '<span style="color:' + CORES.delta + '">■</span> Delta</label>'
       + '<label class="ps-chk"><input type="checkbox" class="ps-c-theta"> '
       + '<span style="color:' + CORES.theta + '">■</span> Theta</label>'
+      + (opts.sigma ? _sigmaHtml() : '')
       + '<span class="ps-data-wrap" style="display:none;">'
       +   '<input type="range" class="ps-data" min="0" max="1" step="1" value="0" '
       +     'title="Arraste para avançar a data até o vencimento">'
@@ -478,6 +483,16 @@
       lbl: host.querySelector('.ps-data-lbl'),
       wrap: host.querySelector('.ps-data-wrap'),
       dias: [],
+      cS1: host.querySelector('.ps-c-s1'),
+      cS2: host.querySelector('.ps-c-s2'),
+      sigInfo: host.querySelector('.ps-sig-info'),
+      /** Desvios marcados (1 e/ou 2); vazio = não desenhar faixas. */
+      sigmas: function () {
+        var r = [];
+        if (api.cS1 && api.cS1.checked) r.push(1);
+        if (api.cS2 && api.cS2.checked) r.push(2);
+        return r;
+      },
       ativo: function () { return api.cRe.checked || api.cDe.checked || api.cTh.checked; },
       dataSel: function () { return api.dias[+api.range.value] || api.dias[0] || _hojeISO(); },
       /** Refaz o intervalo de datas a partir dos vencimentos das pernas. */
@@ -517,12 +532,144 @@
       api.atualizaRotulo();
       onChange();
     });
+    [api.cS1, api.cS2].forEach(function (c) {
+      if (!c) return;
+      c.checked = _sigmaSalvo().indexOf(c.classList.contains('ps-c-s1') ? 1 : 2) >= 0;
+      c.addEventListener('change', function () { _sigmaSalva(api.sigmas()); onChange(); });
+    });
 
     host._ctrlData = api;
     return api;
   }
 
+  /* ── Faixas de desvio padrão (±1σ / ±2σ), como no SimFlex ─────────────────
+     Faixa centrada no preço atual: S·e^(±k·σ·√T), T = dias úteis (B3) até o
+     vencimento mais curto ÷ 252. Probabilidade de cada região pela lognormal
+     neutra ao risco (μ = ln S + (r − σ²/2)·T). */
+  var SIG_KEY = 'ps-sigmas';
+  function _sigmaSalvo() {
+    try { var v = JSON.parse(localStorage.getItem(SIG_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+    catch (e) { return []; }
+  }
+  function _sigmaSalva(arr) { try { localStorage.setItem(SIG_KEY, JSON.stringify(arr)); } catch (e) {} }
+  function _sigmaHtml() {
+    return '<label class="ps-chk" title="Faixa de ±1 desvio padrão do ativo até o vencimento mais curto (≈ 68% de probabilidade de terminar dentro), com a probabilidade de cada região">'
+      + '<input type="checkbox" class="ps-c-s1"> <span style="color:' + CORES.sig1 + '">┆</span> 1σ</label>'
+      + '<label class="ps-chk" title="Faixa de ±2 desvios padrão (≈ 95% de probabilidade de terminar dentro)">'
+      + '<input type="checkbox" class="ps-c-s2"> <span style="color:' + CORES.sig2 + '">┆</span> 2σ</label>'
+      + '<span class="ps-sig-info" style="font-size:.76rem;"></span>';
+  }
+  var _FER = {};
+  function _feriados(y) {
+    if (_FER[y]) return _FER[y];
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+        g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
+        l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+        mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+    var pascoa = new Date(y, mes - 1, dia), set = {};
+    var rel = function (n) { var x = new Date(pascoa.getTime()); x.setDate(x.getDate() + n); set[_diaISO(x)] = 1; };
+    rel(-48); rel(-47); rel(-2); rel(60);
+    ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-24', '12-25', '12-31']
+      .forEach(function (s) { set[y + '-' + s] = 1; });
+    _FER[y] = set; return set;
+  }
+  /** Dias úteis da B3 entre hoje (exclusive) e `iso` (inclusive). */
+  function diasUteisAte(iso) {
+    var fim = _parseDia(iso), d = _parseDia(_hojeISO()), n = 0;
+    while (d < fim) { d.setDate(d.getDate() + 1); var w = d.getDay(); if (w && w !== 6 && !_feriados(d.getFullYear())[_diaISO(d)]) n++; }
+    return n;
+  }
+  /** Volatilidade (fração a.a.) da estrutura: média das VIs informadas; sem VI, a implícita do prêmio; senão 30%. */
+  function volEstrutura(legs, S, selicPct) {
+    var r = Math.log(1 + (selicPct || 0) / 100), hoje = _parseDia(_hojeISO()), sig = [];
+    (legs || []).forEach(function (l) {
+      if (!l || l.type === 'STOCK' || !(l.strike > 0)) return;
+      if (l.iv > 0) { sig.push(l.iv > 3 ? l.iv / 100 : l.iv); return; }
+      if (!(l.premium > 0) || !(S > 0) || !l.exp) return;
+      var T = Math.max((_parseDia(l.exp) - hoje) / (365.25 * MS_DIA), 1 / 365), isC = l.type === 'CALL';
+      var intr = isC ? Math.max(0, S - l.strike * Math.exp(-r * T)) : Math.max(0, l.strike * Math.exp(-r * T) - S);
+      if (l.premium <= intr + 1e-6) return;
+      var a = 0.02, b = 3;
+      for (var i = 0; i < 60; i++) { var m = (a + b) / 2; if (_bs(S, l.strike, T, r, m, isC) > l.premium) b = m; else a = m; }
+      var v = (a + b) / 2;
+      if (v > 0.03 && v < 2.9) sig.push(v);
+    });
+    return sig.length ? sig.reduce(function (x, y) { return x + y; }, 0) / sig.length : 0.30;
+  }
+  function _fmt2(v) { return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  /**
+   * Desenha as faixas ±kσ (ks = [1], [2] ou [1, 2]) e a probabilidade de cada região.
+   * info = { S, sigma (fração a.a.), T (anos) } — ou { S, legs, selicPct } para calcular σ e T.
+   * Devolve { sigma, T, du, sd } ou null.
+   */
+  function desvios(ctx, geo, xPx, Smin, Smax, info, ks) {
+    if (!ks || !ks.length || !info || !(info.S > 0)) return null;
+    var S = info.S, du = null, T = info.T;
+    if (!(T > 0)) {
+      var ex = vencimentos(info.legs || []);
+      if (!ex.length) return null;
+      du = diasUteisAte(ex[0]);
+      T = Math.max(du, 1) / 252;
+    }
+    var sigma = info.sigma > 0 ? info.sigma : volEstrutura(info.legs, S, info.selicPct);
+    var r = Math.log(1 + (info.selicPct || 0) / 100), sd = sigma * Math.sqrt(T), mu = Math.log(S) + (r - sigma * sigma / 2) * T;
+    var P = geo.PAD, top = P.top, bot = P.top + geo.cH, esq = P.left, dir = P.left + geo.cW;
+    var X = function (v) { return Math.min(Math.max(xPx(v), esq), dir); };
+    var ord = ks.slice().sort(function (a, b) { return b - a; });
+    ctx.save();
+    // faixas sombreadas (a de 1σ fica mais clara por somar as duas camadas)
+    ord.forEach(function (k) {
+      var lo = S * Math.exp(-k * sd), hi = S * Math.exp(k * sd);
+      ctx.fillStyle = 'rgba(255,255,255,.04)';
+      ctx.fillRect(X(lo), top, X(hi) - X(lo), bot - top);
+    });
+    // linhas tracejadas e preço de cada desvio
+    ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+    var bordas = [];
+    ord.forEach(function (k) {
+      var cor = k === 1 ? CORES.sig1 : CORES.sig2;
+      [-1, 1].forEach(function (sn) {
+        var v = S * Math.exp(sn * k * sd);
+        bordas.push(v);
+        if (v <= Smin || v >= Smax) return;
+        var x = xPx(v);
+        ctx.setLineDash([6, 5]); ctx.strokeStyle = cor; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bot); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = cor;
+        ctx.fillText((sn < 0 ? '−' : '+') + k + 'σ ' + _fmt2(v), x, bot - 6);
+      });
+    });
+    // probabilidade de cada região (abaixo, entre e acima das linhas)
+    bordas.sort(function (a, b) { return a - b; });
+    var cdf = function (v) { return _normCDF((Math.log(v) - mu) / sd); };
+    var lim = [0].concat(bordas).concat([Infinity]);
+    ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = CORES.sigProb;
+    for (var i = 0; i < lim.length - 1; i++) {
+      var a = lim[i], b = lim[i + 1];
+      var pa = a > 0 ? cdf(a) : 0, pb = isFinite(b) ? cdf(b) : 1, pr = (pb - pa) * 100;
+      var va = Math.max(a, Smin), vb = Math.min(b, Smax);
+      if (!(vb > va) || xPx(vb) - xPx(va) < 34) continue;   // região fora da tela ou estreita demais
+      ctx.fillText(_fmt2(pr) + '%', (xPx(va) + xPx(vb)) / 2, top + 14);
+    }
+    ctx.restore();
+    return { sigma: sigma, T: T, du: du, sd: sd };
+  }
+  /** Atalho das telas com controleData: desenha se 1σ/2σ estiver marcado e mostra σ/prazo ao lado das caixas. */
+  function desenhaDesvios(ctrl, ctx, geo, xPx, Smin, Smax, S, legs, selicPct) {
+    var ks = ctrl && ctrl.sigmas ? ctrl.sigmas() : [];
+    var res = ks.length ? desvios(ctx, geo, xPx, Smin, Smax, { S: S, legs: legs, selicPct: selicPct }, ks) : null;
+    if (ctrl && ctrl.sigInfo) {
+      ctrl.sigInfo.textContent = res ? 'σ ' + _fmt2(res.sigma * 100) + '% a.a. · ' + (res.du != null ? res.du + ' d.u.' : '') : '';
+      ctrl.sigInfo.title = res ? 'Volatilidade usada nas faixas: VI informada nas pernas ou, sem ela, a implícita dos prêmios (média). Desvio no prazo: ±' + _fmt2(res.sd * 100) + '%.' : '';
+    }
+    return res;
+  }
+
   global.PayoffStyle = {
+    desvios: desvios,
+    desenhaDesvios: desenhaDesvios,
+    volEstrutura: volEstrutura,
+    diasUteisAte: diasUteisAte,
     CORES: CORES,
     vencimentos: vencimentos,
     teoricoEm: teoricoEm,

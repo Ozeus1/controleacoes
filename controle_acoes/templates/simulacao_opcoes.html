@@ -673,7 +673,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
 <script>
 // ── Seletor de opções da cadeia (botão 🔎 em cada perna) ─────────────────────
@@ -1239,7 +1239,7 @@ function drawChart(legs) {
     ctx.clearRect(0, 0, W, H);
     // Controles das curvas existem mesmo sem pernas montadas ainda.
     var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-so'),
-                                         function () { drawChart(readLegs()); });
+                                         function () { drawChart(readLegs()); }, { sigma: true });
     _ctrl.sincroniza(legs);
     if (!legs.length) return;
 
@@ -1358,6 +1358,7 @@ function drawChart(legs) {
     PayoffStyle.areas(ctx, geo, Sarr, Parr, xPx, yPx, y0);
     PayoffStyle.curva(ctx, Sarr, Parr, xPx, yPx);
 
+    if (PayoffStyle.desenhaDesvios) PayoffStyle.desenhaDesvios(_ctrl, ctx, geo, xPx, Smin, Smax, stockRef, legs, SELIC_RATE);   // faixas ±1σ/±2σ (se marcadas)
     // Curvas teóricas (payoff real / delta / theta) na data do slider
     if (_ctrl.ativo()) {
         var _ser = PayoffStyle.serieTeorica(Sarr, legs, _ctrl.dataSel(), SELIC_RATE);

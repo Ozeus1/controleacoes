@@ -8006,7 +8006,12 @@ def api_busca_operacoes(ticker):
             # Perna vendida não precisa de ask no book: usa lista completa do vencimento
             all_calls_st = sorted(calls_by_exp.get(exp, []), key=lambda x: x['strike'])
             put_map = {p['strike']: p for p in puts_by_exp.get(exp, [])}
-            cands = []
+            # Dois critérios de strike, lado a lado no resultado:
+            #   🎯 ATM   — os 3 strikes mais próximos do spot (até 5%), como sempre foi;
+            #   ⚖️ CALL ≈ PUT — o strike em que os prêmios de venda da CALL e da PUT ficam mais próximos (até 10% do
+            #      spot). Pela paridade put-call, é o strike perto do preço a termo: o straddle nasce neutro em delta.
+            # Se o strike equilibrado já for um dos ATM, a linha ganha os dois selos (sem repetir).
+            cands, todos = [], []
             for c in all_calls_st:
                 p = put_map.get(c['strike'])
                 if not p:
@@ -8016,11 +8021,23 @@ def api_busca_operacoes(ticker):
                 if c_prem is None or p_prem is None:
                     continue
                 dist = abs(c['strike'] - spot) / spot
+                if dist <= 0.10:
+                    todos.append((abs(c_prem - p_prem), dist, c, p, c_prem, c_src, p_prem, p_src))
                 if dist > 0.05:          # bem ATM: strike até 5% do spot
                     continue
                 cands.append((dist, c, p, c_prem, c_src, p_prem, p_src))
             cands.sort(key=lambda x: x[0])   # mais ATM primeiro
-            for dist, c, p, c_prem, c_src, p_prem, p_src in cands[:3]:
+            escolhidos = [(['atm'],) + tuple(x) for x in cands[:3]]
+            if todos:
+                todos.sort(key=lambda x: (x[0], x[1]))
+                eq = todos[0]
+                ja = next((e for e in escolhidos if abs(e[2]['strike'] - eq[2]['strike']) < 0.005), None)
+                if ja:
+                    ja[0].insert(0, 'equil')
+                else:
+                    escolhidos.insert(0, (['equil'],) + tuple(eq[1:]))
+            escolhidos.sort(key=lambda e: 0 if 'equil' in e[0] else 1)        # equilibrado primeiro
+            for crit, dist, c, p, c_prem, c_src, p_prem, p_src in escolhidos:
                 credit = c_prem + p_prem
                 be_low, be_up = c['strike'] - credit, c['strike'] + credit
                 rows.append({
@@ -8036,6 +8053,8 @@ def api_busca_operacoes(ticker):
                     'be_up':       round(be_up, 2),
                     'be_low_dist': round((be_low - spot) / spot * 100, 2),
                     'be_up_dist':  round((be_up - spot) / spot * 100, 2),
+                    'crit':        crit,                                   # ['atm'] · ['equil'] · ['equil', 'atm']
+                    'prem_diff':   round(c_prem - p_prem, 2),              # CALL − PUT
                 })
 
         elif op == 'strangle_vendido':

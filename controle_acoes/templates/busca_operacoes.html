@@ -241,7 +241,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     vaca_put:      '🐄 Vaca de Baixa (PUTs) — +1 PUT alta, −2 PUTs médias, +1 PUT baixa (lucro máximo se cair até o strike médio)',
     vaca_alta_put: '🐄🔼 Vaca de Alta com PUT — +1 PUT colada no ATM (3% OTM a 1% ITM), −2 PUTs mais OTM (2% a 12% abaixo); sempre no crédito, que é o lucro que fica se o papel subir. Pico de lucro no strike vendido; abaixo do BE sobra 1 PUT nua',
     venda_put_itm: '🔽 Venda de PUT — strike de 10% OTM até 20% ITM (mensais; prêmio pelo último negócio; remuneração sobre o strike)',
-    straddle_vendido: '⚖️ Straddle vendido — venda de 1 CALL + 1 PUT no strike ATM (o mais próximo do spot; crédito duplo, lucro se o papel ficar parado)',
+    straddle_vendido: '⚖️ Straddle vendido — venda de 1 CALL + 1 PUT no mesmo strike; crédito duplo, lucro se o papel ficar parado. Dois critérios de strike: 🎯 ATM (os mais próximos do spot) e ⚖️ CALL ≈ PUT (onde os prêmios de venda da CALL e da PUT são mais parecidos — perto do preço a termo, delta ≈ zero)',
     strangle_vendido: '🔗 Strangle vendido — venda de CALL OTM + PUT OTM, delta entre 15 e 35 em cada ponta (lucro se o papel ficar entre os strikes)',
     zebra: '🦓 ZEBRA — compra 2 CALLs ITM (Δ ≈ 0,70) + venda 1 CALL ATM (Δ ≈ 0,50); delta ≈ +1 com extrínseco líquido ≈ 0 (substitui a ação com fração do capital, Theta ~zero)'
   };
@@ -718,19 +718,28 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
   function straddleTable(rows, expIdx) {
     if (!rows.length) return '<div class="bo-empty">Nenhum strike ATM com CALL e PUT líquidas neste vencimento.</div>';
     var h = '<div class="bo-wrap"><table class="bo-tab"><thead><tr>' +
+      '<th title="🎯 ATM: strike mais próximo do spot · ⚖️ CALL ≈ PUT: strike em que os prêmios de venda da CALL e da PUT ficam mais próximos">Critério</th>' +
       '<th>Strike</th><th>Dist. ATM</th>' +
       '<th>CALL venda (bid)</th><th>Bid</th><th>Δ CALL</th>' +
       '<th>PUT venda (bid)</th><th>Bid</th><th>Δ PUT</th>' +
+      '<th title="Prêmio da CALL − prêmio da PUT (perto de zero = prêmios equilibrados)">CALL − PUT</th>' +
       '<th>Crédito total</th><th>Crédito %</th>' +
       '<th>BE inferior</th><th>BE superior</th><th>Zona de lucro</th></tr></thead><tbody>';
+    var selo = function(c) {
+      return c === 'equil'
+        ? '<span class="bo-badge" style="background:rgba(250,204,21,.15);color:#facc15;white-space:nowrap;" title="Strike em que CALL e PUT pagam prêmios mais parecidos">⚖️ CALL ≈ PUT</span>'
+        : '<span class="bo-badge" style="background:rgba(96,165,250,.15);color:#60a5fa;white-space:nowrap;" title="Strike mais próximo do spot">🎯 ATM</span>';
+    };
     rows.forEach(function(r, j) {
       h += rowAttr(expIdx, j) +
+        '<td>' + (r.crit || ['atm']).map(selo).join(' ') + '</td>' +
         '<td><strong>' + brl(r.strike) + '</strong></td>' +
         '<td>' + (r.atm_dist > 0 ? '+' : '') + fmt(r.atm_dist) + '%</td>' +
         '<td><span class="bo-badge call">' + r.call_symbol + '</span></td>' +
         '<td>' + brl(r.call_bid) + srcTag(r.call_src) + '</td><td>' + fmt(r.call_delta, 1) + '</td>' +
         '<td><span class="bo-badge put">' + r.put_symbol + '</span></td>' +
         '<td>' + brl(r.put_bid) + srcTag(r.put_src) + '</td><td>' + fmt(r.put_delta, 1) + '</td>' +
+        '<td>' + (r.prem_diff == null ? '—' : (r.prem_diff > 0 ? '+' : '') + brl(r.prem_diff)) + '</td>' +
         '<td class="pos"><strong>' + brl(r.credit) + '</strong></td>' +
         '<td class="pos">' + fmt(r.credit_pct) + '%</td>' +
         '<td>' + brl(r.be_low) + ' (' + fmt(r.be_low_dist) + '%)</td>' +
@@ -1234,11 +1243,15 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
         [isStrad ? 'Ganho máx. (em ' + brl(r.strike) + ')' : 'Ganho máx. (entre ' + brl(kPut) + ' e ' + brl(kCall) + ')',
             brl(r.credit * qty), 'pos'],
         ['Δ CALL / Δ PUT', fmt(r.call_delta, 1) + ' / ' + fmt(r.put_delta, 1), ''],
+      ].concat(isStrad && r.crit ? [
+        ['Critério do strike', r.crit.map(function(c) { return c === 'equil' ? '⚖️ CALL ≈ PUT' : '🎯 ATM'; }).join(' + ') +
+            (r.prem_diff != null ? ' · CALL − PUT = ' + brl(r.prem_diff) : ''), '']
+      ] : []).concat([
         ['BE inferior', brl(r.be_low) + ' (' + fmt(r.be_low_dist) + '%)', ''],
         ['BE superior', brl(r.be_up) + ' (+' + fmt(r.be_up_dist) + '%)', ''],
         ['Fora dos breakevens', 'Perda cresce sem limite ⚠️', 'neg'],
         ['Prazo (dias corridos)', dc + ' d.c.', '']
-      ];
+      ]);
       Object.assign(stParams, {op: op,
         at: r.call_symbol, ak: kCall, ap: r.call_bid,
         bt: r.put_symbol,  bk: kPut,  bp: r.put_bid});

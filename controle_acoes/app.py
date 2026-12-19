@@ -16380,6 +16380,223 @@ def api_fyt_bws(ticker):
     })
 
 
+@app.route('/api/fyt-modulo-b/<ticker>')
+@login_required
+def api_fyt_modulo_b(ticker):
+    """Módulo B (só BOVA11 e SMAL11): booster de CALL + booster de PUT no mesmo vencimento, com as vendidas no ATM.
+    Booster de CALL: +a CALL (Kc − asa) · −b CALL Kc      Booster de PUT: −b PUT Kp · +a PUT (Kp + asa)
+    B1: proporção 1:2 e Kc = Kp = strike ATM (vendidas coincidem).
+    B2: proporção 1:2 e as vendidas separadas por um platô (Kp − Kc), centrado no ATM (cada vendida a meio platô).
+    B3: igual ao B2, com proporção 2:3, 3:4 ou 4:5.
+    No platô [Kc, Kp] o resultado é constante: crédito + 2·a·asa − (b − a)·platô; fora dele cai 1:1 com (b − a)
+    opções descobertas de cada lado (CALL acima, PUT abaixo).
+    Parâmetros: tipo=b1|b2|b3 · exp=0..5 (vencimento mensal) · prop=todos|a:b (só B3) · asa=todos|R$ ·
+    plat_min/plat_max (R$, só B2/B3). Preços: compra pelo ask, venda pelo bid (fora do pregão, último negócio)."""
+    ticker = ticker.strip().upper()
+    if ticker not in ('BOVA11', 'SMAL11'):
+        return jsonify({'error': 'O Módulo B só é buscado em BOVA11 e SMAL11.'}), 400
+    usar_brapi = request.args.get('source') == 'brapi'
+    token = None
+    if not usar_brapi:
+        token = Settings.get_value('oplab_token', user_id=current_user.id)
+        if not token:
+            return jsonify({'error': 'Token OpLab não configurado'}), 400
+
+    spot, spot_change = _spot_fyt(ticker, current_user.id)
+    if not spot:
+        return jsonify({'error': f'Cotação de {ticker} indisponível.'}), 404
+
+    def _num(name, default):
+        try:
+            raw = (request.args.get(name) or '').strip()
+            return float(raw.replace(',', '.')) if raw else default
+        except (TypeError, ValueError):
+            return default
+
+    tipo = (request.args.get('tipo') or 'b1').strip().lower()
+    if tipo not in ('b1', 'b2', 'b3'):
+        tipo = 'b1'
+    try:
+        exp_i = min(max(int(request.args.get('exp', 0)), 0), 5)
+    except (TypeError, ValueError):
+        exp_i = 0
+    if tipo == 'b3':
+        RATIOS = [(2, 3), (3, 4), (4, 5)]
+        prop_raw = (request.args.get('prop') or 'todos').strip().lower().replace('x', ':')
+        if prop_raw not in ('', 'todos') and ':' in prop_raw:
+            try:
+                pa_, _, pb_ = prop_raw.partition(':')
+                RATIOS = [r for r in RATIOS if r == (int(pa_), int(pb_))] or RATIOS
+            except ValueError:
+                pass
+    else:
+        RATIOS = [(1, 2)]
+    asa_raw = (request.args.get('asa') or 'todos').strip().lower()
+    asa_f = None if asa_raw in ('', 'todos') else _num('asa', 0.0)
+    ASA_MAX = 12.0
+    plat_min, plat_max = max(0.0, _num('plat_min', 1.0)), max(0.0, _num('plat_max', 30.0))
+    if plat_max < plat_min:
+        plat_min, plat_max = plat_max, plat_min
+
+    if usar_brapi:
+        try:
+            opt_list = _brapi_opt_list_raw(ticker, current_user.id)
+        except OplabApiError as e:
+            return jsonify({'error': str(e)}), 502
+        except Exception:
+            app.logger.exception('api_fyt_modulo_b (brapi) error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia via BRAPI.'}), 500
+    else:
+        try:
+            data = _oplab_get_json(f'/market/options/{ticker}', token, timeout=20)
+        except OplabApiError as e:
+            return jsonify({'error': str(e), 'status': e.status_code}), 503
+        except Exception:
+            app.logger.exception('api_fyt_modulo_b error for %s', ticker)
+            return jsonify({'error': 'Erro inesperado ao buscar a cadeia de opções.'}), 500
+        opt_list = data if isinstance(data, list) else (
+            data.get('options') or data.get('calls', []) + data.get('puts', []) or [])
+
+    from datetime import date as _date
+    today = _date.today()
+
+    def _third_friday(y, m):
+        count, day = 0, 1
+        while True:
+            d = _date(y, m, day)
+            if d.weekday() == 4:
+                count += 1
+                if count == 3:
+                    return d
+            day += 1
+
+    def _is_monthly(exp_str):
+        d = _date.fromisoformat(exp_str)
+        return abs((d - _third_friday(d.year, d.month)).days) <= 2
+
+    calls, puts = {}, {}
+    for o in opt_list:
+        cat = str(o.get('category') or o.get('type') or '').upper()
+        is_put = 'PUT' in cat or cat == 'P'
+        strike = float(o.get('strike') or 0)
+        due = str(o.get('due_date') or o.get('expiration_date') or '')
+        if 'T' in due:
+            due = due.split('T')[0]
+        sym = str(o.get('symbol') or o.get('ticker') or '').upper()
+        if not due or strike <= 0 or not sym:
+            continue
+        try:
+            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+                continue
+        except ValueError:
+            continue
+        (puts if is_put else calls).setdefault(due, {})[round(strike, 2)] = {
+            'symbol': sym, 'strike': round(strike, 2),
+            'bid': round(float(o.get('bid') or 0), 2), 'ask': round(float(o.get('ask') or 0), 2),
+            'close': round(float(o.get('close') or 0), 2)}
+
+    monthlies = sorted(set(calls) & set(puts))
+    if not monthlies:
+        return jsonify({'error': f'Nenhum vencimento mensal com CALLs e PUTs para {ticker}.'}), 404
+    exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0)} for e in monthlies]
+    if exp_i >= len(monthlies):
+        return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.', 'expirations': exps_out}), 404
+    exp = monthlies[exp_i]
+
+    _now_b = now_brt()
+    market_open = (_now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
+    C, P = calls[exp], puts[exp]
+    eC = {k: _box4_eff(v, market_open) for k, v in C.items()}
+    eP = {k: _box4_eff(v, market_open) for k, v in P.items()}
+    comuns = sorted(set(C) & set(P))
+    if not comuns:
+        return jsonify({'error': 'Sem strikes com CALL e PUT neste vencimento.', 'expirations': exps_out}), 404
+    atm = min(comuns, key=lambda k: (abs(k - spot), k))
+    perto = [k for k in comuns if abs(k - atm) <= 5]
+    passos = [round(b_ - a_, 2) for a_, b_ in zip(perto, perto[1:]) if b_ - a_ > 0.004]
+    passo = min(passos) if passos else 1.0
+    tol = passo / 2 + 0.006                       # centro do platô a até meio passo de strike do ATM
+
+    def _ok_buy(e):
+        return e['ask'] and (e['boca'] or not market_open)
+
+    def _ok_sell(e):
+        return e['bid'] and (e['boca'] or not market_open)
+
+    # pares de vendidas (Kc da CALL, Kp da PUT)
+    pares = []
+    if tipo == 'b1':
+        pares = [(atm, atm)]
+    else:
+        for kc in C:
+            for kp in P:
+                plat = round(kp - kc, 2)
+                if plat <= 0.004 or plat + 1e-9 < plat_min or plat - 1e-9 > plat_max:
+                    continue
+                if abs((kc + kp) / 2 - atm) > tol:
+                    continue
+                pares.append((kc, kp))
+
+    def _payoff(S, k1, kc, kp, k4, a, b, custo):
+        return (-custo + a * max(S - k1, 0.0) - b * max(S - kc, 0.0)
+                - b * max(kp - S, 0.0) + a * max(k4 - S, 0.0))
+
+    rows = []
+    for kc, kp in pares:
+        e2, e3 = eC.get(kc), eP.get(kp)
+        if not e2 or not e3 or not _ok_sell(e2) or not _ok_sell(e3):
+            continue
+        plat = round(kp - kc, 2)
+        for k1 in C:
+            asa = round(kc - k1, 2)
+            if asa <= 0.004 or asa > ASA_MAX + 0.004:
+                continue
+            if asa_f is not None and abs(asa - asa_f) > 0.004:
+                continue
+            k4 = round(kp + asa, 2)                 # asa igual nos dois boosters
+            if k4 not in P:
+                continue
+            e1, e4 = eC[k1], eP[k4]
+            if not _ok_buy(e1) or not _ok_buy(e4):
+                continue
+            for a, b in RATIOS:
+                custo = round(a * e1['ask'] - b * e2['bid'] - b * e3['bid'] + a * e4['ask'], 2)
+                pts = sorted({0.01, k1, kc, kp, k4, k4 * 3.0})
+                vals = [_payoff(S, k1, kc, kp, k4, a, b, custo) for S in pts]
+                lucro_max = max(vals)
+                if lucro_max <= 0:
+                    continue
+                bes = []
+                for (s0, v0), (s1, v1) in zip(zip(pts, vals), zip(pts[1:], vals[1:])):
+                    if (v0 < 0) != (v1 < 0) and v0 != v1:
+                        bes.append(round(s0 + (0 - v0) * (s1 - s0) / (v1 - v0), 2))
+                be_lo = bes[0] if bes else None
+                be_hi = bes[-1] if len(bes) > 1 else None
+                # margem aproximada (regra do SimFlex): perda ilimitada nos dois lados →
+                # 15% do ativo + prêmio por série vendida, pelo lado (CALL ou PUT) mais pesado
+                margem = round(max(b * (0.15 * spot + e2['bid']), b * (0.15 * spot + e3['bid'])), 2)
+                c1, c2, c3, c4 = C[k1]['close'], C[kc]['close'], P[kp]['close'], P[k4]['close']
+                ultimo = (round(a * c1 - b * c2 - b * c3 + a * c4, 2) if min(c1, c2, c3, c4) >= 0.05 else None)
+                rows.append({
+                    'k1': k1, 'kc': kc, 'kp': kp, 'k4': k4, 'a': a, 'b': b, 'prop': f'{a}:{b}',
+                    's1': C[k1]['symbol'], 's2': C[kc]['symbol'], 's3': P[kp]['symbol'], 's4': P[k4]['symbol'],
+                    'p1': round(e1['ask'], 2), 'p2': round(e2['bid'], 2), 'p3': round(e3['bid'], 2), 'p4': round(e4['ask'], 2),
+                    'asa': asa, 'plat': plat, 'centro': round((kc + kp) / 2, 2),
+                    'preco': custo, 'ultimo': ultimo, 'lucro_max': round(lucro_max, 2),
+                    'be_lo': be_lo, 'be_hi': be_hi,
+                    'faixa_pct': (round((be_hi - be_lo) / spot * 100, 1) if be_lo is not None and be_hi is not None else None),
+                    'margem': margem, 'gm': round(lucro_max / margem * 100, 1) if margem > 0 else None,
+                    'src': 'ultimo' if 'ultimo' in (e1['src'], e2['src'], e3['src'], e4['src']) else 'book',
+                })
+    rows.sort(key=lambda r: (r['plat'], r['centro'], r['asa'], r['a']))
+    rows = rows[:200]
+    return jsonify({
+        'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'tipo': tipo, 'market_open': market_open,
+        'expirations': exps_out, 'exp': exp, 'dc': max((_date.fromisoformat(exp) - today).days, 1),
+        'atm': atm, 'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
+    })
+
+
 @app.route('/api/fyt-ssc/<ticker>')
 @login_required
 def api_fyt_ssc(ticker):

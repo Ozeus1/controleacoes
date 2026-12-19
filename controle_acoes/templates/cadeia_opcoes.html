@@ -236,6 +236,14 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
       <div><span>Perda máx.:</span><strong id="m-loss-c">—</strong></div>
       <div><span>Breakeven(s):</span><strong id="m-be-c">—</strong></div>
       <div><span>POP:</span><strong id="m-pop-c">—</strong></div>
+      <div title="Prazo até o vencimento mais curto da estrutura (dias corridos)"><span>Venc. mais curto:</span><strong id="m-dte-c">—</strong></div>
+      <div title="Lucro máximo % sobre o investido comparado ao rendimento da Selic no mesmo prazo (dias corridos até o vencimento mais curto)"><span>Lucro máx. vs. Selic:</span><strong id="m-selic-c">—</strong></div>
+      <div title="Entrada = prêmios recebidos nas vendas · Saída = desembolso das compras. O saldo de montagem é a diferença."><span>Entrada / Saída:</span><strong id="m-es-c">—</strong></div>
+      <div title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. A margem real é definida pela corretora/B3."><span>Margem estimada:</span><strong id="m-margem-c">—</strong></div>
+      <div title="GM = lucro máximo ÷ margem estimada (sem margem, ÷ débito pago)"><span>GM (ganho/margem):</span><strong id="m-gm-c">—</strong></div>
+      <div title="GM menos o rendimento da Selic no mesmo prazo, em pontos percentuais"><span>GM vs. Selic:</span><strong id="m-gmsel-c">—</strong></div>
+      <div title="Delta líquido hoje, no preço atual do ativo, em ações equivalentes: soma de delta(Black-Scholes) × quantidade × sinal C/V. A VI de cada perna é a implícita no prêmio."><span>Delta estrutural:</span><strong id="m-delta-c">—</strong></div>
+      <div title="Delta estrutural hoje menos o delta no vencimento mais curto (pernas desse vencimento só com valor intrínseco): mostra como a exposição muda com o passar do tempo"><span>Delta de transição:</span><strong id="m-deltat-c">—</strong></div>
     </div>
 
     <!-- Gráfico -->
@@ -978,6 +986,71 @@ function drawChartC(legs){
     pop=Math.max(0,Math.min(100,pop));
     popEl.textContent=pop.toFixed(1).replace('.',',')+' %';
     popEl.className=pop>=50?'positive':'negative';
+  })();
+
+  // Métricas adicionais: prazo, Selic, entrada/saída, margem, GM e deltas
+  (function(){
+    var ids=['m-dte-c','m-selic-c','m-es-c','m-margem-c','m-gm-c','m-gmsel-c','m-delta-c','m-deltat-c'];
+    ids.forEach(function(id){var e=document.getElementById(id); if(e){e.textContent='—';e.className='';}});
+    function set(id,txt,cls){var e=document.getElementById(id); if(e){e.textContent=txt; e.className=cls||'';}}
+    var opts=legs.filter(function(l){return l.type!=='STOCK';});
+    var today=new Date();today.setHours(0,0,0,0);
+    var minExp=null; opts.forEach(function(l){if(l.exp&&l.exp<(minExp||'9999'))minExp=l.exp;});
+    var dte=minExp?Math.round((new Date(minExp+'T00:00:00')-today)/86400000):null;
+    if(dte!=null) set('m-dte-c',dte+'d'+(multiExp?' ('+minExp.split('-').reverse().join('/')+')':''));
+    var selicPer=dte>0?(Math.pow(1+SELIC_RATE/100,dte/365.25)-1)*100:null;
+    var entrada=0,saida=0;
+    opts.forEach(function(l){var v=l.qty*l.premium; if(l.side==='SELL')entrada+=v; else saida+=v;});
+    if(opts.length) set('m-es-c',fmtBRLsimC(entrada)+' / '+fmtBRLsimC(saida));
+    // Lucro máx. % vs Selic
+    if(saida>0&&maxGain<=1e7&&selicPer>0){
+      var pg=maxGain/saida*100, vs=pg/selicPer*100;
+      set('m-selic-c',vs.toLocaleString('pt-BR',{maximumFractionDigits:0})+'% da Selic ('+selicPer.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'% em '+dte+'d)',vs>=100?'positive':'negative');
+    }
+    var S0=curSpot||0;
+    if(!(S0>0)||!opts.length) return;
+    // Margem estimada (regra do SimFlex); perda máxima medida em toda a faixa, não só na janela do gráfico
+    var mC=0,mP=0;
+    opts.forEach(function(l){if(l.side!=='SELL')return; var m=l.qty*(0.15*S0+l.premium); if(l.type==='CALL')mC+=m; else mP+=m;});
+    var pior=0;
+    [0.01,S0*6].concat(strikes).forEach(function(Sx){pior=Math.min(pior,payoffAtC(Sx,legs,multiExp,refDateStr));});
+    var far=payoffAtC(S0*6,legs,multiExp,refDateStr)-payoffAtC(S0*4,legs,multiExp,refDateStr);
+    var ilim=far<-(Math.abs(pior)*0.02+1);
+    var margem=ilim?Math.max(mC,mP):(net>0?Math.max(0,-pior)+net:0);
+    set('m-margem-c',fmtBRLsimC(margem),margem>0?'negative':'');
+    // GM = lucro máx. ÷ margem (sem margem, ÷ débito pago) e GM vs Selic em p.p.
+    var base=margem>0?margem:(net<0?-net:0);
+    if(maxGain>1e7){ set('m-gm-c','∞','positive'); }
+    else if(base>0){
+      var gm=maxGain/base*100;
+      set('m-gm-c',gm.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%',gm>=0?'positive':'negative');
+      if(selicPer!=null){var d=gm-selicPer; set('m-gmsel-c',(d>=0?'+':'−')+Math.abs(d).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+' p.p.',d>=0?'positive':'negative');}
+    }
+    // Delta estrutural (hoje) e de transição (hoje − vencimento mais curto)
+    var r=SELIC_RATE/100;
+    function bsD(S,K,T,sig,isCall){
+      if(T<=0||sig<=0||S<=0||K<=0){var itm=isCall?S>K:S<K; return itm?(isCall?1:-1):0;}
+      var d1=(Math.log(S/K)+(r+0.5*sig*sig)*T)/(sig*Math.sqrt(T)); return isCall?normCDF(d1):normCDF(d1)-1;
+    }
+    function ivImpl(K,T,prem,isCall){      // VI implícita no prêmio (bisseção); sem prêmio válido → 30%
+      if(!(prem>0)||T<=0) return 0.30;
+      var lo=0.02,hi=3; if(blackScholes(S0,K,T,r,hi,isCall)<prem||blackScholes(S0,K,T,r,lo,isCall)>prem) return 0.30;
+      for(var i=0;i<40;i++){var mid=(lo+hi)/2; if(blackScholes(S0,K,T,r,mid,isCall)<prem)lo=mid; else hi=mid;} return (lo+hi)/2;
+    }
+    function deltaEst(zero){
+      return legs.reduce(function(acc,l){
+        var sg=l.side==='BUY'?1:-1;
+        if(l.type==='STOCK') return acc+sg*l.qty;
+        if(!(l.strike>0)) return acc;
+        var T=l.exp?Math.max(Math.round((new Date(l.exp+'T00:00:00')-today)/86400000),0)/365.25:0;
+        var sig=l.iv>0?l.iv:ivImpl(l.strike,T,l.premium,l.type==='CALL');
+        var Tuse=zero?Math.max(T-(dte>0?dte/365.25:0),0):T;
+        return acc+sg*l.qty*bsD(S0,l.strike,Tuse,sig,l.type==='CALL');
+      },0);
+    }
+    var dH=deltaEst(false), dV=deltaEst(true);
+    set('m-delta-c',Math.round(dH).toLocaleString('pt-BR'),dH>=0?'positive':'negative');
+    set('m-deltat-c',Math.round(dH-dV).toLocaleString('pt-BR'),(dH-dV)>=0?'positive':'negative');
   })();
 
   // Calendar warning

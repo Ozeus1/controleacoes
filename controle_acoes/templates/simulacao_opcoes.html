@@ -108,6 +108,10 @@
     border: 1px solid var(--border-color); border-radius: 8px;
     padding: .8rem 1.1rem; font-size: .88rem; margin-top: .9rem; }
 #metrics div span:first-child { color: var(--text-secondary); }
+#metrics .m-pill { display: inline-block; font-size: .72rem; font-weight: 600; padding: 1px 6px; border-radius: 8px;
+    margin-left: 4px; vertical-align: 1px; }
+#metrics .m-pill.g { background: rgba(16,185,129,.16); color: #10b981; }
+#metrics .m-pill.r { background: rgba(239,68,68,.16); color: #ef4444; }
 </style>
 {% endblock %}
 
@@ -587,16 +591,23 @@
 
     {# Métricas #}
     <div id="metrics">
+        <div id="m-venc-box" style="display:none;" title="Vencimento mais curto das opções e dias úteis até ele (feriados da B3)"><span>Vencimento</span><br><strong id="m-venc">—</strong></div>
         <div><span>Saldo montagem</span><br><strong id="m-net">—</strong></div>
-        <div><span>Lucro máx.</span><br><strong id="m-gain" class="positive">—</strong></div>
-        <div><span>Perda máx.</span><br><strong id="m-loss" class="negative">—</strong></div>
+        <div title="O % é sobre o capital comprometido (mesmo critério do SimFlex): débito pago; no crédito, margem aprox. − crédito recebido"><span>Lucro máx.</span><br><strong id="m-gain" class="positive">—</strong><small id="m-gain-pct"></small></div>
+        <div id="m-cdi-box" style="display:none;" title="Rentabilidade do lucro máximo (em % do capital comprometido) dividida pela Selic acumulada até o vencimento"><span>% sobre CDI</span><br><strong id="m-cdi">—</strong></div>
+        <div title="O % é sobre o capital comprometido (mesmo critério do Lucro máx.)"><span>Perda máx.</span><br><strong id="m-loss" class="negative">—</strong><small id="m-loss-pct"></small></div>
         <div><span>Breakeven(s)</span><br><strong id="m-be">—</strong></div>
         <div title="Probability of Profit — probabilidade de lucro no vencimento via Black-Scholes">
             <span>POP</span><br><strong id="m-pop">—</strong>
         </div>
+        <div id="m-vol-box" style="display:none;" title="Volatilidade usada no cálculo do POP: VI informada nas pernas ou, sem ela, a VI implícita dos prêmios (média)"><span>Vol. probabilidade</span><br><strong id="m-vol">—</strong></div>
         <div id="m-margem-box" style="display:none;" title="Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem"><span>Margem aprox.</span><br><strong id="m-margem">—</strong></div>
+        <div id="m-gm-box" style="display:none;" title="GM — ganho/margem: lucro máximo ÷ margem aproximada (sem margem, ÷ débito pago)"><span>GM — ganho/margem</span><br><strong id="m-gm">—</strong></div>
+        <div id="m-gmsel-box" style="display:none;"><span>GM vs Selic</span><br><strong id="m-gmsel">—</strong></div>
         <div id="m-now-box" style="display:none;" title="Resultado no vencimento se o preço do ativo ficar onde está agora"><span>Lucro atual</span><br><strong id="m-now">—</strong></div>
         <div id="m-nowpct-box" style="display:none;" title="Lucro atual ÷ Lucro máximo (mesmo critério da coluna Lucro % da página Opções): quanto do lucro máximo já foi capturado (aqui, no vencimento, com o preço do ativo onde está agora)"><span>Lucro %</span><br><strong id="m-nowpct">—</strong></div>
+        <div id="m-sai-box" style="display:none;" title="Quanto custa zerar a estrutura agora pelo book: compras vendidas no bid, vendas recompradas no ask (sem oferta, último negócio; sem negócio, teórico). Cr = recebe, Db = paga"><span>Custo saída</span><br><strong id="m-sai">—</strong></div>
+        <div id="m-mtm-box" style="display:none;" title="Marcação a mercado: resultado se zerar tudo agora (custo de saída − saldo de montagem). O % é sobre o capital comprometido"><span id="m-mtm-lbl">Resultado a mercado</span><br><strong id="m-mtm">—</strong><small id="m-mtm-pct"></small></div>
         <div id="m-spot-box" style="display:none;"><span id="m-spot-lbl">Spot</span><br><strong id="m-spot">—</strong></div>
         <div id="m-delta-box" style="display:none;" title="Delta total da posição (Σ sinal × qtd × delta)"><span>Delta</span><br><strong id="m-delta">—</strong></div>
         <div id="m-gamma-box" style="display:none;" title="Gamma total da posição"><span>Gamma</span><br><strong id="m-gamma">—</strong></div>
@@ -1061,6 +1072,12 @@ function parseVal(s) {
     return parseFloat((s||'0').replace(/\./g,'').replace(',','.')) || 0;
 }
 
+// Identifica a série da perna (para não usar o book de outra série depois de trocar ticker/strike/vencimento)
+function saiKeyRow(row) {
+    var g = function(n) { var el = row.querySelector('[name=' + n + ']'); return el ? String(el.value || '').trim().toUpperCase() : ''; };
+    return [g('leg_ticker'), g('leg_type'), g('leg_exp'), g('leg_strike')].join('|');
+}
+
 function readLegs() {
     var legs = [];
     document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
@@ -1074,7 +1091,14 @@ function readLegs() {
         var exp   = (expEl && expEl.value) ? expEl.value : null;  // 'YYYY-MM-DD'
         var ivEl  = row.querySelector('[name=leg_iv]');
         var iv    = ivEl ? (parseVal(ivEl.value) / 100) : 0;  // armazenar como fração (0.30 = 30%)
-        legs.push({ type: lt, side: side, qty: qty, strike: k, premium: p, exp: exp, iv: iv });
+        // preço de saída (zerar agora): compra sai no bid, venda no ask; sem oferta, último; sem negócio, teórico
+        var sai = null;
+        if (lt === 'STOCK') sai = window.__simSpot > 0 ? window.__simSpot : null;
+        else if (row.dataset.saiKey && row.dataset.saiKey === saiKeyRow(row)) {
+            var bk = parseFloat(side === 'BUY' ? row.dataset.bid : row.dataset.ask) || 0;
+            sai = bk || parseFloat(row.dataset.ult) || parseFloat(row.dataset.teo) || null;
+        }
+        legs.push({ type: lt, side: side, qty: qty, strike: k, premium: p, exp: exp, iv: iv, sai: sai });
     });
     return legs;
 }
@@ -1162,6 +1186,30 @@ function impliedVolSim(S, K, T, r, price, isCall) {
     }
     var v = (a + b) / 2;
     return (v > 0.03 && v < 2.9) ? v : 0;
+}
+
+// Dias úteis da B3 (nacionais + Carnaval, Sexta-feira Santa, Corpus Christi, 24/12 e 31/12), como no SimFlex
+var _SIM_FER = {};
+function _simIso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function _simFeriados(y) {
+    if (_SIM_FER[y]) return _SIM_FER[y];
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+        g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
+        l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+        mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+    var pascoa = new Date(y, mes - 1, dia), set = {};
+    var rel = function(n) { var x = new Date(pascoa.getTime()); x.setDate(x.getDate() + n); set[_simIso(x)] = 1; };
+    rel(-48); rel(-47); rel(-2); rel(60);
+    ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-24', '12-25', '12-31'].forEach(function(s) { set[y + '-' + s] = 1; });
+    _SIM_FER[y] = set; return set;
+}
+function _simUtil(d) { var w = d.getDay(); return w !== 0 && w !== 6 && !_simFeriados(d.getFullYear())[_simIso(d)]; }
+// dias úteis de a (exclusive) até b (inclusive)
+function _simDu(a, b) {
+    if (!(b > a)) return 0;
+    var n = 0, d = new Date(a.getTime());
+    while (d < b) { d.setDate(d.getDate() + 1); if (_simUtil(d)) n++; }
+    return n;
 }
 
 function fmtBRL(v) {
@@ -1292,7 +1340,7 @@ function drawChart(legs) {
         var threshold = pRange * 0.005;
         for (var j = 0; j < Parr.length-1; j++) {
             var p1=Parr[j], p2=Parr[j+1];
-            if (p1*p2 < 0) {
+            if ((p1 < 0 && p2 >= 0) || (p1 >= 0 && p2 < 0)) {   // inclui ponto da grade exatamente no zero
                 var be = Sarr[j] + (-p1)*(Sarr[j+1]-Sarr[j])/(p2-p1);
                 bes.push(Math.round(be*100)/100);
             }
@@ -1411,6 +1459,7 @@ function drawChart(legs) {
 
     // Margem aproximada (mesma regra do SimFlex): perda ilimitada → 15% do ativo + prêmio por série
     // vendida, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada → perda máx. + crédito; débito → 0
+    var _margemSim = 0;
     (function() {
         var box = document.getElementById('m-margem-box'), el = document.getElementById('m-margem');
         if (!box || !el) return;
@@ -1425,12 +1474,14 @@ function drawChart(legs) {
         var far = payoffAt(Sm * 6, legs, multiExp, refDateStr) - payoffAt(Sm * 4, legs, multiExp, refDateStr);
         var ilim = maxLoss < -1e7 || far < -(Math.abs(maxLoss) * 0.02 + 1);   // perda cresce sem limite à direita
         var margem = ilim ? Math.max(mC, mP) : (net > 0 ? Math.max(0, -maxLoss) + net : 0);
+        _margemSim = margem;
         box.style.display = '';
         el.textContent = margem > 0 ? fmtBRL(margem) : 'R$ 0,00';
         el.className = margem > 0 ? 'negative' : '';
     })();
 
     // POP via log-normal (Black-Scholes)
+    var _popSigma = null;
     (function() {
         var popEl = document.getElementById('m-pop');
         if (!bes.length) { popEl.textContent = '—'; popEl.className = ''; return; }
@@ -1468,6 +1519,7 @@ function drawChart(legs) {
         if (!sigmas.length) sigmas.push(0.30);   // último recurso: vol padrão 30% a.a.
         if (!sigmas.length) { popEl.textContent = '—'; return; }
         var sigma = sigmas.reduce(function(a,b){ return a+b; }, 0) / sigmas.length;
+        _popSigma = sigma;
         var r = Math.log(1 + SELIC_RATE / 100);
         function normCDF(x) {
             var t = 1 / (1 + 0.2316419 * Math.abs(x));
@@ -1495,6 +1547,81 @@ function drawChart(legs) {
         pop = Math.max(0, Math.min(100, pop));
         popEl.textContent = pop.toFixed(1).replace('.', ',') + '%';
         popEl.className = pop >= 50 ? 'positive' : 'negative';
+    })();
+
+    // Métricas do painel do SimFlex: vencimento (d.u.), % do lucro/perda, % sobre CDI, GM, GM vs Selic,
+    // custo de saída, resultado a mercado e vol. da probabilidade
+    (function() {
+        var $m = function(id) { return document.getElementById(id); };
+        var show = function(id, on) { var b = $m(id); if (b) b.style.display = on ? '' : 'none'; };
+        var pct = function(v) { return (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%'; };
+        var pill = function(v, txt) { return '<span class="m-pill ' + (v >= 0 ? 'g' : 'r') + '">' + txt + '</span>'; };
+        // ilimitado: inclinação além da janela do gráfico (mesmo teste do SimFlex)
+        var Sref = stockRef > 0 ? stockRef : maxK;
+        var farD = payoffAt(Sref * 6, legs, multiExp, refDateStr) - payoffAt(Sref * 4, legs, multiExp, refDateStr);
+        var gainUnl = maxGain > 1e7 || farD > Math.abs(maxGain) * 0.02 + 1;
+        var lossUnl = maxLoss < -1e7 || farD < -(Math.abs(maxLoss) * 0.02 + 1);
+        if (gainUnl) $m('m-gain').textContent = 'Ilimitado';
+        if (lossUnl) $m('m-loss').textContent = 'Ilimitada';
+        // capital comprometido (base dos %): débito pago; no crédito, margem − crédito recebido
+        var custoEnt = legs.reduce(function(a, l) { return a + (l.side === 'BUY' ? 1 : -1) * l.qty * l.premium; }, 0);
+        var margem = _margemSim;
+        var base = custoEnt > 0 ? custoEnt : ((margem + custoEnt > 0 ? margem + custoEnt : Math.abs(custoEnt)) || 1);
+        $m('m-gain-pct').innerHTML = (!gainUnl && maxGain > 0) ? pill(1, pct(maxGain / base * 100)) : '';
+        $m('m-loss-pct').innerHTML = (!lossUnl && maxLoss < 0) ? pill(-1, pct(maxLoss / base * 100)) : '';
+        // vencimento mais curto e dias úteis
+        var minExp = null;
+        legs.forEach(function(l) { if (l.type !== 'STOCK' && l.exp && (!minExp || l.exp < minExp)) minExp = l.exp; });
+        var hoje = new Date(); hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+        var duE = 0;
+        if (minExp) {
+            var pe = minExp.split('-'), dE = new Date(+pe[0], +pe[1] - 1, +pe[2]);
+            duE = _simDu(hoje, dE);
+            $m('m-venc').textContent = pe[2] + '/' + pe[1] + '/' + pe[0] + ' (' + duE + ' d.u.)';
+        }
+        show('m-venc-box', !!minExp);
+        // Selic acumulada no prazo
+        var cdi = Math.pow(1 + SELIC_RATE / 100, Math.max(duE, 1) / 252) - 1;
+        var temCdi = !!minExp && cdi > 0 && !gainUnl && maxGain > 0;
+        if (temCdi) {
+            var vc = maxGain / base / cdi * 100;
+            $m('m-cdi').textContent = pct(vc);
+            $m('m-cdi').className = vc >= 100 ? 'positive' : 'negative';
+        }
+        show('m-cdi-box', temCdi);
+        // GM e GM vs Selic
+        var gmBase = margem > 0 ? margem : (custoEnt > 0 ? custoEnt : 0);
+        var gm = (!gainUnl && gmBase > 0) ? maxGain / gmBase * 100 : null;
+        var temGm = gm != null || gainUnl;
+        if (temGm) {
+            $m('m-gm').textContent = gm == null ? '∞' : pct(gm);
+            $m('m-gm').className = (gm == null || gm >= 0) ? 'positive' : 'negative';
+        }
+        show('m-gm-box', temGm);
+        show('m-gmsel-box', gm != null && !!minExp);
+        if (gm != null && minExp) {
+            var dif = gm - cdi * 100;
+            $m('m-gmsel').textContent = (dif >= 0 ? '+' : '−') + Math.abs(dif).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' p.p.';
+            $m('m-gmsel').className = dif >= 0 ? 'positive' : 'negative';
+            $m('m-gmsel-box').title = 'GM menos a Selic do prazo (' + pct(cdi * 100) + ')';
+        }
+        // custo de saída e resultado a mercado (precisa do preço de saída de todas as pernas)
+        var temSai = legs.length > 0 && legs.every(function(l) { return l.sai != null && l.sai > 0; });
+        if (temSai) {
+            var custoSai = legs.reduce(function(a, l) { return a + (l.side === 'BUY' ? 1 : -1) * l.qty * l.sai; }, 0);   // > 0 = recebe
+            $m('m-sai').textContent = (custoSai < 0 ? 'Db ' : 'Cr ') + fmtBRL(custoSai).replace('R$ ', '');
+            $m('m-sai').className = custoSai < 0 ? 'negative' : 'positive';
+            var res = custoSai - custoEnt;
+            $m('m-mtm-lbl').textContent = res >= 0 ? 'Lucro a mercado' : 'Prejuízo a mercado';
+            $m('m-mtm').textContent = (res < 0 ? '−' : '+') + fmtBRL(res);
+            $m('m-mtm').className = res >= 0 ? 'positive' : 'negative';
+            $m('m-mtm-pct').innerHTML = pill(res, pct(res / base * 100));
+        }
+        show('m-sai-box', temSai);
+        show('m-mtm-box', temSai);
+        // vol usada no POP
+        if (_popSigma != null) $m('m-vol').textContent = pct(_popSigma * 100) + ' a.a.';
+        show('m-vol-box', _popSigma != null);
     })();
 
     canvas._ser={Sarr:Sarr,Parr:Parr,Smin:Smin,Smax:Smax,legs:legs,multiExp:multiExp,refDateStr:refDateStr};
@@ -2033,7 +2160,7 @@ function atualizaTeoricos(force) {
     clearTimeout(__teorTimer);
     __teorTimer = setTimeout(function() {
         var ativo = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
-        var legs = [], cels = [], rowsLeg = [];
+        var legs = [], cels = [], rowsLeg = [], optRows = [];
         document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
             var cel = row.querySelector('.col-teor');
             if (!cel) return;
@@ -2044,6 +2171,7 @@ function atualizaTeoricos(force) {
                         opt_type: lt, expiration_date: (row.querySelector('[name=leg_exp]') || {}).value || '',
                         strike: parseVal(row.querySelector('[name=leg_strike]').value) });
             cels.push(cel);
+            optRows.push(row);
         });
         if (!ativo || !legs.length) return;
         var sig = JSON.stringify([ativo, legs]);
@@ -2065,6 +2193,14 @@ function atualizaTeoricos(force) {
                     }
                 });
                 if (corrigiu) { scheduleRedraw(); atualizaTeoricos(true); return; }   // recalcula os teóricos já com os vencimentos certos
+                // book de cada perna → custo de saída / resultado a mercado nas métricas
+                (d.legs || []).forEach(function(x, i) {
+                    var rw = optRows[i]; if (!rw) return;
+                    rw.dataset.bid = x.bid || ''; rw.dataset.ask = x.ask || '';
+                    rw.dataset.ult = x.ultimo || ''; rw.dataset.teo = x.teorico || '';
+                    rw.dataset.saiKey = saiKeyRow(rw);
+                });
+                scheduleRedraw();
                 (d.legs || []).forEach(function(x, i) {
                     var cel = cels[i]; if (!cel) return;
                     if (x.teorico == null) { cel.textContent = '—'; cel.title = ''; return; }

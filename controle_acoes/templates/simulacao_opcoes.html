@@ -740,7 +740,12 @@ function prepTodosExp() {
     document.querySelectorAll('#legs-body select[name=leg_exp]').forEach(prepExpSel);
 }
 window.expMudou = function(sel) {
-    if (sel.value !== '__outra__') { sel.dataset.ult = sel.value; return; }
+    if (sel.value !== '__outra__') {
+        var mudou = sel.dataset.ult !== sel.value;
+        sel.dataset.ult = sel.value;
+        if (mudou && sel.value) trocaSeriePorVenc(sel);
+        return;
+    }
     var antes = sel.dataset.ult || '';
     event.stopPropagation();
     var t = prompt('Vencimento (dd/mm/aaaa):', '');
@@ -754,6 +759,98 @@ window.expMudou = function(sel) {
     sel.value = iso;
     sel.dispatchEvent(new Event('change', {bubbles: true}));
 };
+// Sem cadeia (OpLab fora do ar, ativo sem opções): os próximos 12 vencimentos mensais da B3 (3ª sexta-feira), para
+// ainda dar para escolher outro vencimento na lista
+function vencMensaisPadrao(n) {
+    var out = [], hoje = new Date(), y = hoje.getFullYear(), m = hoje.getMonth(), h0 = new Date(y, m, hoje.getDate());
+    while (out.length < n) {
+        var d = new Date(y, m, 1), sextas = 0;
+        while (true) { if (d.getDay() === 5 && ++sextas === 3) break; d.setDate(d.getDate() + 1); }
+        if (d >= h0) out.push(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2));
+        if (++m > 11) { m = 0; y++; }
+    }
+    return out;
+}
+// Trocar o vencimento de uma perna troca também a SÉRIE: a opção do mesmo tipo e strike no novo vencimento (ex.:
+// BOVAA163 → BOVAB163), com o prêmio dela — compra pelo ask, venda pelo bid (fora do pregão, último negócio; a cadeia
+// já entrega bid_eff/ask_eff com essa regra). Sem isso o ticker antigo continuava valendo e a conferência com a cadeia
+// devolvia a perna ao vencimento original. Strike fora da cadeia carregada (±10 strikes) → busca a cadeia inteira.
+var CAD_SIM = null, CAD_SIM_FULL = null;
+function serieNaCadeia(cad, exp, tipo, K) {
+    var bloco = cad && (cad.expirations || []).find(function(e) { return e.exp === exp; });
+    var r = bloco && (bloco.rows || []).find(function(x) { return x[tipo] && Math.abs(x.strike - K) < 0.005; });
+    return r ? r[tipo] : null;
+}
+function trocaSeriePorVenc(sel) {
+    var row = sel.closest('.leg-row'); if (!row) return;
+    var lt = (row.querySelector('[name=leg_type]') || {}).value;
+    if (lt !== 'CALL' && lt !== 'PUT') return;
+    var exp = sel.value, tipo = lt === 'PUT' ? 'put' : 'call';
+    var K = parseVal((row.querySelector('[name=leg_strike]') || {}).value);
+    var tkEl = row.querySelector('[name=leg_ticker]'), prEl = row.querySelector('[name=leg_premium]');
+    var venda = ((row.querySelector('[name=leg_side]') || {}).value) === 'SELL';
+    if (!(K > 0) || !tkEl) return;
+    function aplica(o) {
+        tkEl.value = o.symbol;
+        var prem = venda ? o.bid_eff : o.ask_eff;
+        if (!(prem > 0)) prem = o.close || o.mid || 0;
+        if (prem > 0 && prEl) prEl.value = prem.toFixed(2).replace('.', ',');
+        tkEl.style.outline = ''; tkEl.title = '';
+        sel.style.outline = ''; sel.title = '';
+        delete row.dataset.ivAuto;                 // nova série: a VI é buscada de novo
+        var iv = row.querySelector('[name=leg_iv]'); if (iv) iv.value = '';
+        sel.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    function semSerie() {
+        tkEl.style.outline = '2px solid #f59e0b';
+        tkEl.title = 'Não achei a ' + lt + ' de strike ' + K.toFixed(2).replace('.', ',') + ' neste vencimento: escolha a série pela 🔎.';
+        tkEl.value = '';
+        sel.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    var o = serieNaCadeia(CAD_SIM, exp, tipo, K) || serieNaCadeia(CAD_SIM_FULL, exp, tipo, K);
+    if (o) { aplica(o); return; }
+    var tk = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
+    if (!tk) { semSerie(); return; }
+    var wk = document.getElementById('chk-semanais');
+    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + (wk && wk.checked ? '1' : '0') + '&n_meses=12&n=todos')
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+            if (j && !j.error) CAD_SIM_FULL = j;
+            if (sel.value !== exp) return;            // o usuário já trocou de novo
+            var o2 = serieNaCadeia(CAD_SIM_FULL, exp, tipo, K);
+            if (o2) aplica(o2); else semSerie();
+        })
+        .catch(function() { if (sel.value === exp) semSerie(); });
+}
+// Vencimento mudado por código (ex.: "Vencimento único" copia o vencimento para as outras pernas): toda perna cujo
+// ticker é, na cadeia, de OUTRO vencimento troca para a série do vencimento escolhido
+function vencDoTicker(tk) {
+    var achado = null;
+    [CAD_SIM, CAD_SIM_FULL].forEach(function(cad) {
+        if (achado || !cad) return;
+        (cad.expirations || []).some(function(e) {
+            return (e.rows || []).some(function(x) {
+                if ((x.call && x.call.symbol === tk) || (x.put && x.put.symbol === tk)) { achado = e.exp; return true; }
+                return false;
+            });
+        });
+    });
+    return achado;
+}
+function sincronizaSeries() {
+    document.querySelectorAll('#legs-body .leg-row').forEach(function(row) {
+        var sel = row.querySelector('select[name=leg_exp]'), tkEl = row.querySelector('[name=leg_ticker]');
+        var lt = (row.querySelector('[name=leg_type]') || {}).value;
+        if (!sel || !tkEl || (lt !== 'CALL' && lt !== 'PUT')) return;
+        var tk = (tkEl.value || '').trim().toUpperCase(), v = sel.value;
+        if (!tk || !v || v === '__outra__') return;
+        var ev = vencDoTicker(tk);
+        if (ev && ev !== v) trocaSeriePorVenc(sel);
+    });
+}
+document.getElementById('legs-body').addEventListener('change', function(e) {
+    if (e.target && e.target.name === 'leg_exp') setTimeout(sincronizaSeries, 0);   // depois do "Vencimento único"
+});
 // Recarrega as listas de vencimento das pernas a partir da cadeia do ativo subjacente
 var EXP_TK = null;
 function carregaVencimentos() {
@@ -767,10 +864,12 @@ function carregaVencimentos() {
         .then(function(r) { return r.json(); })
         .then(function(j) {
             if (EXP_TK !== chave) return;
-            EXP_LISTA = (j && !j.error && j.expirations) ? j.expirations.map(function(e) { return e.exp; }).sort() : [];
+            CAD_SIM = (j && !j.error) ? j : null; CAD_SIM_FULL = null;
+            EXP_LISTA = (j && !j.error && j.expirations && j.expirations.length)
+                ? j.expirations.map(function(e) { return e.exp; }).sort() : vencMensaisPadrao(12);
             refazOpcoesExp();
         })
-        .catch(function() { if (EXP_TK === chave) { EXP_LISTA = []; refazOpcoesExp(); } });
+        .catch(function() { if (EXP_TK === chave) { EXP_LISTA = vencMensaisPadrao(12); refazOpcoesExp(); } });
 }
 function refazOpcoesExp() {
     document.querySelectorAll('#legs-body select[name=leg_exp]').forEach(function(sel) {
@@ -795,7 +894,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     var und = document.querySelector('[name=underlying]');
     if (und) und.addEventListener('change', carregaVencimentos);
-    carregaVencimentos();
+    // Depois dos demais DOMContentLoaded: a estrutura vinda das buscas (?sim=1) só preenche o Ativo num handler
+    // registrado mais abaixo — chamado direto aqui, a lista saía vazia (só o vencimento atual de cada perna)
+    setTimeout(carregaVencimentos, 0);
 });
 prepTodosExp();
 // Linhas novas (addLeg) ganham o tratamento antes dos demais observadores da tela
@@ -2186,7 +2287,8 @@ function atualizaTeoricos(force) {
                 // automaticamente (simulações salvas com vencimentos colapsados por engano).
                 var corrigiu = false;
                 (d.legs || []).forEach(function(x, i) {
-                    var ex = rowsLeg[i] && rowsLeg[i].querySelector('[name=leg_exp]');
+                    // d.legs só tem as opções (a ação fica fora) → índice de optRows, não de rowsLeg
+                    var ex = optRows[i] && optRows[i].querySelector('[name=leg_exp]');
                     if (ex && x.exp_serie && ex.value !== x.exp_serie) {
                         ex.value = x.exp_serie; corrigiu = true;
                         ex.style.outline = '2px solid #f59e0b';

@@ -796,11 +796,11 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
 
     // ── Aba Estruturas: fence, seagull, travas ────────────────────────────────
     var E_CFG = {
-        // Fence: já possuo as ações. A CALL vendida (coberta) financia a trava
-        // de baixa com PUT. O custo/crédito é SÓ das opções — a ação já está na
-        // carteira, então não entra como desembolso novo.
+        // Fence: espelho de baixa da Seagull — a CALL vendida OTM financia a
+        // trava de baixa com PUT. Sem ação: acima da CALL a perda é ilimitada
+        // (se tiver o papel em carteira, a CALL fica coberta).
         fence: {
-            legs: ['PUT — COMPRA (proteção, K maior)', 'PUT — VENDA (abaixo, K menor)', 'CALL — VENDA (coberta)'],
+            legs: ['PUT — COMPRA (K maior)', 'PUT — VENDA (abaixo, K menor)', 'CALL — VENDA (OTM, acima)'],
             needSpot: true
         },
         // Ratio Fence: mesmo crédito da CALL 1×, mas N travas de PUT. O ganho na

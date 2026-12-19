@@ -15647,8 +15647,9 @@ def api_fyt_seagull(ticker):
 @app.route('/api/fyt-fence/<ticker>')
 @login_required
 def api_fyt_fence(ticker):
-    """Scanner de Fence (cerca): ativo em carteira + CALL vendida (K3) + trava de baixa com PUTs: +PUT (K2) − PUT (K1),
-    K1 < K2 < K3, mesmo vencimento. O crédito da CALL financia a proteção (PUT comprada).
+    """Scanner de Fence (cerca) — espelho de baixa da Seagull: −PUT (K1) + PUT (K2) − CALL (K3), K1 < K2 < K3, mesmo
+    vencimento, SEM ação. A CALL vendida (assunção de venda) financia a trava de baixa com PUTs: lucro máximo abaixo
+    da PUT vendida (asa − custo); acima da CALL vendida a perda é ilimitada.
     Parâmetros: exp=0..2 · dist (R$ inteiro, mínimo K3−K2) · asa_min (R$ inteiro, mínimo K2−K1) ·
     alvo=central|call|put (qual strike a faixa a_min/a_max filtra) · p_min/p_max (preço das opções, R$)."""
     ticker = ticker.strip().upper()
@@ -15789,15 +15790,18 @@ def api_fyt_fence(ticker):
                 custo = round(e2['ask'] - e1['bid'] - e3['bid'], 2)      # > 0 débito · < 0 crédito (só opções)
                 if not (p_min - 0.004 <= custo <= p_max + 0.004):
                     continue
+                lucro_max = asa - custo                                    # trava de baixa cheia (S ≤ K1)
+                if lucro_max <= 0:
+                    continue
                 c1, c2, c3 = ps[k1]['close'], ps[k2]['close'], call['close']
                 ultimo = round(c2 - c1 - c3, 2) if (c1 >= 0.05 and c2 >= 0.05 and c3 >= 0.05) else None
                 rows.append({
                     'k1': k1, 'k2': k2, 'k3': k3, 'central': central, 'asa': asa, 'dist': round(k3 - k2, 2),
                     's1': ps[k1]['symbol'], 's2': ps[k2]['symbol'], 's3': call['symbol'],
                     'p1': round(e1['bid'], 2), 'p2': round(e2['ask'], 2), 'p3': round(e3['bid'], 2),
-                    'preco': custo, 'ultimo': ultimo,
-                    'ganho_max': round((k3 - spot) - custo, 2),               # por ação, acima da CALL vendida
-                    'perda_prot': round((spot - k2) + custo, 2),              # perda até a PUT comprada (onde a proteção começa)
+                    'preco': custo, 'ultimo': ultimo, 'lucro_max': round(lucro_max, 2),
+                    'be_baixo': round(k2 - custo, 2) if custo > 0 else None,  # débito: precisa cair abaixo de K2 − custo
+                    'be_alto': round(k3 - custo, 2) if custo < 0 else None,   # crédito: perde só acima de K3 + crédito
                     'src': 'ultimo' if 'ultimo' in (e1['src'], e2['src'], e3['src']) else 'book',
                     'k3_dist': round((k3 - spot) / spot * 100, 1),
                 })

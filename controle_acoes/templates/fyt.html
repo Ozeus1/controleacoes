@@ -1538,43 +1538,44 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     </div>
     <div class="fyt-apane on" data-p="conceito">
       <h5>ℹ️ O que é o Fence?</h5>
-      <p>O <strong>Fence</strong> é uma estrutura de <strong>hedge (proteção) parcial</strong>, utilizada por quem já possui o ativo-objeto em custódia.</p>
-      <p>Exemplo: <code>+Ativo  −A26  +M24  −M22</code> → ativo em carteira + CALL vendida OTM + trava de baixa com PUT (compra PUT ATM/OTM e vende PUT mais OTM). O crédito das vendas financia a proteção (PUT comprada).</p>
-      <p>O objetivo é garantir uma <strong>faixa de proteção</strong> na baixa (entre as PUTs), limitando o ganho na alta até o strike da CALL vendida. Se o ativo cair <strong>abaixo da trava de baixa</strong>, a proteção acaba e o investidor assume o risco da queda.</p>
+      <p>O <strong>Fence</strong> (cerca) é o <strong>espelho de baixa da Seagull</strong>: em vez de uma trava de alta com CALLs financiada por PUT vendida, é uma <strong>trava de baixa com PUTs</strong> financiada pela <strong>venda de uma CALL OTM</strong>. Não usa o ativo.</p>
+      <p>Exemplo: <code>−A26  +M24  −M22</code> → vende CALL acima do preço, compra PUT perto do dinheiro e vende PUT mais abaixo. O prêmio da CALL paga (no todo ou em parte) a trava de baixa, buscando custo zero ou crédito.</p>
+      <p>Ganha na <strong>queda</strong>: o lucro cresce da PUT comprada até a PUT vendida e fica travado em <strong>asa − custo</strong> abaixo dela. Entre a PUT comprada e a CALL vendida (zona neutra) o resultado é só o crédito/débito da montagem. Acima da CALL vendida a perda é <strong>ilimitada</strong> (CALL descoberta).</p>
     </div>
     <div class="fyt-apane" data-p="filtros">
       <h5>🎛️ Filtros e colunas</h5>
       <ul>
         <li><strong>Vencimento:</strong> ciclo de vencimento das opções (atual, +1 ou +2).</li>
-        <li><strong>Distância:</strong> distância mínima (R$) exigida entre a CALL vendida (teto) e a PUT comprada (início da proteção).</li>
-        <li><strong>Asa mín. trava de baixa:</strong> distância mínima (R$) entre a PUT comprada e a PUT vendida. Define o tamanho do "colchão" de proteção.</li>
+        <li><strong>Distância:</strong> distância mínima (R$) entre a PUT comprada e a CALL vendida (zona neutra).</li>
+        <li><strong>Asa mín. trava de baixa:</strong> distância mínima (R$) entre a PUT comprada e a PUT vendida. Define o lucro máximo travado.</li>
         <li><strong>Faixa de strikes:</strong> filtra por Ponto central, Call vendida ou Put comprada, com um intervalo numérico.</li>
         <li><strong>Preço:</strong> custo da estrutura (opções). Valores &lt; 0 = recebe crédito.</li>
       </ul>
       <h5>📊 Colunas da tabela</h5>
       <ul>
-        <li><strong>Put vendida / comprada:</strong> os strikes da sua trava de baixa com PUT. A comprada inicia a proteção, a vendida encerra.</li>
+        <li><strong>Put vendida / comprada:</strong> os strikes da trava de baixa com PUT. O lucro começa abaixo da comprada e fica travado abaixo da vendida.</li>
         <li><strong>Ponto central:</strong> ponto médio entre a PUT comprada e a CALL vendida.</li>
-        <li><strong>Call:</strong> a CALL vendida OTM que financia a operação e trava o lucro máximo.</li>
-        <li><strong>Asa trava de baixa / Distância:</strong> tamanho da proteção (asa) e intervalo neutro/alta (distância até a CALL).</li>
+        <li><strong>Call vendida:</strong> a CALL OTM que financia a trava; acima dela a perda é ilimitada.</li>
+        <li><strong>Asa trava de baixa / Distância:</strong> lucro máximo travado (asa) e zona neutra (distância da PUT comprada até a CALL).</li>
         <li><strong>Último / Boca:</strong> custo das opções pelos últimos negócios e pela boca (compra no ask, venda no bid).</li>
       </ul>
       <h5>🔍 Detalhe</h5>
-      <p style="font-size:.8rem;color:var(--text-secondary);">Ao clicar numa linha: pernas e quantidades, ganho máximo e perda até a proteção, SimFlex (payoff e gregas, considerando o ativo), Cálculos de Opções e Exportar Pnt.</p>
+      <p style="font-size:.8rem;color:var(--text-secondary);">Ao clicar numa linha: pernas e quantidades, lucro máximo, breakeven e risco na alta, SimFlex (payoff e gregas), Cálculos de Opções e Exportar Pnt.</p>
     </div>
     <div class="fyt-apane" data-p="risco">
       <h5>⚠️ Risco e gestão</h5>
-      <div class="risco"><strong>Risco no crash:</strong> se o ativo <strong>cair forte</strong>, abaixo da PUT vendida (asa inferior da trava de baixa), sua proteção <strong>acaba</strong>. A partir daí você amarga o prejuízo da queda do ativo como se não tivesse proteção. É um hedge com "chão falso".</div>
+      <div class="risco"><strong>Risco na alta:</strong> a CALL vendida fica <strong>descoberta</strong>. Se o ativo <strong>subir forte</strong> acima dela, a perda cresce sem limite (R$ 1 por ação a cada R$ 1 de alta). Defina antes o ponto de rolagem ou de zeragem.</div>
       <ul>
-        <li><strong style="color:#fbbf24;">Trava de ganho na alta:</strong> sua participação no lucro (upside) é limitada ao strike da CALL vendida. Acima dele, você será exercido e terá que entregar suas ações da carteira.</li>
-        <li><strong style="color:#fbbf24;">Exigência de margem:</strong> embora a CALL vendida seja coberta pelo ativo, a trava de baixa de PUT pode puxar margem na corretora.</li>
+        <li><strong style="color:#fbbf24;">Ganho limitado na queda:</strong> abaixo da PUT vendida o lucro para de crescer (fica em asa − custo).</li>
+        <li><strong style="color:#fbbf24;">Exigência de margem:</strong> a CALL descoberta exige margem na corretora (e a PUT vendida também, se não estiver coberta pela comprada).</li>
+        <li><strong style="color:#fbbf24;">Quem tem o ativo em carteira:</strong> a CALL passa a ser coberta e a estrutura vira uma proteção parcial da carteira — mas aí avalie o <strong>Collar</strong>, que é a busca própria para esse caso.</li>
       </ul>
     </div>
     <div class="fyt-apane" data-p="mais">
       <h5>📖 Saiba mais</h5>
       <ul>
         <li>O <strong>Fence</strong> e o <strong>Fence Alavancada</strong> também estão na <a href="/busca-operacoes" style="color:#818cf8;">Busca de Operações</a>, com o guia no <a href="{{ url_for('ajuda_operacoes') }}" style="color:#818cf8;">Guia de Operações</a>.</li>
-        <li>O preço mostrado é só o das opções: PUT comprada (ask) − PUT vendida (bid) − CALL vendida (bid). O ativo em carteira não entra no custo.</li>
+        <li>O preço mostrado é o da montagem: PUT comprada (ask) − PUT vendida (bid) − CALL vendida (bid). Negativo = crédito.</li>
       </ul>
     </div>
   </div>
@@ -5495,15 +5496,15 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       return;
     }
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">' +
-      '🚧 <strong>Fence</strong> (com o ativo em carteira) · 📆 Vencimento: <strong>' + dateBR(d.exp) + '</strong> (' + d.dc + 'd)' +
+      '🚧 <strong>Fence</strong> (espelho de baixa da Seagull) · 📆 Vencimento: <strong>' + dateBR(d.exp) + '</strong> (' + d.dc + 'd)' +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
       ' · <strong>' + d.rows.length + '</strong> montagem(ns)</div>';
     h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
-      '<th>Tickers</th><th title="Strike da PUT vendida (fim da proteção)">Put vendida</th>' +
-      '<th title="Strike da PUT comprada (início da proteção)">Put comprada</th>' +
+      '<th>Tickers</th><th title="Strike da PUT vendida (fim da trava de baixa)">Put vendida</th>' +
+      '<th title="Strike da PUT comprada (início da trava de baixa)">Put comprada</th>' +
       '<th title="Ponto médio entre a PUT comprada e a CALL vendida">Ponto central</th>' +
-      '<th title="Strike da CALL vendida (teto do ganho)">Call</th>' +
-      '<th title="Distância entre as PUTs = tamanho da proteção">Asa trava de baixa</th>' +
+      '<th title="Strike da CALL vendida (assunção de venda: acima dele a perda é ilimitada)">Call vendida</th>' +
+      '<th title="Distância entre as PUTs = lucro máximo travado">Asa trava de baixa</th>' +
       '<th title="Distância entre a PUT comprada e a CALL vendida">Distância</th>' +
       '<th title="Custo das opções pelos últimos negócios (negativo = crédito)">Último</th>' +
       '<th title="Custo das opções pela boca: compra no ask, venda no bid (negativo = crédito)">Boca</th></tr></thead><tbody>';
@@ -5525,28 +5526,28 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var q = parseInt(document.getElementById('fytm-qty').value) || 100;
     var cred = r.preco < 0;
     document.getElementById('fytm-title').textContent = 'Fence ' + lastData.ticker + ' — ' + r.s3 + ' / ' + r.s2 + ' / ' + r.s1;
+    var lmax = r.lucro_max != null ? r.lucro_max : (r.asa - r.preco);
     var boxes = [
-      ['Ativo em carteira (' + q + '× ' + lastData.ticker + ')', brl(lastData.spot * q), ''],
       ['Venda ' + q + '× ' + r.s3 + ' (CALL K ' + fmt(r.k3) + ')', brl(r.p3 * q), 'pos'],
       ['Compra ' + q + '× ' + r.s2 + ' (PUT K ' + fmt(r.k2) + ')', brl(r.p2 * q), 'neg'],
       ['Venda ' + q + '× ' + r.s1 + ' (PUT K ' + fmt(r.k1) + ')', brl(r.p1 * q), 'pos'],
-      [cred ? 'Crédito das opções' : 'Custo das opções (débito)', brl(Math.abs(r.preco) * q), cred ? 'pos' : 'neg'],
-      ['Ganho máximo (acima da CALL vendida)', brl(r.ganho_max * q), r.ganho_max >= 0 ? 'pos' : 'neg'],
-      ['Perda até a proteção (ativo cai até a PUT comprada)', r.perda_prot > 0 ? brl(r.perda_prot * q) : 'nenhuma — a PUT comprada já está no dinheiro', r.perda_prot > 0 ? 'neg' : 'pos'],
-      ['Colchão de proteção (PUT comprada → PUT vendida)', brl(r.asa) + ' (' + brl(r.k2) + ' a ' + brl(r.k1) + ')', ''],
-      ['Abaixo da PUT vendida', 'proteção acaba: a perda volta a crescer com o ativo', 'neg'],
+      [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(r.preco) * q), cred ? 'pos' : 'neg'],
+      ['Lucro máximo (abaixo da PUT vendida)', brl(lmax * q), 'pos'],
+      ['Perda na alta (CALL descoberta)', 'ilimitada acima de ' + brl(r.be_alto != null ? r.be_alto : r.k3), 'neg'],
+      ['Zona neutra (PUT comprada → CALL vendida)', brl(r.dist) + ' (' + brl(r.k2) + ' a ' + brl(r.k3) + ')', ''],
+      ['Asa da trava de baixa', brl(r.asa), ''],
+      ['Breakeven', r.be_baixo != null ? 'queda: ' + brl(r.be_baixo) : (r.be_alto != null ? 'alta: ' + brl(r.be_alto) : '—'), ''],
       ['Vencimento', dateBR(lastData.exp) + ' (' + lastData.dc + ' d.c.)', '']
     ];
     document.getElementById('fytm-grid').innerHTML = boxes.map(function(b) {
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: lastData.ticker, side: 'BUY', opt_type: 'STOCK', quantity: q, strike: 0, entry_price: lastData.spot, expiration_date: ''},
       {ticker: r.s3, side: 'SELL', opt_type: 'CALL', quantity: q, strike: r.k3, entry_price: r.p3, expiration_date: lastData.exp},
       {ticker: r.s2, side: 'BUY',  opt_type: 'PUT',  quantity: q, strike: r.k2, entry_price: r.p2, expiration_date: lastData.exp},
       {ticker: r.s1, side: 'SELL', opt_type: 'PUT',  quantity: q, strike: r.k1, entry_price: r.p1, expiration_date: lastData.exp}
     ];
-    var Lop = L.slice(1);
+    var Lop = L;
     var nome = 'Fence ' + lastData.ticker + ' ' + r.k1 + '/' + r.k2 + '/' + r.k3;
     document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + new URLSearchParams({sim: '1', ativo: lastData.ticker, nome: nome,
       legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')}).toString();
@@ -5563,7 +5564,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     };
     var pnt = document.getElementById('fytm-pnt');
     pnt.style.display = '';
-    pnt.onclick = function() {   // só as 3 opções (o ativo já está em carteira); coeficiente com sinal (+ paga / − recebe)
+    pnt.onclick = function() {   // as 3 opções; coeficiente com sinal (+ paga / − recebe)
       var T = String.fromCharCode(9);
       var linha = Lop.map(function(l) { return l.ticker; }).concat(Lop.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
         .concat(Lop.map(function() { return q; })).concat([r.preco.toFixed(2).replace('.', ',')]).join(T);

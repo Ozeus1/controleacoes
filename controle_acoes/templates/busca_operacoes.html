@@ -1094,17 +1094,15 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     if (op === 'fence') {
       var netF2  = r.net_cost;
       var maxGF2 = r.max_gain * qty;
-      var lossF2 = (r.call_sell_strike - netF2) * qty;
       title = 'Fence ' + d.ticker + ' — ' + r.put_buy_symbol + ' / ' + r.put_sell_symbol + ' / ' + r.call_sell_symbol;
       boxes = [
         [netF2 > 0 ? 'Custo (débito)' : 'Crédito recebido', brl(Math.abs(netF2) * qty), netF2 > 0 ? '' : 'pos'],
         ['Lucro máximo (abaixo de ' + brl(r.put_sell_strike) + ')', brl(maxGF2), 'pos'],
-        ['Perda máx. (se S→∞)', brl(Math.abs(lossF2)), 'neg'],
+        ['Perda máx.', 'Ilimitada (CALL descoberta)', 'neg'],
         ['Risco acima de (CALL vendida)', brl(r.call_sell_strike), ''],
         ['Margem até a CALL', '+' + fmt(r.margin_pct, 1) + '%', ''],
         ['BE superior', netF2 <= 0 ? brl(r.call_sell_strike + netF2) : '—', ''],
         ['BE inferior', netF2 > 0 ? brl(r.put_buy_strike - netF2) : '—', ''],
-        ['Relação lucro/perda', lossF2 > 0.001 ? fmt(maxGF2 / lossF2) : '∞', ''],
         ['Prazo (dias corridos)', dc + ' d.c.', '']
       ];
       Object.assign(stParams, {op: 'fence',

@@ -6194,10 +6194,13 @@ def api_busca_operacoes(ticker):
     # Assimetric Wings (🦁): vende 300 PUTs ATM (próximo mensal e mensal seguinte) e usa o crédito para comprar 100 PUTs ~10% ITM
     # do vencimento mais longo possível
     _ASYM = ('assimetric_wings',)
+    # Strangle de Cobertura (calendário): vende CALL + PUT ATM (mesmo strike, venc. curto) e usa o crédito para comprar
+    # 1 PUT ATM do vencimento MAIS LONGO com negociação que o crédito paga — nunca débito
+    _SCC = ('strangle_cobertura_cal',)
     if op in ('calendar_spread', 'diagonal_spread', 'double_diagonal',
               'short_call_calendar', 'straddle_strangle_swap',
               'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual',
-              'straddle_long_put') + _CAL_V4 + _BOOSTER + _ASYM:
+              'straddle_long_put') + _CAL_V4 + _BOOSTER + _ASYM + _SCC:
         def _enrich_cal(lst):
             out = []
             for rw in lst:
@@ -6271,7 +6274,7 @@ def api_busca_operacoes(ticker):
         if _pool:                              # Cruzar estruturas: o par curto→longo é o que o usuário escolheu
             _e1, _e2 = _pool['exp'], _pool.get('exp2')
             pairs = [(_e1, _e2, (_date.fromisoformat(_e1) - today).days, (_date.fromisoformat(_e2) - today).days)] \
-                if (_e2 and _e2 > _e1 and op not in _ASYM) else []
+                if (_e2 and _e2 > _e1 and op not in _ASYM + _SCC) else []
         if op in _BOOSTER and not _pool:
             # Pares (semanal, mensal) do Booster Leão: a trava ITM→ATM é montada no PRÓXIMO mensal e no mensal SEGUINTE
             # (dois blocos de resultado), sempre com a venda no mesmo semanal — o primeiro semanal com no mínimo 6 dias
@@ -6290,6 +6293,12 @@ def api_busca_operacoes(ticker):
                         pairs.append((w_exp, m2, (_date.fromisoformat(w_exp) - today).days,
                                       (_date.fromisoformat(m2) - today).days))
                     break
+        if op in _SCC and not _pool:
+            # Blocos: próximo mensal e mensal seguinte (o straddle ATM vendido). O vencimento da PUT comprada é escolhido
+            # por linha (o mais longo com negociação que o crédito paga); exp_l/dc_l aqui são provisórios.
+            _mens = [e for e in all_exps if _is_monthly_cal(e) and (_date.fromisoformat(e) - today).days >= 1]
+            pairs = [(m, all_exps[-1], (_date.fromisoformat(m) - today).days, (_date.fromisoformat(all_exps[-1]) - today).days)
+                     for m in _mens[:2] if m < all_exps[-1]]
         if op in _ASYM and not _pool:
             # Blocos: próximo mensal e mensal seguinte (as PUTs ATM vendidas). O vencimento da PUT comprada é escolhido por
             # linha (o mais longo possível que o crédito paga); exp_l/dc_l aqui são só provisórios (corrigidos depois).
@@ -6306,6 +6315,8 @@ def api_busca_operacoes(ticker):
             if op in _BOOSTER:                  # venda no curto escolhido; trava no próximo mensal depois dele e no seguinte
                 _mens = [e for e in all_exps if _is_monthly_cal(e) and e > exp_curto]
                 pairs = [(exp_curto, m2, dc_c, _dcx(m2)) for m2 in _mens[:2]]
+            elif op in _SCC:                    # straddle ATM vendido no curto escolhido; a PUT comprada no mais longo
+                pairs = [(exp_curto, all_exps[-1], dc_c, _dcx(all_exps[-1]))] if all_exps[-1] > exp_curto else []
             elif op in _ASYM:                   # PUTs ATM vendidas no curto escolhido; a comprada no mais longo
                 _mens = [e for e in all_exps if _is_monthly_cal(e)]
                 pairs = [(exp_curto, _mens[-1], dc_c, _dcx(_mens[-1]))] if _mens and _mens[-1] > exp_curto else []
@@ -6332,6 +6343,8 @@ def api_busca_operacoes(ticker):
             puts_l  = _enrich_cal(puts_by_exp.get(exp_l, []))
             rows = []
 
+            _ult_curva = {}
+
             def _eval_cal(sel):
                 """sel: [(rw, delta, is_call, qty, exp, dc)] — vende curto/compra longo."""
                 net = 0.0
@@ -6354,13 +6367,14 @@ def api_busca_operacoes(ticker):
                             sig = lg['iv'] or 0.35
                             v += q * _bs_price(S, lg['k'], T_rem, r_cont, sig, is_c)
                     return v
-                if op in ('bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put') + _BOOSTER + _ASYM:
+                if op in ('bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put') + _BOOSTER + _ASYM + _SCC:
                     # exposição aberta nas duas pontas: varre ~0–1,60 × spot
                     # (S→0 entra no cálculo para a perda/ganho máximos da PUT)
                     grid = [spot * (0.01 + 0.0265 * k) for k in range(61)]
                 else:
                     grid = [spot * (0.70 + 0.01 * k) for k in range(61)]   # 0.70–1.30 × spot
                 vals = [val(S) for S in grid]
+                _ult_curva['g'], _ult_curva['v'] = grid, vals
                 bes = []
                 for k in range(len(grid) - 1):
                     v0, v1 = vals[k], vals[k + 1]
@@ -6600,6 +6614,42 @@ def api_busca_operacoes(ticker):
                             combos.append([(cen, _dl(cen, False, T_s) or -0.5, False, -3, exp_s, dc_s),
                                            (lp, _dl(lp, False, dcl / 365.0) or -0.8, False, 1, e_l, dcl)])
                             break
+            elif op in _SCC:
+                # Strangle de Cobertura (calendário): −1 CALL_K −1 PUT_K (venc. curto, K = ATM) + 1 PUT ATM do vencimento
+                # MAIS LONGO possível. A PUT comprada precisa ter negociação (último negócio) e preço coerente (não abaixo do
+                # intrínseco), e o crédito do straddle tem de pagá-la: montagem a crédito ou zero, NUNCA débito.
+                # ATM curto = os dois strikes que cercam o spot (CALL e PUT com bid no mesmo strike). PUT longa: a de strike
+                # mais próximo do ATM (até 5% do spot) que o crédito paga; por centro, os 3 vencimentos mais longos viáveis.
+                put_s_map = {p_['strike']: p_ for p_ in puts_s if p_['bid'] >= 0.02}
+                cs_ok = [c_ for c_ in calls_s if c_['bid'] >= 0.02 and c_['strike'] in put_s_map]
+                abaixo = [c_ for c_ in cs_ok if c_['strike'] <= spot]
+                acima = [c_ for c_ in cs_ok if c_['strike'] > spot]
+                centros = ([abaixo[-1]] if abaixo else []) + ([acima[0]] if acima else [])
+                longos = []
+                for e_l in sorted([e for e in all_exps if (_date.fromisoformat(e) - today).days >= dc_s + 7], reverse=True):
+                    dcl = (_date.fromisoformat(e_l) - today).days
+                    disc_l = math.exp(-r_cont * dcl / 365.0)
+                    pool_l = [r_ for r_ in _enrich_cal(puts_by_exp.get(e_l, []))
+                              if (r_.get('close') or 0) >= 0.05                                  # tem negociação
+                              and r_['ask'] >= max(0.0, r_['strike'] * disc_l - spot) - max(0.02, 0.003 * spot)]
+                    if pool_l:
+                        longos.append((e_l, dcl, pool_l))
+                for cen in centros:
+                    ps = put_s_map[cen['strike']]
+                    credito = cen['bid'] + ps['bid']
+                    achados = 0
+                    for e_l, dcl, pool_l in longos:                       # do mais longo para o mais curto
+                        cand = [r_ for r_ in pool_l if abs(r_['strike'] - cen['strike']) <= 0.05 * spot
+                                and credito - r_['ask'] >= -0.005]
+                        if not cand:
+                            continue
+                        lp = min(cand, key=lambda r_: (abs(r_['strike'] - cen['strike']), -r_['strike']))
+                        combos.append([(cen, _dl(cen, True, T_s) or 0.5, True, -1, exp_s, dc_s),
+                                       (ps, _dl(ps, False, T_s) or -0.5, False, -1, exp_s, dc_s),
+                                       (lp, _dl(lp, False, dcl / 365.0) or -0.5, False, 1, e_l, dcl)])
+                        achados += 1
+                        if achados >= 3:
+                            break
             else:   # double_diagonal
                 for cs, dvs in _cands_cal(calls_s, True, T_s, (0.18, 0.32), 'sell')[:2]:
                     for ps, dps in _cands_cal(puts_s, False, T_s, (-0.32, -0.18), 'sell')[:2]:
@@ -6616,7 +6666,7 @@ def api_busca_operacoes(ticker):
 
             # Operações do livro montadas no CRÉDITO (não exigir débito)
             _ha_op = op in ('bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put')
-            _credit_cal = ('double_diagonal', 'short_call_calendar', 'straddle_strangle_swap') + _BOOSTER + _ASYM                           + (('bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put') if _ha_op else ())
+            _credit_cal = ('double_diagonal', 'short_call_calendar', 'straddle_strangle_swap') + _BOOSTER + _ASYM + _SCC                           + (('bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put') if _ha_op else ())
             for sel in combos:
                 rank_k = None
                 if _ha_op:
@@ -6626,6 +6676,8 @@ def api_busca_operacoes(ticker):
                 cost = -net
                 if cost <= 0 and op not in _credit_cal:
                     continue                                  # calendários/diagonais: débito
+                if op in _SCC and cost > 0.005:
+                    continue                                  # Strangle de Cobertura: nunca débito
                 if _ha_op:
                     # crédito ou PEQUENO débito (≤ 3% do spot; Dual: por straddle, escala 5×)
                     if cost > 0.03 * spot * (5 if op == 'straddle_ha_dual' else 1):
@@ -6646,6 +6698,21 @@ def api_busca_operacoes(ticker):
                     'bes':       [round(b, 2) for b in bes],
                     'est':       True,                        # valores estimados (BS)
                 })
+                if op in _SCC:
+                    _kc, _kl = legs_out[0]['k'], legs_out[2]['k']
+                    _g, _v = _ult_curva.get('g') or [], _ult_curva.get('v') or []
+                    _baixo = [v_ for g_, v_ in zip(_g, _v) if g_ <= _kc]
+                    rows[-1].update({
+                        'centro':    _kc,
+                        'exp_long':  legs_out[2]['exp'],
+                        'dc_long':   (_date.fromisoformat(legs_out[2]['exp']) - today).days,
+                        'k_long':    _kl,
+                        'kl_dist':   round((_kl - _kc) / _kc * 100, 1),          # PUT comprada vs ATM curto (%)
+                        'loss_unl':  True,                                       # CALL vendida descoberta na alta
+                        'ratio':     None,
+                        # perda máxima estimada na QUEDA (a PUT longa limita): mínimo da curva até o strike vendido
+                        'loss_down': round(max(0.0, -min(_baixo)), 2) if _baixo else None,
+                    })
                 if op in _ASYM:
                     _ks, _kl = legs_out[0]['k'], legs_out[1]['k']
                     rows[-1].update({'centro': _ks, 'itm_pct': round((_kl - spot) / spot * 100, 1),
@@ -6677,12 +6744,15 @@ def api_busca_operacoes(ticker):
                 rows.sort(key=lambda x: x['_rk'])        # HA 1 strike além primeiro, strike mais ATM, maior crédito
                 for r_ in rows:
                     r_.pop('_rk', None)
+            elif op in _SCC:
+                # vencimento da PUT mais longo primeiro; depois PUT mais perto do ATM; depois maior crédito
+                rows.sort(key=lambda x: (-x['dc_long'], abs(x['kl_dist']), -x['net']))
             elif op in _BOOSTER + _ASYM:
                 rows.sort(key=lambda x: (-x['max_gain'], -x['net']))
             else:
                 rows.sort(key=lambda x: -(x['ratio'] or 0))
             rows = rows[:(_pool['n'] if _pool else 8)]
-            if op in _ASYM and rows:           # cabeçalho do bloco: vencimento longo da melhor linha
+            if op in _ASYM + _SCC and rows:    # cabeçalho do bloco: vencimento longo da melhor linha
                 exp_l = rows[0]['exp_long']
                 dc_l = (_date.fromisoformat(exp_l) - today).days
             expirations.append({

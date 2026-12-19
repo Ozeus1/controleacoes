@@ -6194,7 +6194,7 @@ def api_busca_operacoes(ticker):
     # Assimetric Wings (🦁): vende 300 PUTs ATM (próximo mensal e mensal seguinte) e usa o crédito para comprar 100 PUTs ~10% ITM
     # do vencimento mais longo possível
     _ASYM = ('assimetric_wings',)
-    # Strangle de Cobertura (calendário): vende CALL + PUT ATM (mesmo strike, venc. curto) e usa o crédito para comprar
+    # Straddle Short Put (calendário): vende CALL + PUT ATM (mesmo strike, venc. curto) e usa o crédito para comprar
     # 1 PUT ATM do vencimento MAIS LONGO com negociação que o crédito paga — nunca débito
     _SCC = ('strangle_cobertura_cal',)
     if op in ('calendar_spread', 'diagonal_spread', 'double_diagonal',
@@ -6615,7 +6615,7 @@ def api_busca_operacoes(ticker):
                                            (lp, _dl(lp, False, dcl / 365.0) or -0.8, False, 1, e_l, dcl)])
                             break
             elif op in _SCC:
-                # Strangle de Cobertura (calendário): −1 CALL_K −1 PUT_K (venc. curto, K = ATM) + 1 PUT ATM do vencimento
+                # Straddle Short Put (calendário): −1 CALL_K −1 PUT_K (venc. curto, K = ATM) + 1 PUT ATM do vencimento
                 # MAIS LONGO possível. A PUT comprada precisa ter negociação (último negócio) e preço coerente (não abaixo do
                 # intrínseco), e o crédito do straddle tem de pagá-la: montagem a crédito ou zero, NUNCA débito.
                 # ATM curto = os dois strikes que cercam o spot (CALL e PUT com bid no mesmo strike). PUT longa: a de strike
@@ -6677,7 +6677,7 @@ def api_busca_operacoes(ticker):
                 if cost <= 0 and op not in _credit_cal:
                     continue                                  # calendários/diagonais: débito
                 if op in _SCC and cost > 0.005:
-                    continue                                  # Strangle de Cobertura: nunca débito
+                    continue                                  # Straddle Short Put: nunca débito
                 if _ha_op:
                     # crédito ou PEQUENO débito (≤ 3% do spot; Dual: por straddle, escala 5×)
                     if cost > 0.03 * spot * (5 if op == 'straddle_ha_dual' else 1):
@@ -16517,9 +16517,11 @@ def api_fyt_modulo_b(ticker):
     B1: proporção 1:2 e Kc = Kp = strike ATM (vendidas coincidem).
     B2: proporção 1:2 e as vendidas separadas por um platô (Kp − Kc), centrado no ATM (cada vendida a meio platô).
     B3: igual ao B2, com proporção 2:3, 3:4 ou 4:5.
+    Q:  igual ao B2 (1:2, platô), mas a CALL e a PUT COMPRADAS são do vencimento MENSAL SEGUINTE ao das vendidas; o
+        resultado é estimado no vencimento das vendidas, com as compradas reprecificadas por Black-Scholes.
     No platô [Kc, Kp] o resultado é constante: crédito + 2·a·asa − (b − a)·platô; fora dele cai 1:1 com (b − a)
     opções descobertas de cada lado (CALL acima, PUT abaixo).
-    Parâmetros: tipo=b1|b2|b3 · exp=0..5 (vencimento mensal) · prop=todos|a:b (só B3) · asa=todos|R$[,R$…] ·
+    Parâmetros: tipo=b1|b2|b3|q · exp=0..5 (vencimento mensal) · prop=todos|a:b (só B3) · asa=todos|R$[,R$…] ·
     plat_min/plat_max (R$, só B2/B3). Preços: compra pelo ask, venda pelo bid (fora do pregão, último negócio)."""
     ticker = ticker.strip().upper()
     if ticker not in ('BOVA11', 'SMAL11'):
@@ -16543,7 +16545,7 @@ def api_fyt_modulo_b(ticker):
             return default
 
     tipo = (request.args.get('tipo') or 'b1').strip().lower()
-    if tipo not in ('b1', 'b2', 'b3'):
+    if tipo not in ('b1', 'b2', 'b3', 'q'):
         tipo = 'b1'
     try:
         exp_i = min(max(int(request.args.get('exp', 0)), 0), 5)
@@ -16639,12 +16641,23 @@ def api_fyt_modulo_b(ticker):
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.', 'expirations': exps_out}), 404
     exp = monthlies[exp_i]
+    # Módulo Q: as compradas vêm do mensal seguinte ao das vendidas
+    exp_long = None
+    if tipo == 'q':
+        if exp_i + 1 >= len(monthlies):
+            return jsonify({'error': 'O Módulo Q compra no mensal seguinte, e não há vencimento mensal depois deste. '
+                                     'Escolha um vencimento anterior.', 'expirations': exps_out}), 404
+        exp_long = monthlies[exp_i + 1]
 
     _now_b = now_brt()
     market_open = (_now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
     C, P = calls[exp], puts[exp]
     eC = {k: _box4_eff(v, market_open) for k, v in C.items()}
     eP = {k: _box4_eff(v, market_open) for k, v in P.items()}
+    # pernas compradas: mesmo vencimento (B1/B2/B3) ou o mensal seguinte (Q)
+    CL, PL = (calls[exp_long], puts[exp_long]) if exp_long else (C, P)
+    eCL = {k: _box4_eff(v, market_open) for k, v in CL.items()} if exp_long else eC
+    ePL = {k: _box4_eff(v, market_open) for k, v in PL.items()} if exp_long else eP
     comuns = sorted(set(C) & set(P))
     if not comuns:
         return jsonify({'error': 'Sem strikes com CALL e PUT neste vencimento.', 'expirations': exps_out}), 404
@@ -16696,28 +16709,54 @@ def api_fyt_modulo_b(ticker):
         return (-custo + a * max(S - k1, 0.0) - b * max(S - kc, 0.0)
                 - b * max(kp - S, 0.0) + a * max(k4 - S, 0.0))
 
+    # Módulo Q: no vencimento das vendidas, as compradas (mensal seguinte) ainda têm prazo → Black-Scholes com a VI
+    # implícita de cada uma (sem VI aproveitável: a VI do ATM; na falta, 25%)
+    if exp_long:
+        dc_long = max((_date.fromisoformat(exp_long) - today).days, 1)
+        T_long = dc_long / 365.0
+        T_rem = max(dc_long - dc_exp, 1) / 365.0
+
+        def _iv_long(rw, is_call):
+            prem = rw['close'] or ((rw['bid'] + rw['ask']) / 2 if (rw['bid'] and rw['ask']) else 0)
+            intr = max(0.0, (spot - rw['strike']) if is_call else (rw['strike'] - spot))
+            if prem and prem > intr * 1.005:
+                iv = _implied_vol(spot, rw['strike'], T_long, r_cont, prem, is_call)
+                if 0.01 < iv < 4.9:
+                    return iv
+            return iv_atm or 0.25
+
+        def _payoff_q(S, k1, kc, kp, k4, a, b, custo, iv1, iv4):
+            return (-custo + a * _bs_price(S, k1, T_rem, r_cont, iv1, True) - b * max(S - kc, 0.0)
+                    - b * max(kp - S, 0.0) + a * _bs_price(S, k4, T_rem, r_cont, iv4, False))
+        grid_q = [spot * (0.5 + 0.005 * i) for i in range(201)]
+
     rows = []
     for kc, kp in pares:
         e2, e3 = eC.get(kc), eP.get(kp)
         if not e2 or not e3 or not _ok_sell(e2) or not _ok_sell(e3):
             continue
         plat = round(kp - kc, 2)
-        for k1 in C:
+        for k1 in CL:
             asa = round(kc - k1, 2)
             if asa <= 0.004 or asa > ASA_MAX + 0.004:
                 continue
             if asas_f is not None and not any(abs(asa - x) <= 0.004 for x in asas_f):
                 continue
             k4 = round(kp + asa, 2)                 # asa igual nos dois boosters
-            if k4 not in P:
+            if k4 not in PL:
                 continue
-            e1, e4 = eC[k1], eP[k4]
+            e1, e4 = eCL[k1], ePL[k4]
             if not _ok_buy(e1) or not _ok_buy(e4):
                 continue
             for a, b in RATIOS:
                 custo = round(a * e1['ask'] - b * e2['bid'] - b * e3['bid'] + a * e4['ask'], 2)
-                pts = sorted({0.01, k1, kc, kp, k4, k4 * 3.0})
-                vals = [_payoff(S, k1, kc, kp, k4, a, b, custo) for S in pts]
+                if exp_long:
+                    iv1, iv4 = _iv_long(CL[k1], True), _iv_long(PL[k4], False)
+                    pts = sorted(set(grid_q) | {k1, kc, kp, k4})
+                    vals = [_payoff_q(S, k1, kc, kp, k4, a, b, custo, iv1, iv4) for S in pts]
+                else:
+                    pts = sorted({0.01, k1, kc, kp, k4, k4 * 3.0})
+                    vals = [_payoff(S, k1, kc, kp, k4, a, b, custo) for S in pts]
                 lucro_max = max(vals)
                 if lucro_max <= 0:
                     continue
@@ -16734,11 +16773,11 @@ def api_fyt_modulo_b(ticker):
                 if iv_atm and be_lo is not None and be_lo > 0:
                     pop = round(max(0.0, min(1.0, _p_acima(be_lo) - (_p_acima(be_hi) if be_hi else 0.0))) * 100, 1)
                 compras = a * (e1['ask'] + e4['ask'])            # desembolso das compradas (base do lucro %)
-                c1, c2, c3, c4 = C[k1]['close'], C[kc]['close'], P[kp]['close'], P[k4]['close']
+                c1, c2, c3, c4 = CL[k1]['close'], C[kc]['close'], P[kp]['close'], PL[k4]['close']
                 ultimo = (round(a * c1 - b * c2 - b * c3 + a * c4, 2) if min(c1, c2, c3, c4) >= 0.05 else None)
                 rows.append({
                     'k1': k1, 'kc': kc, 'kp': kp, 'k4': k4, 'a': a, 'b': b, 'prop': f'{a}:{b}',
-                    's1': C[k1]['symbol'], 's2': C[kc]['symbol'], 's3': P[kp]['symbol'], 's4': P[k4]['symbol'],
+                    's1': CL[k1]['symbol'], 's2': C[kc]['symbol'], 's3': P[kp]['symbol'], 's4': PL[k4]['symbol'],
                     'p1': round(e1['ask'], 2), 'p2': round(e2['bid'], 2), 'p3': round(e3['bid'], 2), 'p4': round(e4['ask'], 2),
                     'asa': asa, 'plat': plat, 'centro': round((kc + kp) / 2, 2),
                     'preco': custo, 'ultimo': ultimo, 'lucro_max': round(lucro_max, 2),
@@ -16747,12 +16786,14 @@ def api_fyt_modulo_b(ticker):
                     'faixa_pct': (round((be_hi - be_lo) / spot * 100, 1) if be_lo is not None and be_hi is not None else None),
                     'margem': margem, 'gm': round(lucro_max / margem * 100, 1) if margem > 0 else None,
                     'src': 'ultimo' if 'ultimo' in (e1['src'], e2['src'], e3['src'], e4['src']) else 'book',
+                    'est': bool(exp_long),          # Q: valores estimados por BS no vencimento das vendidas
                 })
     rows.sort(key=lambda r: (r['plat'], r['centro'], r['asa'], r['a']))
     rows = rows[:200]
     return jsonify({
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'tipo': tipo, 'market_open': market_open,
         'expirations': exps_out, 'exp': exp, 'dc': max((_date.fromisoformat(exp) - today).days, 1),
+        'exp_long': exp_long, 'dc_long': (max((_date.fromisoformat(exp_long) - today).days, 1) if exp_long else None),
         'atm': atm, 'iv_atm': round(iv_atm * 100, 1) if iv_atm else None,
         'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
     })

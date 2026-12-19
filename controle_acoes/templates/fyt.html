@@ -633,8 +633,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     <!-- Filtros do Módulo B (só BOVA11 e SMAL11) -->
     <div id="fyt-filtros-mb" style="display:none;">
       <div class="fyt-campo">
-        <label for="fyt-mb-tipo" title="B1: vendidas no ATM (coincidem) · B2: vendidas separadas por um platô centrado no ATM · B3: como o B2, com proporção 2:3, 3:4 ou 4:5">Tipo</label>
-        <select id="fyt-mb-tipo"><option value="b1" selected>Módulo B1</option><option value="b2">Módulo B2</option><option value="b3">Módulo B3</option></select>
+        <label for="fyt-mb-tipo" title="B1: vendidas no ATM (coincidem) · B2: vendidas separadas por um platô centrado no ATM · B3: como o B2, com proporção 2:3, 3:4 ou 4:5 · Q: como o B2, com a CALL e a PUT compradas no mensal seguinte">Tipo</label>
+        <select id="fyt-mb-tipo"><option value="b1" selected>Módulo B1</option><option value="b2">Módulo B2</option><option value="b3">Módulo B3</option><option value="q">Módulo Q</option></select>
       </div>
       <div class="fyt-campo">
         <label for="fyt-mb-exp" title="Vencimento mensal das quatro pernas">Vencimento</label>
@@ -1912,6 +1912,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <li><strong>Módulo B1:</strong> <code>+1 CALL (ATM − asa) · −2 CALL ATM · −2 PUT ATM · +1 PUT (ATM + asa)</code>. As vendidas <strong>coincidem</strong> no ATM e o gráfico forma um pico.</li>
         <li><strong>Módulo B2:</strong> igual ao B1, mas as vendidas <strong>não coincidem</strong>. A CALL vendida fica meio platô abaixo do ATM e a PUT vendida meio platô acima. Entre elas o resultado é <strong>constante</strong> (o platô).</li>
         <li><strong>Módulo B3:</strong> igual ao B2, com proporção <strong>diferente de 1:2</strong> (2:3, 3:4 ou 4:5). Com mais compradas por vendida, o crédito diminui (pode virar débito), mas o ganho das asas (2·a·asa) aumenta.</li>
+        <li><strong>Módulo Q:</strong> igual ao B2 (1:2, com platô), mas a <strong>CALL e a PUT compradas são do vencimento mensal seguinte</strong> ao das vendidas. As compradas custam mais, porque têm mais prazo, e no vencimento das vendidas ainda valem mais que o intrínseco. Por isso o lucro, os breakevens e o POP são <strong>estimados por Black-Scholes</strong> no vencimento das vendidas, com a VI de cada comprada. Depois desse vencimento as compradas continuam abertas e podem ser vendidas ou reaproveitadas.</li>
       </ul>
       <p>Por ação da proporção (compradas <em>a</em>, vendidas <em>b</em>):<br>
         <strong>lucro no platô = crédito + 2·a·asa − (b − a)·platô</strong> (no B1, platô = 0).<br>
@@ -1921,11 +1922,11 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <h5>🎛️ Filtros e colunas</h5>
       <ul>
         <li><strong>Ativo:</strong> só <strong>BOVA11</strong> e <strong>SMAL11</strong>, que têm strikes a cada R$ 1 e liquidez para montar as quatro pernas.</li>
-        <li><strong>Tipo:</strong> B1, B2 ou B3 (veja Conceito).</li>
-        <li><strong>Vencimento:</strong> vencimento mensal das quatro pernas.</li>
+        <li><strong>Tipo:</strong> B1, B2, B3 ou Q (veja Conceito).</li>
+        <li><strong>Vencimento:</strong> vencimento mensal das quatro pernas. No Módulo Q, é o vencimento das vendidas; as compradas ficam no mensal seguinte.</li>
         <li><strong>Proporção:</strong> B1 e B2 são sempre 1:2. No B3: 2:3, 3:4, 4:5 ou Todos.</li>
         <li><strong>Asa:</strong> distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT), de R$ 1 a R$ 12. Dá para marcar várias.</li>
-        <li><strong>Platô (B2 e B3):</strong> faixa mínima e máxima da distância entre a CALL vendida e a PUT vendida. O centro do platô fica no ATM (até meio strike de diferença).</li>
+        <li><strong>Platô (B2, B3 e Q):</strong> faixa mínima e máxima da distância entre a CALL vendida e a PUT vendida. O centro do platô fica no ATM (até meio strike de diferença).</li>
         <li>Cobertura, assunção e faixa de preço não se aplicam ao Módulo B.</li>
       </ul>
       <h5>📊 Colunas da tabela</h5>
@@ -5094,8 +5095,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         'Escolha "Todos" em asa, amplie a faixa de platô ou troque o vencimento.</div>';
       return;
     }
-    var nomeT = {b1: 'Módulo B1', b2: 'Módulo B2', b3: 'Módulo B3'}[d.tipo] || 'Módulo B';
+    var nomeT = {b1: 'Módulo B1', b2: 'Módulo B2', b3: 'Módulo B3', q: 'Módulo Q'}[d.tipo] || 'Módulo B';
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">🧱 <strong>' + nomeT + '</strong> · 📆 <strong>' + dateBR(d.exp) + '</strong> (' + d.dc + 'd)' +
+      (d.exp_long ? ' vendidas → compradas <strong>' + dateBR(d.exp_long) + '</strong> (' + d.dc_long + 'd) · lucro, faixa e POP estimados por BS no vencimento das vendidas' : '') +
       ' · ATM <strong>' + brl(d.atm) + '</strong>' + (d.iv_atm != null ? ' · VI ATM ' + fmt(d.iv_atm, 1) + '%' : '') +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') + ' · <strong>' + d.rows.length + '</strong> montagem(ns) · valores por ação da proporção</div>';
     h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
@@ -5112,7 +5114,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
           '<span class="fyt-badge sell">−' + r.b + '× ' + r.s3 + '</span> <span class="fyt-badge buy">+' + r.a + '× ' + r.s4 + '</span></td>' +
         '<td>' + fmt(r.k1) + ' / <strong>' + fmt(r.kc) + '</strong></td><td><strong>' + fmt(r.kp) + '</strong> / ' + fmt(r.k4) + '</td>' +
         '<td>' + brl(r.plat) + '</td><td>' + brl(r.asa) + '</td>' +
-        '<td class="pos">' + brl(r.lucro_max) + (r.lucro_pct != null ? '<br><span style="font-size:.8rem;">' + fmt(r.lucro_pct, 1) + '%</span>' : '') + '</td>' +
+        '<td class="pos">' + (r.est ? '≈ ' : '') + brl(r.lucro_max) + (r.lucro_pct != null ? '<br><span style="font-size:.8rem;">' + fmt(r.lucro_pct, 1) + '%</span>' : '') + '</td>' +
         '<td class="' + (r.pop == null ? '' : (r.pop >= 50 ? 'pos' : 'neg')) + '">' + (r.pop == null ? '—' : fmt(r.pop, 1) + '%') + '</td>' +
         '<td style="font-size:.8rem;">' + (r.be_lo != null ? fmt(r.be_lo) : '—') + ' – ' + (r.be_hi != null ? fmt(r.be_hi) : '—') +
           (r.faixa_pct != null ? '<br><span style="color:var(--text-secondary);">' + fmt(r.faixa_pct, 1) + '%</span>' : '') + '</td>' +
@@ -5126,7 +5128,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
 
   function refreshModalMb() {
     var r = lastData.rows[modalIdx], q = parseInt(document.getElementById('fytm-qty').value) || 100, cred = r.preco < 0;
-    var nomeT = {b1: 'Módulo B1', b2: 'Módulo B2', b3: 'Módulo B3'}[lastData.tipo] || 'Módulo B', d = r.b - r.a;
+    var nomeT = {b1: 'Módulo B1', b2: 'Módulo B2', b3: 'Módulo B3', q: 'Módulo Q'}[lastData.tipo] || 'Módulo B', d = r.b - r.a;
     document.getElementById('fytm-title').textContent = nomeT + ' ' + lastData.ticker + ' — ' + r.s1 + ' / ' + r.s2 + ' / ' + r.s3 + ' / ' + r.s4;
     var boxes = [
       ['Compra ' + (r.a * q) + '× ' + r.s1 + ' (CALL K ' + fmt(r.k1) + ')', brl(r.p1 * r.a * q), 'neg'],
@@ -5134,23 +5136,25 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       ['Venda ' + (r.b * q) + '× ' + r.s3 + ' (PUT K ' + fmt(r.kp) + ')', brl(r.p3 * r.b * q), 'pos'],
       ['Compra ' + (r.a * q) + '× ' + r.s4 + ' (PUT K ' + fmt(r.k4) + ')', brl(r.p4 * r.a * q), 'neg'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(r.preco) * q), cred ? 'pos' : 'neg'],
-      ['Lucro máximo (no platô)', brl(r.lucro_max * q) + (r.lucro_pct != null ? ' (' + fmt(r.lucro_pct, 1) + '%)' : ''), 'pos'],
+      [r.est ? 'Lucro máximo (estimado no venc. das vendidas)' : 'Lucro máximo (no platô)', (r.est ? '≈ ' : '') + brl(r.lucro_max * q) + (r.lucro_pct != null ? ' (' + fmt(r.lucro_pct, 1) + '%)' : ''), 'pos'],
       ['POP (entre os breakevens)', r.pop == null ? '—' : fmt(r.pop, 1) + '%' + (lastData.iv_atm != null ? ' · VI ATM ' + fmt(lastData.iv_atm, 1) + '%' : ''), r.pop == null ? '' : (r.pop >= 50 ? 'pos' : 'neg')],
       ['Faixa de lucro (breakevens)', (r.be_lo != null ? fmt(r.be_lo) : '—') + ' – ' + (r.be_hi != null ? fmt(r.be_hi) : '—') + (r.faixa_pct != null ? ' (' + fmt(r.faixa_pct, 1) + '%)' : ''), ''],
       ['Margem aprox. / GM', brl(r.margem * q) + (r.gm != null ? ' / ' + fmt(r.gm, 1) + '%' : ''), 'neg'],
       ['Risco', 'ilimitado: ' + (d * q) + ' CALL descobertas acima de ' + fmt(r.kc) + ' e ' + (d * q) + ' PUT descobertas abaixo de ' + fmt(r.kp), 'neg'],
       ['Platô / Asa / Proporção', brl(r.plat) + ' / ' + brl(r.asa) + ' / ' + r.prop, ''],
       ['Centro do platô / ATM', brl(r.centro) + ' / ' + brl(lastData.atm), ''],
-      ['Vencimento', dateBR(lastData.exp) + ' (' + lastData.dc + ' d.c.)', '']
+      lastData.exp_long
+        ? ['Vencimentos', 'vendidas ' + dateBR(lastData.exp) + ' (' + lastData.dc + ' d.c.) · compradas ' + dateBR(lastData.exp_long) + ' (' + lastData.dc_long + ' d.c.)', '']
+        : ['Vencimento', dateBR(lastData.exp) + ' (' + lastData.dc + ' d.c.)', '']
     ];
     document.getElementById('fytm-grid').innerHTML = boxes.map(function(b) {
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: r.s1, side: 'BUY',  opt_type: 'CALL', quantity: r.a * q, strike: r.k1, entry_price: r.p1, expiration_date: lastData.exp},
+      {ticker: r.s1, side: 'BUY',  opt_type: 'CALL', quantity: r.a * q, strike: r.k1, entry_price: r.p1, expiration_date: lastData.exp_long || lastData.exp},
       {ticker: r.s2, side: 'SELL', opt_type: 'CALL', quantity: r.b * q, strike: r.kc, entry_price: r.p2, expiration_date: lastData.exp},
       {ticker: r.s3, side: 'SELL', opt_type: 'PUT',  quantity: r.b * q, strike: r.kp, entry_price: r.p3, expiration_date: lastData.exp},
-      {ticker: r.s4, side: 'BUY',  opt_type: 'PUT',  quantity: r.a * q, strike: r.k4, entry_price: r.p4, expiration_date: lastData.exp}
+      {ticker: r.s4, side: 'BUY',  opt_type: 'PUT',  quantity: r.a * q, strike: r.k4, entry_price: r.p4, expiration_date: lastData.exp_long || lastData.exp}
     ];
     var nome = nomeT + ' ' + lastData.ticker + ' ' + r.k1 + '/' + r.kc + '/' + r.kp + '/' + r.k4;
     document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + new URLSearchParams({sim: '1', ativo: lastData.ticker, nome: nome,

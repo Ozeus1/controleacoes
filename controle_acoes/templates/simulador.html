@@ -28,7 +28,26 @@
 .col-cv     { width:72px; }
 .col-venc   { width:158px; }
 .col-dte    { width:62px; }
-.col-strike { width:132px; }
+.col-strike { width:150px; }
+.strike-wrap { display:flex; gap:.25rem; align-items:center; }
+.strike-wrap select { flex:1; min-width:80px; }
+.strike-busca {
+    background:var(--hover-bg); border:1px solid var(--border-color); border-radius:4px;
+    cursor:pointer; padding:.25rem .3rem; font-size:.8rem; line-height:1; color:var(--text-primary); flex:none;
+}
+.strike-busca:disabled { opacity:.4; cursor:not-allowed; }
+#sk-tab { width:100%; min-width:0; border-collapse:collapse; font-size:.85rem; white-space:nowrap; }
+#sk-tab th { position:sticky; top:0; background:var(--card-bg,#1e293b); text-align:right; padding:.4rem .55rem;
+             font-size:.72rem; text-transform:uppercase; color:var(--text-secondary); border-bottom:1px solid var(--border-color); }
+#sk-tab th:first-child, #sk-tab td:first-child { text-align:left; }
+#sk-tab td { padding:.32rem .55rem; text-align:right; border-bottom:1px solid rgba(255,255,255,.04); }
+#sk-tab tbody tr { cursor:pointer; }
+#sk-tab tbody tr:hover { background:rgba(124,58,237,.16); }
+#sk-tab tr.sk-atm { background:rgba(59,130,246,.12); }
+#sk-tab tr.sk-atual { outline:1px solid #7c3aed; outline-offset:-1px; }
+#sk-tab .sk-usado { color:#60a5fa; font-weight:700; }
+#sk-tab .sk-mut { color:var(--text-secondary); }
+
 .col-tick   { width:112px; }
 .col-num    { width:104px; }
 .col-fonte  { width:78px; }
@@ -231,6 +250,7 @@
     <div class="sim-met"><span class="lbl" title="Probability of Profit (Black-Scholes)">POP</span><span class="val" id="m-pop">—</span></div>
     <div class="sim-met"><span class="lbl">Custo de entrada</span><span class="val" id="m-ent">—</span></div>
     <div class="sim-met"><span class="lbl">Custo de saída</span><span class="val" id="m-sai">—</span></div>
+    <div class="sim-met" id="m-margem-box"><span class="lbl" title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. É uma estimativa — a corretora/B3 define a margem real.">Margem estimada</span><span class="val" id="m-margem">—</span></div>
     <div class="sim-met"><span class="lbl" title="Delta líquido da estrutura hoje, no preço atual do ativo — soma de delta(Black-Scholes) × quantidade × sinal C/V de cada perna (1.0 por ação na perna de Ativo). Mede a quantas ações a posição equivale no preço atual.">Delta estrutural</span><span class="val" id="m-delta-estrutural">—</span></div>
     <div class="sim-met"><span class="lbl" title="Diferença entre o delta estrutural hoje e o delta estrutural no vencimento mais curto (só valor intrínseco) — mostra como a exposição da estrutura muda conforme o tempo passa até lá.">Delta de transição</span><span class="val" id="m-delta-transicao">—</span></div>
     <div class="sim-met"><span class="lbl">Vencimento mais curto</span><span class="val" id="m-dte">—</span></div>
@@ -266,6 +286,28 @@
     <div style="flex:1;overflow-y:auto;padding:.6rem 1.1rem 1rem;" id="open-modal-lista">
       <p class="sim-hint" style="padding:1rem 0;">⏳ carregando…</p>
     </div>
+  </div>
+</div>
+
+<!-- ── Modal: busca de strike (último, bid/ask, teórico) ───────────── -->
+<div id="sk-modal" style="display:none;position:fixed;inset:0;z-index:19200;
+     background:rgba(0,0,0,.78);align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:var(--card-bg,#1e293b);border-radius:10px;width:min(96vw,920px);
+              max-height:88vh;display:flex;flex-direction:column;border:1px solid var(--border-color);">
+    <div style="display:flex;justify-content:space-between;align-items:center;
+                padding:.8rem 1.1rem;border-bottom:1px solid var(--border-color);">
+      <h3 style="margin:0;font-size:1rem;">🔎 Cadeia de opções — <span id="sk-titulo"></span></h3>
+      <button onclick="simFechaStrike()" style="background:none;border:none;font-size:1.4rem;
+              color:var(--text-secondary);cursor:pointer;line-height:1;">&times;</button>
+    </div>
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;padding:.6rem 1.1rem 0;">
+      <input type="text" id="sk-filtro" placeholder="filtrar strike ou série…" oninput="simSkRender()"
+             style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color);
+                    border-radius:5px;padding:.3rem .55rem;font-size:.85rem;width:190px;">
+      <span id="sk-spot" class="sim-hint"></span>
+    </div>
+    <div id="sk-nota" class="sim-hint" style="padding:.4rem 1.1rem 0;"></div>
+    <div id="sk-lista" style="flex:1;overflow:auto;padding:.4rem 1.1rem 1rem;"></div>
   </div>
 </div>
 
@@ -541,8 +583,10 @@ function novaLinha(tipo) {
       + '<td class="leg-dte sim-hint">—</td>'
       // Strike: 2a lista, só com dados depois do vencimento escolhido.
       + '<td>' + (isStock ? '<span class="sim-hint">—</span>'
-          : '<select class="leg-strike-sel" onchange="simStrikeMudou(this)" disabled>'
-            + '<option value="">—</option></select>') + '</td>'
+          : '<div class="strike-wrap"><select class="leg-strike-sel" onchange="simStrikeMudou(this)" disabled>'
+            + '<option value="">—</option></select>'
+            + '<button type="button" class="strike-busca" onclick="simBuscaStrike(this)"'
+            + ' title="Buscar strike na cadeia: último, bid/ask e teórico de cada série">🔎</button></div>') + '</td>'
       + '<td>' + (isStock ? '<span class="sim-hint">—</span>'
           : '<input type="text" class="leg-ticker" readonly placeholder="—">') + '</td>'
       // Fonte da cotação usada no Prêmio (Auto/Bid/Ask/Último).
@@ -1032,7 +1076,7 @@ function desenha(legs) {
         ctx.fillStyle = 'rgba(148,163,184,.7)'; ctx.font = '13px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('Adicione pernas para ver o payoff.', W / 2, H / 2);
-        ['m-net','m-gain','m-gain-pct','m-gain-selic','m-loss','m-be','m-pop','m-delta-estrutural','m-delta-transicao'].forEach(function (id) {
+        ['m-net','m-gain','m-gain-pct','m-gain-selic','m-loss','m-be','m-pop','m-delta-estrutural','m-delta-transicao','m-margem'].forEach(function (id) {
             document.getElementById(id).textContent = '—';
         });
         document.getElementById('sim-aviso').style.display = 'none';
@@ -1281,6 +1325,34 @@ function desenha(legs) {
         transEl.className = 'val ' + (transicao >= 0 ? 'positive' : 'negative');
     })();
 
+    // Margem estimada (mesma regra do SimFlex): perda ilimitada → 15% do ativo + prêmio por série
+    // vendida, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada → perda máx. + crédito;
+    // débito → sem margem. A perda máxima é medida em toda a faixa (0 até 6× o ativo), não só na janela do gráfico.
+    (function () {
+        var mgEl = document.getElementById('m-margem');
+        if (!mgEl) return;
+        mgEl.className = 'val';
+        if (!stockRef || stockRef <= 0 || !uteis.some(function (l) { return l.type !== 'STOCK'; })) {
+            mgEl.textContent = '—'; return;
+        }
+        var mC = 0, mP = 0;
+        uteis.forEach(function (l) {
+            if (l.type === 'STOCK' || l.side !== 'SELL') return;
+            var m = l.qty * (0.15 * stockRef + l.premium);
+            if (l.type === 'CALL') mC += m; else mP += m;
+        });
+        var pts = [0.01, stockRef * 6].concat(strikes);
+        var piorPerda = 0;
+        pts.forEach(function (S) {
+            piorPerda = Math.min(piorPerda, payoffAt(S, uteis, multiExp, refDateStr));
+        });
+        var far = payoffAt(stockRef * 6, uteis, multiExp, refDateStr) - payoffAt(stockRef * 4, uteis, multiExp, refDateStr);
+        var ilim = far < -(Math.abs(piorPerda) * 0.02 + 1);   // perda cresce sem limite à direita
+        var margem = ilim ? Math.max(mC, mP) : (net > 0 ? Math.max(0, -piorPerda) + net : 0);
+        mgEl.textContent = fmtBRL(margem);
+        mgEl.className = 'val' + (margem > 0 ? ' negative' : '');
+    })();
+
     canvas._ser = { Sarr: Sarr, Parr: Parr, Smin: Smin, Smax: Smax };
 
     // Aviso de trava com vencimentos diferentes
@@ -1397,6 +1469,88 @@ window.simSalvar = function () {
 // pra produção. Guardadas em memória (SIM_NOTES) enquanto a tela está
 // aberta e persistidas via endpoint próprio, sem precisar resalvar toda
 // a planilha só para atualizar uma anotação.
+// ── Busca de strike: lista a cadeia do vencimento/tipo da perna com último, bid, ask e teórico ──
+var SK = { tr: null };
+window.simBuscaStrike = function (btn) {
+    var tr = btn.closest('tr');
+    var exp = tr.querySelector('.leg-exp-sel').value;
+    var strikeSel = tr.querySelector('.leg-strike-sel');
+    if (!CADEIA || !exp) { alert('Busque a cadeia do ativo e escolha o vencimento da perna antes de buscar o strike.'); return; }
+    var bloco = (CADEIA.expirations || []).filter(function (e) { return e.exp === exp; })[0];
+    if (!bloco) { alert('Este vencimento está fora da cadeia buscada — aumente o nº de vencimentos e busque de novo.'); return; }
+    SK.tr = tr;
+    var tipo = tr.querySelector('.leg-type').value;
+    var lado = tr.querySelector('.leg-side').value;
+    document.getElementById('sk-titulo').textContent = (CADEIA.ticker || '') + ' · ' + tipo + ' · '
+        + dataBR(exp) + ' — ' + (lado === 'SELL' ? 'VENDA' : 'COMPRA');
+    document.getElementById('sk-spot').textContent = CADEIA.spot ? 'cotação ' + fmtBRL(CADEIA.spot) : '';
+    document.getElementById('sk-filtro').value = '';
+    document.getElementById('sk-modal').style.display = 'flex';
+    simSkRender(true);
+};
+window.simFechaStrike = function () { document.getElementById('sk-modal').style.display = 'none'; SK.tr = null; };
+window.simSkRender = function (rolar) {
+    var tr = SK.tr; if (!tr) return;
+    var exp = tr.querySelector('.leg-exp-sel').value;
+    var tipo = tr.querySelector('.leg-type').value;
+    var lado = tr.querySelector('.leg-side').value;
+    var src = tr.querySelector('.leg-src') ? tr.querySelector('.leg-src').value : 'auto';
+    var bloco = (CADEIA.expirations || []).filter(function (e) { return e.exp === exp; })[0];
+    var spot = CADEIA.spot || 0;
+    var atual = parseFloat(tr.querySelector('.leg-strike-sel').value);
+    var filtro = (document.getElementById('sk-filtro').value || '').trim().toUpperCase().replace(',', '.');
+    // Coluna que vira o prêmio da perna (mesma regra do campo Fonte)
+    var usada = src === 'auto' ? (lado === 'SELL' ? 'bid' : 'ask') : (src === 'last' ? 'ult' : src);
+    var nota = {
+        auto: 'Prêmio usado: ' + (lado === 'SELL' ? 'bid (venda recebe o bid)' : 'ask (compra paga o ask)'),
+        bid: 'Prêmio usado: bid (fonte forçada)', ask: 'Prêmio usado: ask (fonte forçada)',
+        last: 'Prêmio usado: último negócio (fonte da perna)', teor: 'Prêmio usado: valor teórico (fonte da perna)'
+    }[src] || '';
+    document.getElementById('sk-nota').innerHTML = 'Clique na linha para escolher o strike. ' + nota
+        + (CADEIA.market_open === false ? ' · <span style="color:#fbbf24;">🌙 pregão fechado — o book não vale</span>' : '');
+    var f = function (v) { return v ? fmtBRL(v) : '<span class="sk-mut">—</span>'; };
+    var th = function (k, t) { return '<th' + (usada === k ? ' class="sk-usado" title="coluna usada como prêmio"' : '') + '>' + t + (usada === k ? ' ◄' : '') + '</th>'; };
+    var h = '<table id="sk-tab"><thead><tr><th>Opção</th><th>Strike</th>' + th('ult', 'Último') + th('bid', 'Bid') + th('ask', 'Ask') + th('teor', 'Teór.') + '<th>Δ</th></tr></thead><tbody>';
+    var n = 0;
+    ((bloco && bloco.rows) || []).forEach(function (r) {
+        var o = tipo === 'PUT' ? r.put : r.call;
+        if (!o) return;
+        if (filtro && String(o.symbol).toUpperCase().indexOf(filtro) < 0 && String(r.strike).indexOf(filtro) < 0
+            && fmtNum(r.strike).replace(',', '.').indexOf(filtro) < 0) return;
+        var atm = spot && Math.abs(r.strike - spot) / spot < 0.015;
+        var cls = (atm ? 'sk-atm ' : '') + (Math.abs(r.strike - atual) < 0.001 ? 'sk-atual' : '');
+        var cel = function (k, v) { return '<td' + (usada === k ? ' class="sk-usado"' : '') + '>' + f(v) + '</td>'; };
+        h += '<tr class="' + cls + '" data-k="' + r.strike + '"><td><strong>' + escHtml(o.symbol) + '</strong></td>'
+           + '<td>' + fmtBRL(r.strike) + (atm ? ' <span style="font-size:.68rem;color:#60a5fa;">ATM</span>' : '') + '</td>'
+           + cel('ult', o.close) + cel('bid', o.bid) + cel('ask', o.ask) + cel('teor', o.teorico)
+           + '<td class="sk-mut">' + (o.delta == null ? '—' : fmtNum(o.delta)) + '</td></tr>';
+        n++;
+    });
+    h += '</tbody></table>';
+    var lista = document.getElementById('sk-lista');
+    lista.innerHTML = n ? h : '<p class="sim-hint" style="padding:1rem 0;">Nenhuma série encontrada.</p>';
+    lista.querySelectorAll('tbody tr').forEach(function (row) {
+        row.addEventListener('click', function () {
+            var k = row.dataset.k, tr2 = SK.tr;
+            var sel = tr2.querySelector('.leg-strike-sel');
+            sel.value = k;
+            if (sel.value !== k) {    // option com número formatado diferente: procura o valor equivalente
+                Array.prototype.some.call(sel.options, function (op) {
+                    if (op.value && Math.abs(parseFloat(op.value) - parseFloat(k)) < 0.001) { sel.value = op.value; return true; }
+                });
+            }
+            simFechaStrike();
+            simStrikeMudou(sel);
+        });
+    });
+    if (rolar) {
+        var alvo = lista.querySelector('tr.sk-atual') || lista.querySelector('tr.sk-atm');
+        if (alvo) lista.scrollTop = Math.max(0, alvo.offsetTop - lista.clientHeight / 2);
+    }
+};
+document.getElementById('sk-modal').addEventListener('click', function (ev) { if (ev.target === this) simFechaStrike(); });
+document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && SK.tr) simFechaStrike(); });
+
 window.simAbreObs = function () {
     document.getElementById('obs-textarea').value = SIM_NOTES;
     document.getElementById('obs-status').textContent = SIM_ID

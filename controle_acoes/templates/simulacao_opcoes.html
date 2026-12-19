@@ -427,6 +427,10 @@
   <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">
     <input type="checkbox" id="chk-lot100" style="margin:0;cursor:pointer;"> Qtd em lotes de 100
   </label>
+  <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;"
+         title="Lista os vencimentos semanais além dos mensais nas listas de vencimento das pernas">
+    <input type="checkbox" id="chk-semanais" style="margin:0;cursor:pointer;"> incluir semanais
+  </label>
   <span id="sim-qtd-step" style="display:inline-flex;align-items:center;gap:.25rem;"
         title="Lote base da estrutura (mínimo 100, de 100 em 100). Escala todas as pernas mantendo a proporção entre elas: strangle 100/100 → 200/200; booster 100/200 → 200/400; 200/300 → 400/600. Cada quantidade continua editável.">
     <button type="button" id="sim-qtd-menos" class="btn btn-secondary btn-sm" style="padding:.1rem .45rem;" aria-label="Diminuir quantidade">▼</button>
@@ -483,9 +487,10 @@
                                value="{{ '%.2f'|format(leg.premium)|replace('.', ',') }}"
                                placeholder="0,00" style="width:85px; text-align:right;" oninput="scheduleRedraw()"></td>
                     <td class="col-exp" {% if isSt %}style="display:none;"{% endif %}>
-                        <input type="date" name="leg_exp"
-                               value="{{ leg.expiration.isoformat() if leg.expiration else '' }}"
-                               style="width:135px;" {% if isSt %}readonly{% endif %}>
+                        <select name="leg_exp" class="leg-exp-sel" onchange="expMudou(this)" style="width:190px;">
+                            <option value="">selecione…</option>
+                            {% if leg.expiration %}<option value="{{ leg.expiration.isoformat() }}" selected>{{ leg.expiration.strftime('%d/%m/%Y') }}</option>{% endif %}
+                        </select>
                     </td>
                     <td class="col-strike" {% if isSt %}style="display:none;"{% endif %}>
                         <div style="display:flex; gap:.2rem; align-items:center;">
@@ -527,7 +532,7 @@
                     <td class="col-ticker"><input type="text" name="leg_ticker" placeholder="ex: PETRQ46" style="width:110px; text-transform:uppercase;"></td>
                     <td><input type="text" name="leg_qty" value="1" style="width:60px; text-align:center;" oninput="scheduleRedraw()"></td>
                     <td><input type="text" name="leg_premium" placeholder="0,00" style="width:85px; text-align:right;" oninput="scheduleRedraw()"></td>
-                    <td class="col-exp"><input type="date" name="leg_exp" style="width:135px;"></td>
+                    <td class="col-exp"><select name="leg_exp" class="leg-exp-sel" onchange="expMudou(this)" style="width:190px;"><option value="">selecione…</option></select></td>
                     <td class="col-strike">
                         <div style="display:flex; gap:.2rem; align-items:center;">
                             <input type="text" name="leg_strike" placeholder="0,00" style="width:80px; text-align:right;" oninput="scheduleRedraw()">
@@ -667,6 +672,124 @@
 // com essa decisão tomada no servidor).
 var SC = {row: null, dados: null, ticker: null, tipo: null, venda: false};
 
+// ── Vencimento em lista (mesmo formato do Simulador): "15/01/2027 (M) - A/M" ──────────────────────────
+// A lista vem da cadeia do ativo (mensais e, se marcado, semanais). Datas fora da lista (simulação salva,
+// vencimento já passado, ativo sem cadeia) continuam aparecendo como opção, e "outra data…" aceita digitar.
+var SERIE_LETRAS = [['A','M'],['B','N'],['C','O'],['D','P'],['E','Q'],['F','R'],
+                    ['G','S'],['H','T'],['I','U'],['J','V'],['K','W'],['L','X']];
+var EXP_LISTA = [];        // ISO das datas da cadeia
+function isVencMensal(iso) {
+    var p = (iso || '').split('-'); if (p.length !== 3) return false;
+    var y = +p[0], m = +p[1], sextas = 0, terceira = null;
+    for (var d = 1; d <= 31; d++) {
+        var dt = new Date(y, m - 1, d);
+        if (dt.getMonth() !== m - 1) break;
+        if (dt.getDay() === 5 && ++sextas === 3) { terceira = dt; break; }
+    }
+    return !!terceira && Math.abs(Math.round((new Date(y, m - 1, +p[2]) - terceira) / 86400000)) <= 2;
+}
+function labelVenc(iso) {
+    var p = (iso || '').split('-'); if (p.length !== 3) return iso || '';
+    var l = SERIE_LETRAS[+p[1] - 1] || ['?', '?'];
+    return p[2] + '/' + p[1] + '/' + p[0] + ' (' + (isVencMensal(iso) ? 'M' : 'S') + ') - ' + l[0] + '/' + l[1];
+}
+function expOptsHtml(atual) {
+    var lista = EXP_LISTA.slice();
+    if (atual && lista.indexOf(atual) < 0) { lista.push(atual); lista.sort(); }
+    return '<option value="">selecione…</option>' + lista.map(function(e) {
+        return '<option value="' + e + '"' + (e === atual ? ' selected' : '') + '>' + labelVenc(e) + '</option>';
+    }).join('') + '<option value="__outra__">📅 outra data…</option>';
+}
+// Atribuir .value com uma data que ainda não está na lista passa a funcionar (cria a opção) — as demais
+// rotinas da tela (vencimento único, busca, cadeia, estruturas vindas das buscas) só fazem input.value = 'AAAA-MM-DD'.
+function prepExpSel(sel) {
+    if (!sel || sel._expPrep) return;
+    sel._expPrep = true;
+    var d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    Object.defineProperty(sel, 'value', {
+        configurable: true,
+        get: function() { return d.get.call(this); },
+        set: function(v) {
+            if (v && v !== '__outra__' && !Array.prototype.some.call(this.options, function(o) { return o.value === v; })) {
+                var op = document.createElement('option'); op.value = v; op.textContent = labelVenc(v);
+                var outra = this.querySelector('option[value="__outra__"]');
+                this.insertBefore(op, outra);
+            }
+            d.set.call(this, v);
+            if (v !== '__outra__') this.dataset.ult = this.value;
+        }
+    });
+    if (!sel.querySelector('option[value="__outra__"]')) sel.insertAdjacentHTML('beforeend', '<option value="__outra__">📅 outra data…</option>');
+    var atual = sel.value;
+    // relabela as opções já existentes (renderizadas pelo servidor só com dd/mm/aaaa)
+    Array.prototype.forEach.call(sel.options, function(o) { if (/^\d{4}-\d{2}-\d{2}$/.test(o.value)) o.textContent = labelVenc(o.value); });
+    sel.dataset.ult = atual;
+}
+function prepTodosExp() {
+    document.querySelectorAll('#legs-body select[name=leg_exp]').forEach(prepExpSel);
+}
+window.expMudou = function(sel) {
+    if (sel.value !== '__outra__') { sel.dataset.ult = sel.value; return; }
+    var antes = sel.dataset.ult || '';
+    event.stopPropagation();
+    var t = prompt('Vencimento (dd/mm/aaaa):', '');
+    var iso = '';
+    if (t) {
+        var m = t.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (m) iso = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+        else if (/^\d{4}-\d{2}-\d{2}$/.test(t.trim())) iso = t.trim();
+    }
+    if (!iso || isNaN(new Date(iso + 'T00:00:00'))) { sel.value = antes; return; }
+    sel.value = iso;
+    sel.dispatchEvent(new Event('change', {bubbles: true}));
+};
+// Recarrega as listas de vencimento das pernas a partir da cadeia do ativo subjacente
+var EXP_TK = null;
+function carregaVencimentos() {
+    var tk = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
+    var wk = document.getElementById('chk-semanais');
+    var semanais = wk && wk.checked ? '1' : '0';
+    if (!tk) { EXP_LISTA = []; refazOpcoesExp(); return; }
+    var chave = tk + '|' + semanais;
+    EXP_TK = chave;
+    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + semanais + '&n_meses=12&n=10')
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+            if (EXP_TK !== chave) return;
+            EXP_LISTA = (j && !j.error && j.expirations) ? j.expirations.map(function(e) { return e.exp; }).sort() : [];
+            refazOpcoesExp();
+        })
+        .catch(function() { if (EXP_TK === chave) { EXP_LISTA = []; refazOpcoesExp(); } });
+}
+function refazOpcoesExp() {
+    document.querySelectorAll('#legs-body select[name=leg_exp]').forEach(function(sel) {
+        prepExpSel(sel);
+        var atual = sel.value;
+        var lista = EXP_LISTA.slice();
+        if (atual && atual !== '__outra__' && lista.indexOf(atual) < 0) { lista.push(atual); lista.sort(); }
+        sel.innerHTML = '<option value="">selecione…</option>' + lista.map(function(e) {
+            return '<option value="' + e + '">' + labelVenc(e) + '</option>';
+        }).join('') + '<option value="__outra__">📅 outra data…</option>';
+        sel.value = atual;
+    });
+}
+document.addEventListener('DOMContentLoaded', function() {
+    var wk = document.getElementById('chk-semanais');
+    if (wk) {
+        wk.checked = localStorage.getItem('legs-semanais') === '1';
+        wk.addEventListener('change', function() {
+            localStorage.setItem('legs-semanais', wk.checked ? '1' : '0');
+            carregaVencimentos();
+        });
+    }
+    var und = document.querySelector('[name=underlying]');
+    if (und) und.addEventListener('change', carregaVencimentos);
+    carregaVencimentos();
+});
+prepTodosExp();
+// Linhas novas (addLeg) ganham o tratamento antes dos demais observadores da tela
+new MutationObserver(prepTodosExp).observe(document.getElementById('legs-body'), {childList: true});
+
 function scNum(v) {
     if (v == null) return 0;
     return parseFloat(String(v).replace(/\./g, '').replace(',', '.')) || 0;
@@ -722,7 +845,7 @@ window.scCarrega = function() {
             SC.dados = res.j;
             var sel = document.getElementById('sc-exp');
             sel.innerHTML = (res.j.expirations || []).map(function(e) {
-                return '<option value="' + e.exp + '">' + scData(e.exp) + '</option>';
+                return '<option value="' + e.exp + '">' + labelVenc(e.exp) + '</option>';
             }).join('');
             // Já seleciona o vencimento da própria perna, se estiver na lista.
             var expLinha = (SC.row.querySelector('[name=leg_exp]') || {}).value;
@@ -833,7 +956,7 @@ function rowTemplate(type) {
         '<td class="col-ticker" style="' + hide + '"><input type="text" name="leg_ticker" placeholder="ex: PETRQ46" style="width:110px;text-transform:uppercase;"' + ro + '></td>' +
         '<td><input type="text" name="leg_qty" value="1" style="width:60px;text-align:center;" oninput="scheduleRedraw()"></td>' +
         '<td><input type="text" name="leg_premium" placeholder="0,00" style="width:85px;text-align:right;" oninput="scheduleRedraw()"></td>' +
-        '<td class="col-exp" style="' + hide + '"><input type="date" name="leg_exp" style="width:135px;"' + ro + '></td>' +
+        '<td class="col-exp" style="' + hide + '"><select name="leg_exp" class="leg-exp-sel" onchange="expMudou(this)" style="width:190px;">' + expOptsHtml('') + '</select></td>' +
         '<td class="col-strike" style="' + hide + '">' +
             '<div style="display:flex;gap:.2rem;align-items:center;">' +
             '<input type="text" name="leg_strike" value="0,00" style="width:80px;text-align:right;" oninput="scheduleRedraw()"' + ro + '>' +
@@ -2034,7 +2157,7 @@ function aplicaEstruturaDaBusca() {
         if (tp !== 'STOCK') {
             set('leg_ticker', (f[0] || '').toUpperCase());
             set('leg_strike', num(f[5]));
-            set('leg_exp', f[6] || '');
+            var _ee = row.querySelector('[name=leg_exp]'); if (_ee) { prepExpSel(_ee); _ee.value = f[6] || ''; }
             if (f[6]) exps[f[6]] = 1;
         }
     });

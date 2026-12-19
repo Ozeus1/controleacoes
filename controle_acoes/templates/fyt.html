@@ -118,8 +118,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     a consulta só é feita no clique, para não sobrecarregar a API.
   </p>
 
-  <!-- Ativo -->
-  <div class="fyt-campo" id="fyt-ativo-wrap" style="margin-bottom:.9rem;max-width:260px;">
+  <!-- Ativo + Lote base na mesma linha (economiza espaço) -->
+  <div style="display:flex;gap:1.2rem;align-items:flex-start;flex-wrap:wrap;margin-bottom:.9rem;">
+  <div class="fyt-campo" id="fyt-ativo-wrap" style="width:260px;max-width:100%;">
     <label for="fyt-ticker">Ativo subjacente</label>
     <select id="fyt-ticker">
       <option value="BOVA11">BOVA11</option>
@@ -130,6 +131,11 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     </select>
     <input id="fyt-ticker-livre" placeholder="Digite o ticker" maxlength="10"
            style="display:none;margin-top:.3rem;">
+  </div>
+  <div class="fyt-campo">
+    <label>Lote base</label>
+    <span class="qtd-step-host" data-target="fytm-qty"></span>
+  </div>
   </div>
 
   <!-- Volatilidade e cotação do ativo escolhido (mesmos campos do Ranking de Volatilidade), atualizados ao selecionar -->
@@ -640,7 +646,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       </div>
       <div class="fyt-campo">
         <label title="Distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT). Marque uma ou mais asas">Asa</label>
-        <div class="fyt-ms" id="fyt-mb-asa"><button type="button" class="fyt-ms-btn">Todos</button><div class="fyt-ms-pop"></div></div>
+        <div class="fyt-ms" id="fyt-mb-asa"><button type="button" class="fyt-ms-btn">R$ 3, R$ 4, R$ 5</button><div class="fyt-ms-pop"></div></div>
       </div>
       <div class="fyt-campo" id="fyt-mb-plat-wrap" style="grid-column:span 2;min-width:260px;display:none;">
         <label title="Platô = distância entre a CALL vendida e a PUT vendida (cada uma a meio platô do ATM). Arraste os dois controles para o mínimo e o máximo buscados">Platô (R$)</label>
@@ -1026,11 +1032,6 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <label for="fyt-teo" style="text-transform:none;font-size:.8rem;cursor:pointer;"
              title="Força o valor teórico (Black-Scholes, como a coluna Teór. da OpLab) em todas as pernas, com o pregão aberto ou fechado. Sem mid, último nem teórico marcados, o preço é automático (compra pelo ask, venda pelo bid).">
         teórico</label>
-    </div>
-
-    <div class="fyt-campo" style="justify-content:flex-end;">
-      <label>Lote base</label>
-      <span class="qtd-step-host" data-target="fytm-qty"></span>
     </div>
 
     <div class="fyt-campo" style="justify-content:flex-end;">
@@ -5020,8 +5021,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     desenha();
     // Asa: várias escolhas (nenhuma marcada = Todos)
     var asaBox = $('asa'), asaBtn = asaBox.querySelector('.fyt-ms-btn'), asaPop = asaBox.querySelector('.fyt-ms-pop');
-    var hA = '<label class="todos"><input type="checkbox" value="todos" checked> Todos</label>';
-    for (var v = 1; v <= 12; v++) hA += '<label><input type="checkbox" value="' + v + '"> R$ ' + fmt(v) + '</label>';
+    // padrão: asas de R$ 3, 4 e 5
+    var ASA_PADRAO = [3, 4, 5];
+    var hA = '<label class="todos"><input type="checkbox" value="todos"> Todos</label>';
+    for (var v = 1; v <= 12; v++) hA += '<label><input type="checkbox" value="' + v + '"' + (ASA_PADRAO.indexOf(v) >= 0 ? ' checked' : '') + '> R$ ' + fmt(v) + '</label>';
     asaPop.innerHTML = hA;
     function asasMarcadas() {
       return [].filter.call(asaPop.querySelectorAll('input'), function(i) { return i.value !== 'todos' && i.checked; })
@@ -5033,6 +5036,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       asaBtn.textContent = !m.length ? 'Todos' : m.map(function(x) { return 'R$ ' + fmt(+x, 0); }).join(', ');
       asaBtn.title = asaBtn.textContent;
     }
+    asaTexto();
     asaPop.addEventListener('change', function(e) {
       if (e.target.value === 'todos' && e.target.checked)
         [].forEach.call(asaPop.querySelectorAll('input'), function(i) { if (i.value !== 'todos') i.checked = false; });

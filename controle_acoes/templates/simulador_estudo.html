@@ -97,7 +97,15 @@
 .jb-greeks { background:var(--card-bg); border-radius:8px; overflow:hidden; }
 .jb-greeks th, .jb-greeks td { padding:.4rem .6rem; text-align:center; }
 .jb-greeks th { font-weight:700; border-bottom:1px solid var(--border-color); }
-.jb-actions { display:flex; justify-content:center; margin-top:.8rem; }
+.jb-actions { display:flex; justify-content:center; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
+#jb-g-ajuda { margin-top:.7rem; background:var(--card-bg); border:1px solid var(--border-color); border-radius:8px;
+    padding:.75rem 1rem; font-size:.85rem; line-height:1.5; }
+#jb-g-ajuda h4 { margin:0 0 .45rem; font-size:.92rem; }
+#jb-g-ajuda ul { margin:.2rem 0 .5rem; padding-left:1.1rem; }
+#jb-g-ajuda li { margin-bottom:.4rem; }
+#jb-g-ajuda .g-nome { font-weight:700; }
+#jb-g-ajuda .g-val { font-variant-numeric:tabular-nums; font-weight:600; }
+#jb-g-ajuda .g-resumo { border-top:1px solid var(--border-color); padding-top:.5rem; margin-top:.3rem; }
 #sim-aviso {
     display:none; margin-top:.7rem; padding:.55rem .9rem;
     border-radius:6px; font-size:.82rem; border:1px solid;
@@ -293,9 +301,12 @@
       </tr></tbody>
     </table>
     <div class="jb-actions">
-      <button type="button" class="btn btn-secondary btn-sm" onclick="jbExportarPnt()"
-              title="Copia tickers, C/V, quantidades e o preço por unidade (TAB) para a área de transferência">Exportar PnT</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-pnt-sim" onclick="jbExportarPnt(this)"
+              title="Copia tickers, C/V, quantidades e o spread da montagem para armar a estratégia (Pnt)">📋 Exportar Pnt</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="jb-g-ajuda-btn" onclick="jbToggleAjudaGregas()"
+              title="Explica o que cada grega desta operação significa e o que ela implica para o resultado">❔ Entenda as gregas</button>
     </div>
+    <div id="jb-g-ajuda" style="display:none;"></div>
     <div class="sim-hint" style="margin-top:.5rem;">Gregas no preço atual do ativo e na data do slider ("Dias para o vencimento"). O papel inserido entra só no payoff e nas gregas desta tela.</div>
   </div>
 
@@ -353,6 +364,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('se-ativo-graf'), {
@@ -994,6 +1006,99 @@ function jbAtualiza(legsPlot) {
     document.getElementById('jb-g-vega').textContent  = fmtG(g.vega, 2);
     document.getElementById('jb-g-vanna').textContent = fmtG(g.vanna, 2);
     document.getElementById('jb-g-rho').textContent   = fmtG(g.rho, 2);
+    JB_G = { g: g, S: SPOT_ATUAL || 0, qMax: Math.max.apply(null, opcoes.map(function (l) { return l.qty; })) || 100 };
+    jbAjudaGregas();
+}
+
+// ── Ajuda das gregas: o que cada uma significa NESTA operação e o que implica ─────
+var JB_G = null;
+window.jbToggleAjudaGregas = function () {
+    var box = document.getElementById('jb-g-ajuda');
+    var abrir = box.style.display === 'none';
+    box.style.display = abrir ? 'block' : 'none';
+    document.getElementById('jb-g-ajuda-btn').textContent = abrir ? '✖ Fechar ajuda das gregas' : '❔ Entenda as gregas';
+    if (abrir) jbAjudaGregas();
+};
+function jbAjudaGregas() {
+    var box = document.getElementById('jb-g-ajuda');
+    if (!box || box.style.display === 'none') return;
+    if (!JB_G) { box.innerHTML = '<span class="sim-hint">Monte a estrutura para ver a leitura das gregas.</span>'; return; }
+    var g = JB_G.g, S = JB_G.S, qMax = JB_G.qMax;
+    var ativo = ((document.getElementById('sim-ativo') || {}).value || 'o ativo').toUpperCase();
+    var n = function (v, d) { return fmtNum(Math.abs(v), d == null ? 2 : d); };
+    var brl = function (v) { return (v < 0 ? '−' : '+') + 'R$ ' + n(v); };
+    var val = function (v, d) { return '<span class="g-val ' + (v > 0 ? 'positive' : v < 0 ? 'negative' : '') + '">' + (v < 0 ? '−' : '') + n(v, d) + '</span>'; };
+    var pequeno = function (v, ref) { return Math.abs(v) < ref; };
+    var data = jbDataSel(), dataBr = data.split('-').reverse().join('/');
+    var h = '<h4>📘 Gregas desta operação — ' + ativo + (S ? ' a R$ ' + fmtNum(S) : '') + ', na data ' + dataBr + '</h4><ul>';
+
+    // Delta
+    var d = g.delta;
+    h += '<li><span class="g-nome">Delta ' + val(d) + '</span> — a posição equivale a ' + n(d, 0) + ' ações ' +
+        (d >= 0 ? 'compradas' : 'vendidas') + '. ';
+    if (pequeno(d, qMax * 0.1)) h += 'É <strong>praticamente neutra</strong> na direção: pequenas oscilações de ' + ativo + ' quase não mudam o resultado.';
+    else h += 'Viés <strong>' + (d > 0 ? 'altista' : 'baixista') + '</strong>: se ' + ativo + ' subir R$ 1,00, a estrutura ' +
+        (d > 0 ? 'ganha' : 'perde') + ' ≈ R$ ' + n(d) + '; se cair R$ 1,00, ' + (d > 0 ? 'perde' : 'ganha') + ' o mesmo. ' +
+        'Para neutralizar, use <em>Travar o Delta</em> (≈ ' + (d > 0 ? 'vender ' : 'comprar ') + n(d, 0) + ' ações).';
+    h += '</li>';
+
+    // Gamma (+ efeito combinado num movimento de ±2%)
+    var gm = g.gamma;
+    h += '<li><span class="g-nome">Gamma ' + val(gm) + '</span> — a cada R$ 1,00 de alta do ativo, o delta muda ' + val(gm) +
+        ' (na queda, o inverso). ';
+    if (pequeno(gm, qMax * 0.01)) h += 'Gamma baixo: o delta fica estável com o preço.';
+    else if (gm < 0) h += '<strong>Gamma vendido</strong>: quando o ativo anda forte, para qualquer lado, o delta vira contra você — a estrutura quer o ativo <strong>parado</strong>.';
+    else h += '<strong>Gamma comprado</strong>: movimentos fortes, para qualquer lado, melhoram o delta a seu favor — a estrutura gosta de <strong>oscilação</strong>.';
+    if (S > 0) {
+        var dS = S * 0.02, up = d * dS + 0.5 * gm * dS * dS, dn = -d * dS + 0.5 * gm * dS * dS;
+        h += ' Estimativa (delta + gamma) para um movimento de 2% (R$ ' + fmtNum(dS) + '): alta ≈ <strong>' + brl(up) +
+            '</strong>, queda ≈ <strong>' + brl(dn) + '</strong>.';
+    }
+    h += '</li>';
+
+    // Theta
+    var th = g.theta;
+    h += '<li><span class="g-nome">Theta ' + val(th) + '</span> — R$ por dia corrido. ';
+    if (pequeno(th, 0.5)) h += 'A passagem do tempo quase não afeta o resultado agora.';
+    else h += 'Com o resto constante, a estrutura ' + (th > 0 ? '<strong>ganha</strong>' : '<strong>perde</strong>') + ' ≈ R$ ' + n(th) +
+        ' por dia (≈ R$ ' + n(th * 7) + ' por semana): o tempo ' + (th > 0 ? 'trabalha a seu favor' : 'trabalha contra você') +
+        '. O theta tende a crescer em módulo perto do vencimento, sobretudo com as opções no dinheiro.';
+    h += '</li>';
+
+    // Vega
+    var v = g.vega;
+    h += '<li><span class="g-nome">Vega ' + val(v) + '</span> — R$ por 1 ponto percentual de volatilidade implícita. ';
+    if (pequeno(v, 0.5)) h += 'Pouco sensível a mudanças da VI.';
+    else if (v < 0) h += '<strong>Vendido em volatilidade</strong>: se a VI subir 1 p.p., perde ≈ R$ ' + n(v) + '; queda da VI (ex.: depois de um evento) ajuda.';
+    else h += '<strong>Comprado em volatilidade</strong>: se a VI subir 1 p.p., ganha ≈ R$ ' + n(v) + '; queda da VI (ex.: depois de um evento) prejudica.';
+    h += '</li>';
+
+    // Vanna
+    var va = g.vanna;
+    h += '<li><span class="g-nome">Vanna ' + val(va) + '</span> — quanto o delta muda se a VI subir 1 p.p. ';
+    if (pequeno(va, qMax * 0.005)) h += 'Efeito pequeno: o viés direcional não depende muito da volatilidade.';
+    else h += 'Uma alta de VI deixa a posição ' + (va > 0 ? 'mais comprada (delta sobe)' : 'mais vendida (delta cai)') +
+        ' em ≈ ' + n(va) + ' ações por p.p. — num susto de mercado (VI disparando) o direcional muda junto.';
+    h += '</li>';
+
+    // Rho
+    var rh = g.rho;
+    h += '<li><span class="g-nome">Rho ' + val(rh) + '</span> — R$ por 1 p.p. de juros. ' +
+        (pequeno(rh, 5) ? 'Irrelevante para este prazo.' : 'Se os juros subirem 1 p.p., ≈ ' + brl(rh) + '; costuma pesar pouco em prazos curtos.') + '</li>';
+    h += '</ul>';
+
+    // Leitura do conjunto
+    var r = '<div class="g-resumo"><strong>Leitura do conjunto:</strong> ';
+    if (th > 0.5 && gm < 0) r += 'perfil de <strong>venda de volatilidade</strong> (theta positivo, gamma negativo): ganha com a passagem do tempo se ' + ativo +
+        ' ficar perto do preço atual e sofre com movimentos fortes. Acompanhe os breakevens e cuidado ao carregar a posição em eventos (resultados, Copom, dados de inflação).';
+    else if (th < -0.5 && gm > 0) r += 'perfil de <strong>compra de volatilidade</strong> (theta negativo, gamma positivo): paga theta todo dia esperando um movimento forte; ' +
+        ativo + ' precisa andar antes que o tempo consuma o prêmio.';
+    else if (pequeno(th, 0.5) && pequeno(gm, qMax * 0.01)) r += 'gregas pequenas — a posição se comporta quase como a soma dos seus valores intrínsecos; o resultado depende mais do preço no vencimento do que do caminho.';
+    else r += 'theta e gamma com o mesmo sinal, comum em travas com vencimentos diferentes (horizontais/diagonais) ou pernas com VIs muito diferentes — leia cada grega isoladamente.';
+    if (!pequeno(d, qMax * 0.1)) r += ' Além disso, há viés <strong>' + (d > 0 ? 'altista' : 'baixista') + '</strong> relevante (delta ' + (d < 0 ? '−' : '') + n(d, 0) + ').';
+    r += '<br><span class="sim-hint">As gregas valem para o preço atual e a data do slider; mudam a cada movimento do ativo e com a passagem do tempo. ' +
+        'Estimativas de primeira/segunda ordem — para movimentos grandes, confira no gráfico de payoff.</span></div>';
+    box.innerHTML = h + r;
 }
 
 window.jbPapelMudou = function () {
@@ -1030,9 +1135,22 @@ window.jbJuntoMudou = function () {
     JB.manual = false;
     simRecalc();
 };
-window.jbExportarPnt = function () {
+// Exportar Pnt (mesmo modal da Simulação de Opções): boca atual (bid/ask) das pernas, escolha da boca a
+// enviar e resumo financeiro; copia a linha no formato do Pnt.
+window.jbExportarPnt = function (btn) {
     var legs = lerPernas().filter(function (l) { return l.type !== 'STOCK' && l.qty > 0 && l.ticker; });
     if (!legs.length) { alert('Preencha as pernas primeiro.'); return; }
+    if (window.PntBoca && PntBoca.montagem) {
+        var nome = ((document.getElementById('sim-nome') || {}).value || '').trim();
+        var txt = function (id) { var el = document.getElementById(id); return el ? (el.textContent || '') : ''; };
+        PntBoca.montagem({ titulo: '📋 Exportar Pnt — ' + (nome || 'simulador de estudo'),
+                           pernas: legs.map(function (l) { return { ticker: l.ticker.trim(), side: l.side, qty: l.qty, tipo: l.type,
+                                                                    strike: l.strike, exp: l.exp || '', preco: l.premium }; }),
+                           lucroMax: PntBoca.lerBRL('m-gain', false), perdaMax: PntBoca.lerBRL('m-loss', true),
+                           txtLucro: txt('m-gain'), txtPerda: txt('m-loss') });
+        return;
+    }
+    // sem o pnt_boca.js (cache antigo): cópia simples da linha
     var net = 0;
     legs.forEach(function (l) { net += (l.side === 'SELL' ? 1 : -1) * l.qty * l.premium; });
     var spread = -net / (legs[0].qty || 1);   // + paga (débito) · − recebe (crédito)

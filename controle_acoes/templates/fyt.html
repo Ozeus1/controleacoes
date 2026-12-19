@@ -26,6 +26,21 @@
 .fyt-campo select,.fyt-campo input{background:var(--card-bg);color:var(--text-primary);
   border:1px solid var(--border-color);border-radius:5px;padding:.35rem .5rem;font-size:.85rem;}
 .fyt-chips{display:flex;flex-wrap:wrap;gap:.3rem;}
+.fyt-ms{position:relative;}
+.fyt-ms-btn{width:100%;text-align:left;background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:5px;padding:.35rem 1.6rem .35rem .5rem;font-size:.85rem;cursor:pointer;position:relative;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;}
+.fyt-ms-btn::after{content:'';position:absolute;right:.6rem;top:50%;width:.4rem;height:.4rem;margin-top:-.3rem;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.8;}
+.fyt-ms-pop{display:none;position:absolute;z-index:50;top:calc(100% + 3px);left:0;min-width:100%;background:var(--card-bg,#1e293b);
+  border:1px solid var(--border-color);border-radius:6px;padding:.4rem;box-shadow:0 8px 22px rgba(0,0,0,.45);
+  grid-template-columns:repeat(3,auto);gap:.15rem .6rem;}
+.fyt-ms.open .fyt-ms-pop{display:grid;}
+.fyt-ms-pop label{display:flex;align-items:center;gap:.3rem;font-size:.82rem;font-weight:400;color:var(--text-primary);
+  text-transform:none;letter-spacing:0;cursor:pointer;white-space:nowrap;padding:.12rem .15rem;border-radius:4px;}
+.fyt-ms-pop label:hover{background:rgba(124,58,237,.18);}
+.fyt-ms-pop label.todos{grid-column:1/-1;border-bottom:1px solid var(--border-color);border-radius:0;padding-bottom:.3rem;margin-bottom:.15rem;}
+.fyt-ms-pop input{width:auto;margin:0;}
 .fyt-chip{padding:.25rem .55rem;border:1px solid #475569;border-radius:5px;font-size:.78rem;
   cursor:pointer;color:#cbd5e1;background:var(--card-bg);user-select:none;transition:all .12s;}
 .fyt-chip.on{background:#7c3aed;border-color:#7c3aed;color:#fff;font-weight:700;}
@@ -624,8 +639,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-mb-prop"><option value="1:2" selected>1:2</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-mb-asa" title="Distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT)">Asa</label>
-        <select id="fyt-mb-asa"><option value="todos" selected>Todos</option></select>
+        <label title="Distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT). Marque uma ou mais asas">Asa</label>
+        <div class="fyt-ms" id="fyt-mb-asa"><button type="button" class="fyt-ms-btn">Todos</button><div class="fyt-ms-pop"></div></div>
       </div>
       <div class="fyt-campo" id="fyt-mb-plat-wrap" style="grid-column:span 2;min-width:260px;display:none;">
         <label title="Platô = distância entre a CALL vendida e a PUT vendida (cada uma a meio platô do ATM). Arraste os dois controles para o mínimo e o máximo buscados">Platô (R$)</label>
@@ -1907,15 +1922,16 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <li><strong>Tipo:</strong> B1, B2 ou B3 (veja Conceito).</li>
         <li><strong>Vencimento:</strong> vencimento mensal das quatro pernas.</li>
         <li><strong>Proporção:</strong> B1 e B2 são sempre 1:2. No B3: 2:3, 3:4, 4:5 ou Todos.</li>
-        <li><strong>Asa:</strong> distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT), de R$ 1 a R$ 12.</li>
+        <li><strong>Asa:</strong> distância entre a comprada e a vendida de cada booster (a mesma na CALL e na PUT), de R$ 1 a R$ 12. Dá para marcar várias.</li>
         <li><strong>Platô (B2 e B3):</strong> faixa mínima e máxima da distância entre a CALL vendida e a PUT vendida. O centro do platô fica no ATM (até meio strike de diferença).</li>
         <li>Cobertura, assunção e faixa de preço não se aplicam ao Módulo B.</li>
       </ul>
       <h5>📊 Colunas da tabela</h5>
       <ul>
         <li><strong>CALL (compra / venda)</strong> e <strong>PUT (venda / compra)</strong>: strikes dos dois boosters.</li>
-        <li><strong>Platô / Asa / Proporção:</strong> parâmetros da montagem.</li>
-        <li><strong>Lucro máx.:</strong> resultado no platô, por ação da proporção (multiplique pelo lote).</li>
+        <li><strong>Platô / Asa:</strong> parâmetros da montagem (a proporção aparece nos tickers: +a / −b).</li>
+        <li><strong>Lucro máx.:</strong> resultado no platô, por ação da proporção (multiplique pelo lote), e em % do desembolso das compradas.</li>
+        <li><strong>POP:</strong> probabilidade de o ativo terminar entre os breakevens (log-normal, com a VI implícita do ATM).</li>
         <li><strong>Faixa de lucro:</strong> breakevens inferior e superior, onde o lucro se esgota (as "assunções" de cada lado), e a largura em % do ativo.</li>
         <li><strong>Margem aprox. / GM:</strong> margem estimada (regra do SimFlex: 15% do ativo + prêmio das vendidas, pelo lado mais pesado) e lucro máximo ÷ margem.</li>
         <li><strong>Último / Boca:</strong> custo líquido pelos últimos negócios e agredindo o book (negativo = crédito).</li>
@@ -5002,9 +5018,30 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     ['p-a', 'p-b'].forEach(function(x) { $(x).addEventListener('input', desenha); });
     desenha();
-    var a = '<option value="todos">Todos</option>';
-    for (var v = 1; v <= 12; v++) a += '<option value="' + v + '">R$ ' + fmt(v) + '</option>';
-    $('asa').innerHTML = a;
+    // Asa: várias escolhas (nenhuma marcada = Todos)
+    var asaBox = $('asa'), asaBtn = asaBox.querySelector('.fyt-ms-btn'), asaPop = asaBox.querySelector('.fyt-ms-pop');
+    var hA = '<label class="todos"><input type="checkbox" value="todos" checked> Todos</label>';
+    for (var v = 1; v <= 12; v++) hA += '<label><input type="checkbox" value="' + v + '"> R$ ' + fmt(v) + '</label>';
+    asaPop.innerHTML = hA;
+    function asasMarcadas() {
+      return [].filter.call(asaPop.querySelectorAll('input'), function(i) { return i.value !== 'todos' && i.checked; })
+        .map(function(i) { return i.value; });
+    }
+    function asaTexto() {
+      var m = asasMarcadas();
+      asaPop.querySelector('input[value=todos]').checked = !m.length;
+      asaBtn.textContent = !m.length ? 'Todos' : m.map(function(x) { return 'R$ ' + fmt(+x, 0); }).join(', ');
+      asaBtn.title = asaBtn.textContent;
+    }
+    asaPop.addEventListener('change', function(e) {
+      if (e.target.value === 'todos' && e.target.checked)
+        [].forEach.call(asaPop.querySelectorAll('input'), function(i) { if (i.value !== 'todos') i.checked = false; });
+      asaTexto();
+    });
+    asaBtn.addEventListener('click', function(e) { e.stopPropagation(); asaBox.classList.toggle('open'); });
+    asaPop.addEventListener('click', function(e) { e.stopPropagation(); });
+    document.addEventListener('click', function() { asaBox.classList.remove('open'); });
+    document.addEventListener('keydown', function(e) { if (e.key === 'Escape') asaBox.classList.remove('open'); });
     function syncTipo() {
       var t = $('tipo').value, at = $('prop').value;
       $('prop').innerHTML = t === 'b3'
@@ -5031,7 +5068,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     return {
       ativos: ativos,
       query: function() {
-        var p = dual(), q = new URLSearchParams({ tipo: $('tipo').value, exp: $('exp').value, prop: $('prop').value, asa: $('asa').value });
+        var p = dual(), m = asasMarcadas(),
+            q = new URLSearchParams({ tipo: $('tipo').value, exp: $('exp').value, prop: $('prop').value, asa: m.length ? m.join(',') : 'todos' });
         if ($('tipo').value !== 'b1') { q.set('plat_min', p[0]); q.set('plat_max', p[1]); }
         return q;
       }
@@ -5053,12 +5091,14 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     var nomeT = {b1: 'Módulo B1', b2: 'Módulo B2', b3: 'Módulo B3'}[d.tipo] || 'Módulo B';
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">🧱 <strong>' + nomeT + '</strong> · 📆 <strong>' + dateBR(d.exp) + '</strong> (' + d.dc + 'd)' +
-      ' · ATM <strong>' + brl(d.atm) + '</strong>' +
+      ' · ATM <strong>' + brl(d.atm) + '</strong>' + (d.iv_atm != null ? ' · VI ATM ' + fmt(d.iv_atm, 1) + '%' : '') +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') + ' · <strong>' + d.rows.length + '</strong> montagem(ns) · valores por ação da proporção</div>';
     h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
       '<th>Tickers</th><th title="CALL comprada / CALL vendida (booster de CALL)">CALL C / V</th><th title="PUT vendida / PUT comprada (booster de PUT)">PUT V / C</th>' +
-      '<th title="Distância entre a CALL vendida e a PUT vendida">Platô</th><th>Asa</th><th>Proporção</th>' +
-      '<th title="Resultado no platô, por ação da proporção">Lucro máx.</th><th title="Breakevens inferior / superior (onde o lucro se esgota) e largura em % do ativo">Faixa de lucro</th>' +
+      '<th title="Distância entre a CALL vendida e a PUT vendida">Platô</th><th>Asa</th>' +
+      '<th title="Resultado no platô, por ação da proporção, e em % do desembolso das compradas (mesmo critério dos simuladores)">Lucro máx.</th>' +
+      '<th title="Probabilidade de terminar entre os breakevens (log-normal, com a VI implícita do ATM)">POP</th>' +
+      '<th title="Breakevens inferior / superior (onde o lucro se esgota) e largura em % do ativo">Faixa de lucro</th>' +
       '<th title="Margem aproximada (regra do SimFlex) e lucro máximo ÷ margem">Margem / GM</th>' +
       '<th title="Custo pelos últimos negócios (negativo = crédito)">Último</th><th title="Custo pela boca (negativo = crédito)">Boca</th></tr></thead><tbody>';
     d.rows.forEach(function(r, i) {
@@ -5066,8 +5106,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         '<td style="text-align:left;"><span class="fyt-badge buy">+' + r.a + '× ' + r.s1 + '</span> <span class="fyt-badge sell">−' + r.b + '× ' + r.s2 + '</span> ' +
           '<span class="fyt-badge sell">−' + r.b + '× ' + r.s3 + '</span> <span class="fyt-badge buy">+' + r.a + '× ' + r.s4 + '</span></td>' +
         '<td>' + fmt(r.k1) + ' / <strong>' + fmt(r.kc) + '</strong></td><td><strong>' + fmt(r.kp) + '</strong> / ' + fmt(r.k4) + '</td>' +
-        '<td>' + brl(r.plat) + '</td><td>' + brl(r.asa) + '</td><td>' + r.prop.replace(':', ' : ') + '</td>' +
-        '<td class="pos">' + brl(r.lucro_max) + '</td>' +
+        '<td>' + brl(r.plat) + '</td><td>' + brl(r.asa) + '</td>' +
+        '<td class="pos">' + brl(r.lucro_max) + (r.lucro_pct != null ? '<br><span style="font-size:.8rem;">' + fmt(r.lucro_pct, 1) + '%</span>' : '') + '</td>' +
+        '<td class="' + (r.pop == null ? '' : (r.pop >= 50 ? 'pos' : 'neg')) + '">' + (r.pop == null ? '—' : fmt(r.pop, 1) + '%') + '</td>' +
         '<td style="font-size:.8rem;">' + (r.be_lo != null ? fmt(r.be_lo) : '—') + ' – ' + (r.be_hi != null ? fmt(r.be_hi) : '—') +
           (r.faixa_pct != null ? '<br><span style="color:var(--text-secondary);">' + fmt(r.faixa_pct, 1) + '%</span>' : '') + '</td>' +
         '<td style="font-size:.8rem;">' + brl(r.margem) + (r.gm != null ? '<br><span class="pos">' + fmt(r.gm, 1) + '%</span>' : '') + '</td>' +
@@ -5088,7 +5129,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       ['Venda ' + (r.b * q) + '× ' + r.s3 + ' (PUT K ' + fmt(r.kp) + ')', brl(r.p3 * r.b * q), 'pos'],
       ['Compra ' + (r.a * q) + '× ' + r.s4 + ' (PUT K ' + fmt(r.k4) + ')', brl(r.p4 * r.a * q), 'neg'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(r.preco) * q), cred ? 'pos' : 'neg'],
-      ['Lucro máximo (no platô)', brl(r.lucro_max * q), 'pos'],
+      ['Lucro máximo (no platô)', brl(r.lucro_max * q) + (r.lucro_pct != null ? ' (' + fmt(r.lucro_pct, 1) + '%)' : ''), 'pos'],
+      ['POP (entre os breakevens)', r.pop == null ? '—' : fmt(r.pop, 1) + '%' + (lastData.iv_atm != null ? ' · VI ATM ' + fmt(lastData.iv_atm, 1) + '%' : ''), r.pop == null ? '' : (r.pop >= 50 ? 'pos' : 'neg')],
       ['Faixa de lucro (breakevens)', (r.be_lo != null ? fmt(r.be_lo) : '—') + ' – ' + (r.be_hi != null ? fmt(r.be_hi) : '—') + (r.faixa_pct != null ? ' (' + fmt(r.faixa_pct, 1) + '%)' : ''), ''],
       ['Margem aprox. / GM', brl(r.margem * q) + (r.gm != null ? ' / ' + fmt(r.gm, 1) + '%' : ''), 'neg'],
       ['Risco', 'ilimitado: ' + (d * q) + ' CALL descobertas acima de ' + fmt(r.kc) + ' e ' + (d * q) + ' PUT descobertas abaixo de ' + fmt(r.kp), 'neg'],
@@ -6857,5 +6899,5 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   }
 })();
 </script>
-<script src="{{ url_for('static', filename='js/qty_step.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/qty_step.js') }}?v=2"></script>
 {% endblock %}

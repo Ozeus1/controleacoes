@@ -16390,7 +16390,7 @@ def api_fyt_modulo_b(ticker):
     B3: igual ao B2, com proporção 2:3, 3:4 ou 4:5.
     No platô [Kc, Kp] o resultado é constante: crédito + 2·a·asa − (b − a)·platô; fora dele cai 1:1 com (b − a)
     opções descobertas de cada lado (CALL acima, PUT abaixo).
-    Parâmetros: tipo=b1|b2|b3 · exp=0..5 (vencimento mensal) · prop=todos|a:b (só B3) · asa=todos|R$ ·
+    Parâmetros: tipo=b1|b2|b3 · exp=0..5 (vencimento mensal) · prop=todos|a:b (só B3) · asa=todos|R$[,R$…] ·
     plat_min/plat_max (R$, só B2/B3). Preços: compra pelo ask, venda pelo bid (fora do pregão, último negócio)."""
     ticker = ticker.strip().upper()
     if ticker not in ('BOVA11', 'SMAL11'):
@@ -16432,7 +16432,15 @@ def api_fyt_modulo_b(ticker):
     else:
         RATIOS = [(1, 2)]
     asa_raw = (request.args.get('asa') or 'todos').strip().lower()
-    asa_f = None if asa_raw in ('', 'todos') else _num('asa', 0.0)
+    asas_f = None                                   # None = todas; senão, lista das asas escolhidas (R$)
+    if asa_raw not in ('', 'todos'):
+        asas_f = []
+        for p_ in asa_raw.replace(';', ',').split(','):
+            try:
+                asas_f.append(float(p_.strip()))
+            except ValueError:
+                pass
+        asas_f = asas_f or None
     ASA_MAX = 12.0
     plat_min, plat_max = max(0.0, _num('plat_min', 1.0)), max(0.0, _num('plat_max', 30.0))
     if plat_max < plat_min:
@@ -16537,6 +16545,24 @@ def api_fyt_modulo_b(ticker):
                     continue
                 pares.append((kc, kp))
 
+    # POP: probabilidade log-normal de terminar entre os breakevens, com a VI implícita do ATM (média CALL/PUT)
+    dc_exp = max((_date.fromisoformat(exp) - today).days, 1)
+    T_exp = dc_exp / 365.0
+    r_cont = math.log(1 + _selic() / 100.0)
+
+    def _iv_atm(rw, is_call):
+        prem = rw['close'] or ((rw['bid'] + rw['ask']) / 2 if (rw['bid'] and rw['ask']) else 0)
+        if not prem:
+            return None
+        iv = _implied_vol(spot, rw['strike'], T_exp, r_cont, prem, is_call)
+        return iv if 0.01 < iv < 4.9 else None
+    _ivs = [x for x in (_iv_atm(C[atm], True), _iv_atm(P[atm], False)) if x]
+    iv_atm = sum(_ivs) / len(_ivs) if _ivs else None
+
+    def _p_acima(be):
+        d2 = (math.log(spot / be) + (r_cont - 0.5 * iv_atm * iv_atm) * T_exp) / (iv_atm * math.sqrt(T_exp))
+        return _norm_cdf(d2)
+
     def _payoff(S, k1, kc, kp, k4, a, b, custo):
         return (-custo + a * max(S - k1, 0.0) - b * max(S - kc, 0.0)
                 - b * max(kp - S, 0.0) + a * max(k4 - S, 0.0))
@@ -16551,7 +16577,7 @@ def api_fyt_modulo_b(ticker):
             asa = round(kc - k1, 2)
             if asa <= 0.004 or asa > ASA_MAX + 0.004:
                 continue
-            if asa_f is not None and abs(asa - asa_f) > 0.004:
+            if asas_f is not None and not any(abs(asa - x) <= 0.004 for x in asas_f):
                 continue
             k4 = round(kp + asa, 2)                 # asa igual nos dois boosters
             if k4 not in P:
@@ -16575,6 +16601,10 @@ def api_fyt_modulo_b(ticker):
                 # margem aproximada (regra do SimFlex): perda ilimitada nos dois lados →
                 # 15% do ativo + prêmio por série vendida, pelo lado (CALL ou PUT) mais pesado
                 margem = round(max(b * (0.15 * spot + e2['bid']), b * (0.15 * spot + e3['bid'])), 2)
+                pop = None
+                if iv_atm and be_lo is not None and be_lo > 0:
+                    pop = round(max(0.0, min(1.0, _p_acima(be_lo) - (_p_acima(be_hi) if be_hi else 0.0))) * 100, 1)
+                compras = a * (e1['ask'] + e4['ask'])            # desembolso das compradas (base do lucro %)
                 c1, c2, c3, c4 = C[k1]['close'], C[kc]['close'], P[kp]['close'], P[k4]['close']
                 ultimo = (round(a * c1 - b * c2 - b * c3 + a * c4, 2) if min(c1, c2, c3, c4) >= 0.05 else None)
                 rows.append({
@@ -16583,6 +16613,7 @@ def api_fyt_modulo_b(ticker):
                     'p1': round(e1['ask'], 2), 'p2': round(e2['bid'], 2), 'p3': round(e3['bid'], 2), 'p4': round(e4['ask'], 2),
                     'asa': asa, 'plat': plat, 'centro': round((kc + kp) / 2, 2),
                     'preco': custo, 'ultimo': ultimo, 'lucro_max': round(lucro_max, 2),
+                    'lucro_pct': round(lucro_max / compras * 100, 1) if compras > 0 else None, 'pop': pop,
                     'be_lo': be_lo, 'be_hi': be_hi,
                     'faixa_pct': (round((be_hi - be_lo) / spot * 100, 1) if be_lo is not None and be_hi is not None else None),
                     'margem': margem, 'gm': round(lucro_max / margem * 100, 1) if margem > 0 else None,
@@ -16593,7 +16624,8 @@ def api_fyt_modulo_b(ticker):
     return jsonify({
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'tipo': tipo, 'market_open': market_open,
         'expirations': exps_out, 'exp': exp, 'dc': max((_date.fromisoformat(exp) - today).days, 1),
-        'atm': atm, 'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
+        'atm': atm, 'iv_atm': round(iv_atm * 100, 1) if iv_atm else None,
+        'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
     })
 
 

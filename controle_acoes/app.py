@@ -6785,8 +6785,47 @@ def api_busca_operacoes(ticker):
             #
             # O piso pode ser negativo: é o quanto se perde se o papel disparar.
             # Só entram montagens em que o melhor caso supera o CDI do período.
-            put_cands  = [p for p in puts_ok  if spot <= p['strike'] <= 1.25 * spot][:20]
-            call_cands = [c for c in calls_ok if 0.90 * spot <= c['strike'] <= 1.02 * spot][:20]
+            #
+            # Pela paridade put-call, ação + PUT(K_put) − CALL(K_call) é uma
+            # trava de baixa com PUTs: o piso fica perto de zero só pelo juro, e
+            # na prática é NEGATIVO. Um "risco zero" com ganho de 50%+ só aparece
+            # com cotação velha/torta (ex.: CALL ITM com bid de R$ 5,65 quando o
+            # intrínseco é R$ 0,96, ou PUT ITM com ask abaixo do intrínseco).
+            # Por isso cada perna passa por um teste de sanidade:
+            #   • piso: o preço não pode ficar abaixo do intrínseco descontado;
+            #   • teto: o valor extrínseco (preço − intrínseco) é máximo no
+            #     dinheiro e cai para as séries ITM/OTM. Uma série com extrínseco
+            #     maior que 1,5× o extrínseco típico das ATM do mesmo vencimento
+            #     (mediana das 4 CALLs e 4 PUTs mais próximas do spot) é cotação
+            #     velha. Sem ATM aproveitável, o teto é o BS a 150% de vol.
+            # Fora disso a série é descartada.
+            T_cb = max(dc, 1) / 365.0
+            disc_cb = math.exp(-r_cont * T_cb)
+            tol_cb = max(0.02, 0.003 * spot)
+
+            def _cb_intr(K, is_call):
+                return max(0.0, (spot - K * disc_cb) if is_call else (K * disc_cb - spot))
+
+            _tvs = []
+            for _lst, _ic in ((calls_ok, True), (puts_ok, False)):
+                for _o in sorted(_lst, key=lambda o: abs(o['strike'] - spot))[:4]:
+                    _mid = (_o['bid'] + _o['ask']) / 2.0
+                    _tvs.append(_mid - _cb_intr(_o['strike'], _ic))
+            _tvs = sorted(t for t in _tvs if t > 0)
+            tv_atm_cb = _tvs[len(_tvs) // 2] if _tvs else None
+
+            def _cb_plausivel(K, preco, is_call):
+                intr = _cb_intr(K, is_call)
+                if preco < intr - tol_cb:
+                    return False                      # abaixo do intrínseco
+                if tv_atm_cb is not None:
+                    return preco - intr <= 1.5 * tv_atm_cb + tol_cb
+                return preco <= _bs_price(spot, K, T_cb, r_cont, 1.5, is_call) + tol_cb
+
+            put_cands  = [p for p in puts_ok  if spot <= p['strike'] <= 1.25 * spot
+                          and _cb_plausivel(p['strike'], p['ask'], False)][:20]
+            call_cands = [c for c in calls_ok if 0.90 * spot <= c['strike'] <= 1.02 * spot
+                          and _cb_plausivel(c['strike'], c['bid'], True)][:20]
             for p in put_cands:
                 for c in call_cands:
                     # A PUT precisa estar acima da CALL — é o que dá o viés de baixa.
@@ -6802,8 +6841,17 @@ def api_busca_operacoes(ticker):
                     gain_pct = max_gain / net * 100
                     if gain_pct <= selic_period:
                         continue                              # não bate o CDI
+                    # Piso acima do CDI = arbitragem pura (ganha mais que a renda
+                    # fixa em qualquer cenário). Com preços executáveis isso não
+                    # existe: é dado inconsistente (spot e opções de horários
+                    # diferentes) — fora.
+                    if min_res / net * 100 > selic_period:
+                        continue
                     gain_aa = ((1 + gain_pct / 100) ** (365.0 / dc) - 1) * 100
-                    pct_cdi = (gain_aa / selic * 100) if selic > 0 else 0
+                    # % do CDI no período (ganho do período ÷ CDI do mesmo
+                    # período), igual ao "% sobre CDI" do resto do app. A versão
+                    # anualizada composta explodia em prazos curtos (385.000%).
+                    pct_cdi = (gain_pct / selic_period * 100) if selic_period > 0 else 0
                     loss = -min_res                           # >0 se o piso for negativo
                     ratio = None if loss <= 0.001 else max_gain / loss
                     rows.append({

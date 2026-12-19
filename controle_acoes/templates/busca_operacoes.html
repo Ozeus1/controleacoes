@@ -219,7 +219,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
 
   var OP_TITLES = {
     collar:        '🛡 Collars risco zero/reduzido acima da Selic (compra ação + compra PUT + venda CALL)',
-    collar_baixa:  '🛡🔽 Collar de Baixa — compra a ação + vende CALL na linha do dinheiro + compra PUT o mais dentro do dinheiro possível (PUT ACIMA da CALL). Ganha na queda: abaixo do strike da CALL o papel sai pela PUT pelo strike alto; acima do strike da PUT é entregue pela CALL (piso). Só aparecem montagens cujo ganho máximo supera o CDI',
+    collar_baixa:  '🛡🔽 Collar de Baixa — compra a ação + vende CALL na linha do dinheiro + compra PUT o mais dentro do dinheiro possível (PUT ACIMA da CALL). Ganha na queda: abaixo do strike da CALL o papel sai pela PUT pelo strike alto; acima do strike da PUT é entregue pela CALL (piso, quase sempre negativo — equivale a uma trava de baixa). Só aparecem montagens cujo ganho máximo supera o CDI; séries com cotação fora do intervalo plausível (abaixo do intrínseco ou com valor extrínseco bem acima do das séries no dinheiro) são descartadas',
     fence:         '🚧 Fence / Cerca — compra trava de baixa com PUTs (compra PUT + vende PUT mais baixa) financiada por venda de CALL OTM. Simétrica de baixa da Seagull (Gaivota)',
     fence_alavancada: '🚧⚡ Fence Alavancada — vende 1 CALL 2× ITM (financia) + monta N travas de débito com PUT, asa fixa de 2 pontos: N = piso(prêmio da CALL ÷ custo da trava). Ganha na queda até o limite das travas; na alta entrega o papel (ou fica descoberto) pela CALL vendida',
     seagull_alavancada: '🕊⚡ Seagull Alavancada de Alta — vende 1 PUT 2× ITM (financia) + monta N travas de débito com CALL, asa fixa de 2 pontos: N = piso(prêmio da PUT ÷ custo da trava). Ganha na alta até o limite das travas; na queda fica exercido (ou descoberto) pela PUT vendida',
@@ -332,7 +332,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
       '<th title="Melhor caso: com o papel abaixo do strike da CALL, sai pela PUT">Ganho máx. (na queda)</th>' +
       '<th title="Queda até o strike da CALL, onde o ganho máximo já está travado">Queda p/ máx.</th>' +
       '<th title="Pior caso: acima do strike da PUT o papel é entregue pela CALL">Result. mín. (na alta)</th>' +
-      '<th>Ganho %</th><th>vs Selic</th><th>% do CDI</th><th>Relação L/P</th></tr></thead><tbody>';
+      '<th>Ganho %</th><th>vs Selic</th><th title="Ganho máximo do período ÷ CDI do mesmo período">% do CDI</th><th>Relação L/P</th></tr></thead><tbody>';
     rows.forEach(function(r, j) {
       h += rowAttr(expIdx, j) +
         '<td>' + riskBadge(r.risk_free) + '</td>' +
@@ -968,7 +968,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
             brl(naAlta), naAlta >= 0 ? 'pos' : 'neg'],
         ['PUT dentro do dinheiro', '+' + fmt(r.put_itm, 1) + '%', ''],
         ['Ganho máx. %', fmt(r.gain_pct) + '%', 'pos'],
-        ['% do CDI (a.a.)', fmt(r.pct_cdi, 0) + '%', r.pct_cdi >= 100 ? 'pos' : ''],
+        ['% do CDI (no período)', fmt(r.pct_cdi, 0) + '%', r.pct_cdi >= 100 ? 'pos' : ''],
         ['Relação lucro/prejuízo', r.ratio == null ? '∞ (sem prejuízo)' : fmt(r.ratio), 'pos'],
         ['Prazo (dias corridos)', dc + ' d.c.', '']
       ];

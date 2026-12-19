@@ -16140,7 +16140,9 @@ def api_fyt_thl_cal(ticker):
     lado a lado para CALL e PUT em cada strike. UT (Unidade Temporal) = custo líquido ÷ tempo: por dia útil na
     THL padrão (compra até +11 meses) e por mês de rolagem possível na Perene (+12 meses ou mais).
     Parâmetros: exp_v=0..1 · off_c=1..20 (meses do vencimento da comprada depois da vendida) · max_ut (vazio = todas) ·
-    k_min/k_max (faixa de strikes)."""
+    k_min/k_max (faixa de strikes) · tipo=normal|dual.
+    Dual: a THL de CALL (vende a curta, compra a longa) + venda de PUTs no vencimento CURTO e no MESMO strike, em 10% da
+    quantidade de CALLs vendidas. Valores por CALL: custo_dual = custo da THL − 0,10 × prêmio da PUT."""
     ticker = ticker.strip().upper()
     usar_brapi = request.args.get('source') == 'brapi'
     token = None
@@ -16168,6 +16170,8 @@ def api_fyt_thl_cal(ticker):
 
     exp_v_i = _iarg('exp_v', 0, 0, 1)
     off_c = _iarg('off_c', 1, 1, 24)
+    dual = (request.args.get('tipo') or '').strip().lower() == 'dual'
+    PUT_RATIO = 0.10                                   # Dual: PUTs vendidas = 10% das CALLs vendidas
     max_ut = _num('max_ut', None)
     k_min = _num('k_min', spot * 0.9)
     k_max = _num('k_max', spot * 1.1)
@@ -16274,7 +16278,7 @@ def api_fyt_thl_cal(ticker):
                 continue
             custo = round(el['ask'] - es['bid'], 2)               # > 0 débito · < 0 crédito
             ut = round(custo / divisor, 4)
-            if max_ut is not None and ut > max_ut + 1e-9:
+            if max_ut is not None and ut > max_ut + 1e-9 and not dual:   # Dual: filtra pela UT com a PUT (abaixo)
                 continue
             c_s, c_l = cs[k]['close'], ls[k]['close']
             out[k] = {
@@ -16287,6 +16291,29 @@ def api_fyt_thl_cal(ticker):
         return out
 
     cside, pside = _side(calls), _side(puts)
+    if dual:
+        # PUT vendida no vencimento curto e no strike da CALL vendida (10% da quantidade): sem PUT negociável, sem linha
+        pside = {}
+        ps_v = puts.get(exp_v, {})
+        for k in list(cside):
+            x, pv = cside[k], ps_v.get(k)
+            ep = _box4_eff(pv, market_open) if pv else None
+            if not ep or not ep['bid'] or (market_open and not ep['boca']):
+                del cside[k]
+                continue
+            custo_d = round(x['custo'] - PUT_RATIO * ep['bid'], 4)
+            ut_d = round(custo_d / divisor, 4)
+            if max_ut is not None and ut_d > max_ut + 1e-9:
+                del cside[k]
+                continue
+            x.update({
+                'put_symbol': pv['symbol'], 'put_px': round(ep['bid'], 2),
+                'custo_thl': x['custo'], 'ut_thl': x['ut'],
+                'custo': custo_d, 'ut': ut_d,
+                'ultimo': (round(x['ultimo'] - PUT_RATIO * pv['close'], 4)
+                           if (x['ultimo'] is not None and pv['close'] >= 0.05) else None),
+                'src': 'ultimo' if (x['src'] == 'ultimo' or ep['src'] == 'ultimo') else 'book',
+            })
     rows = []
     for k in sorted(set(cside) | set(pside)):
         rows.append({'strike': k, 'k_dist': round((k - spot) / spot * 100, 1), 'call': cside.get(k), 'put': pside.get(k)})
@@ -16295,6 +16322,7 @@ def api_fyt_thl_cal(ticker):
         'expirations': exps_out, 'exp_v': exp_v, 'exp_c': exp_c,
         'dc_v': max((dv - today).days, 1), 'dc_c': max((dcc - today).days, 1),
         'du': du, 'meses': meses, 'perene': perene, 'unid': unid,
+        'tipo': 'dual' if dual else 'normal', 'put_ratio': PUT_RATIO if dual else None,
         'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
     })
 

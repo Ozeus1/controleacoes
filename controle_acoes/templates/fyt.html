@@ -167,6 +167,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <option value="thl">📐 THL / Calendário</option>
         <option value="mannerheim">🛡️ Linha de Mannerheim</option>
         <option value="calendar_line">📏 Calendar Line</option>
+        <option value="box_temporal">🧊 Box Temporal</option>
         <option value="trava_alta">📈 Trava de Alta</option>
         <option value="trava_baixa">📉 Trava de Baixa</option>
         <option value="borboleta">🦋 Borboleta</option>
@@ -324,6 +325,26 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <div class="fyt-kvals"><span id="fyt-ln-k-lo">—</span><span id="fyt-ln-k-hi">—</span></div>
         <div class="fyt-dual"><div class="trilho"></div><div class="faixa" id="fyt-ln-k-faixa"></div>
           <input type="range" id="fyt-ln-k-a" min="0" max="100" step="0.01" value="0"><input type="range" id="fyt-ln-k-b" min="0" max="100" step="0.01" value="100"></div>
+      </div>
+    </div>
+
+    <!-- Filtros do Box Temporal -->
+    <div id="fyt-filtros-bt" style="display:none;">
+      <div class="fyt-campo">
+        <label for="fyt-bt-exp-v" title="Vencimento curto: vende 1 CALL e 1 PUT ATM (mesmo strike)">Vencimento vendida</label>
+        <select id="fyt-bt-exp-v"><option value="0" selected>Vencimento atual</option></select>
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-bt-exp-c" title="Vencimento longo (posterior ao da vendida): compra 1 CALL ITM (K − asa) e 1 PUT ITM (K + asa)">Vencimento da comprada</label>
+        <select id="fyt-bt-exp-c"><option value="1" selected>Venc. vendidas +1 mês</option></select>
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-bt-max" title="Débito máximo aceito na montagem, em R$ por ação (× lote = total). Vazio = todas">Preço máx. (R$)</label>
+        <input type="number" id="fyt-bt-max" min="0" step="0.01" placeholder="vazio = todas">
+      </div>
+      <div class="fyt-campo">
+        <label for="fyt-bt-asa" title="Quanto ITM ficam as compradas do vencimento longo, em R$ de strike: CALL no strike K − asa e PUT no strike K + asa (K = strike ATM das vendidas). Aceita uma lista separada por ponto e vírgula (ex.: 2; 3; 5): uma linha por asa. Decimais com vírgula (2,5)">Asa (R$ ITM)</label>
+        <input type="text" id="fyt-bt-asa" placeholder="ex.: 3  ou  2; 3; 5" inputmode="decimal">
       </div>
     </div>
 
@@ -1786,6 +1807,44 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       </ul>
     </div>
   </div>
+  <div class="fyt-ajuda" id="fyt-ajuda-bt" style="display:none;">
+    <div class="fyt-ajuda-top">
+      <h4>Box Temporal</h4>
+      <div class="fyt-atabs">
+        <span class="fyt-atab on" data-p="conceito">Conceito</span>
+        <span class="fyt-atab" data-p="filtros">Filtros e Colunas</span>
+        <span class="fyt-atab" data-p="risco">Risco</span>
+      </div>
+    </div>
+    <div class="fyt-apane on" data-p="conceito">
+      <h5>ℹ️ O que é o Box Temporal?</h5>
+      <p>Um <strong>box</strong> com dois vencimentos: no <strong>vencimento curto</strong> vende-se uma <strong>CALL e uma PUT ATM</strong> (mesmo strike K, um straddle vendido) e, no <strong>vencimento longo</strong>, compram-se uma <strong>CALL ITM</strong> (strike K − asa) e uma <strong>PUT ITM</strong> (strike K + asa). As duas compradas ficam “dentro” do dinheiro e protegem as vendidas.</p>
+      <ul>
+        <li><strong style="color:#f87171;">Vende</strong> CALL K e PUT K — vencimento da vendida.</li>
+        <li><strong style="color:#34d399;">Compra</strong> CALL (K − asa) e PUT (K + asa) — vencimento da comprada.</li>
+        <li><strong>Asa</strong> = quanto (em R$ de strike) as compradas ficam ITM em relação ao ATM.</li>
+      </ul>
+      <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>📐 Valores no vencimento curto:</strong> a diferença entre o valor intrínseco das compradas e o das vendidas é de <em>no mínimo a asa</em> (nas pontas) e de <em>2 × asa</em> no strike K, sem contar o valor-tempo que ainda resta nas compradas. Por isso o débito da montagem é comparado com a asa.</div>
+    </div>
+    <div class="fyt-apane" data-p="filtros">
+      <h5>🎛️ Filtros e colunas</h5>
+      <ul>
+        <li><strong>Vencimento vendida / comprada:</strong> a vendida é a curta; a comprada é posterior. “+ semanais” inclui os vencimentos semanais.</li>
+        <li><strong>Preço máx. (R$):</strong> débito máximo aceito por ação na montagem (× lote = total). Vazio mostra todas.</li>
+        <li><strong>Asa (R$ ITM):</strong> quanto ITM ficam a CALL e a PUT compradas. Aceita uma lista separada por ponto e vírgula (2; 3; 5): uma linha por asa; decimais com vírgula (2,5). O strike ATM é o mais próximo do preço do ativo com as 4 pernas negociáveis.</li>
+        <li><strong>Colunas:</strong> strike e asa, as duas vendidas, as duas compradas, o <strong>débito</strong>, o piso intrínseco (= asa) e a perda máxima estimada no piso (débito − asa).</li>
+        <li>Clique numa linha para ver o detalhamento, abrir a simulação, o SimFlex ou exportar para o Pnt.</li>
+      </ul>
+    </div>
+    <div class="fyt-apane" data-p="risco">
+      <h5>⚠️ Risco e gestão</h5>
+      <div class="risco">A CALL e a PUT vendidas ficam <strong>cobertas pelas compradas ITM</strong> apenas dentro do vencimento longo: se o vencimento curto chegar antes, a perda máxima aproximada é o <strong>débito − asa</strong> (as compradas ainda têm valor-tempo, que aumenta o piso). Exercício antecipado das vendidas ou queda forte da volatilidade podem alterar o resultado.</div>
+      <ul>
+        <li><strong style="color:#fbbf24;">Margem:</strong> confira com a corretora a margem das vendidas, mesmo com as compradas em outro vencimento.</li>
+        <li>O melhor resultado aparece perto do strike K, no vencimento da vendida: 2 × asa − débito pelo valor intrínseco, mais o valor-tempo que ainda resta nas compradas.</li>
+      </ul>
+    </div>
+  </div>
   <div class="fyt-ajuda" id="fyt-ajuda-mn" style="display:none;">
     <div class="fyt-ajuda-top">
       <h4>Linha de Mannerheim</h4>
@@ -2456,6 +2515,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fyt-filtros-ln').style.display      = (v === 'calendar_line') ? 'contents' : 'none';
     document.getElementById('fyt-ajuda-ln').style.display        = (v === 'calendar_line') ? '' : 'none';
     if (v === 'calendar_line' && window.__LN) window.__LN.prepara();
+    document.getElementById('fyt-filtros-bt').style.display      = (v === 'box_temporal') ? 'contents' : 'none';
+    document.getElementById('fyt-ajuda-bt').style.display        = (v === 'box_temporal') ? '' : 'none';
+    if (v === 'box_temporal' && window.__BT) window.__BT.prepara();
     document.getElementById('fyt-filtros-trava').style.display   = (v === 'trava_alta') ? 'contents' : 'none';
     document.getElementById('fyt-filtros-travabaixa').style.display = (v === 'trava_baixa') ? 'contents' : 'none';
     if (v === 'trava_alta' && window.__TA) window.__TA.prepara();
@@ -2606,7 +2668,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     broken_wing: {v: 'fyt-bw-exp-v',  c: 'fyt-bw-off',    mesmo: true,  nc: 12},
     straddle_ha: {v: 'fyt-sha-exp-v', c: 'fyt-sha-exp-c', mesmo: false, nc: 12},
     slide:       {v: 'fyt-sl-exp-v',  c: 'fyt-sl-exp-c',  mesmo: true,  nc: 12},
-    collar:      {v: 'fyt-cl-exp',    c: 'fyt-cl-offp',   mesmo: true,  nc: 12}
+    collar:      {v: 'fyt-cl-exp',    c: 'fyt-cl-offp',   mesmo: true,  nc: 12},
+    box_temporal:{v: 'fyt-bt-exp-v',  c: 'fyt-bt-exp-c',  mesmo: false, nc: 12}
   };
   var FYT_SEM_CACHE = {}, FYT_SEM_PEND = {};
   function fytIsoD(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -2794,6 +2857,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       q = window.__LN.query();
       if (usarBrapi) q.set('source', 'brapi');
       url = '/api/fyt-calendar-line/' + encodeURIComponent(currentTicker) + '?' + q.toString();
+    } else if (estrutura === 'box_temporal') {
+      q = window.__BT.query();
+      if (usarBrapi) q.set('source', 'brapi');
+      url = '/api/fyt-box-temporal/' + encodeURIComponent(currentTicker) + '?' + q.toString();
     } else if (estrutura === 'mannerheim') {
       q = window.__MN.query();
       if (usarBrapi) q.set('source', 'brapi');
@@ -2967,6 +3034,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         if (estrutura === 'thl') { window.__TC.ajusta(res.j.spot); renderThlCal(res.j); }
         else if (estrutura === 'mannerheim') { window.__MN.ajusta(res.j.spot); renderMannEsp(res.j); }
         else if (estrutura === 'calendar_line') { window.__LN.ajusta(res.j.spot); renderCalLine(res.j); }
+        else if (estrutura === 'box_temporal') { window.__BT.ajusta(res.j.spot); renderBoxTemporal(res.j); }
         else if (estrutura === 'trava_alta') { window.__TA.ajusta(res.j.spot); renderTravaN(res.j, false); }
         else if (estrutura === 'trava_baixa') { window.__TB.ajusta(res.j.spot); renderTravaN(res.j, true); }
         else if (estrutura === 'borboleta') { window.__BF.ajusta(res.j.spot); renderBorbN(res.j); }
@@ -4529,6 +4597,117 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var T = String.fromCharCode(9);
       var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
         .concat(L.map(function(l) { return l.quantity; })).concat([r.financeiro.toFixed(2).replace('.', ',')]).join(T);
+      var ok = function() { pnt.textContent = '✓ Copiado!'; setTimeout(function() { pnt.textContent = '📋 Exportar Pnt'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
+      else prompt('Copie (Pnt):', linha);
+    };
+  }
+
+  // ── Box Temporal: vende CALL + PUT ATM (venc. curto) e compra CALL (K − asa) + PUT (K + asa) ITM (venc. longo) ──────
+  function btUI() {
+    var $ = function(id) { return document.getElementById('fyt-bt-' + id); }, tkPrep = '', ready = false;
+    function poe(spot) { if (!$('asa').value) $('asa').value = String(Math.max(Math.round(spot * 0.02 * 2) / 2, 0.5)).replace('.', ','); ready = true; }
+    function prepara() {
+      var tk = tickerAtual(); if (!tk || tk === tkPrep) return; tkPrep = tk;
+      fetch('/api/quote_hint/' + encodeURIComponent(tk)).then(function(r) { return r.json(); }).then(function(d) {
+        if (tickerAtual() === tk && d && d.price) poe(d.price);
+      }).catch(function() { tkPrep = ''; });
+    }
+    function reprep() { if (opSel.value === 'box_temporal') { tkPrep = ''; $('asa').value = ''; ready = false; prepara(); } }
+    elTicker.addEventListener('change', reprep); elTickerL.addEventListener('change', reprep);
+    return {
+      prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); },
+      query: function() { return new URLSearchParams({ asa: $('asa').value || '', max_preco: $('max').value || '' }); }
+    };
+  }
+  window.__BT = btUI();
+
+  function renderBoxTemporal(d) {
+    lastData = d;
+    spotEl.innerHTML = d.ticker + ' ' + brl(d.spot) +
+      (d.spot_change != null
+        ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (d.spot_change >= 0 ? '+' : '') + fmt(d.spot_change) + '%</span>' : '') +
+      (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
+    if (!d.rows || !d.rows.length) {
+      results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma montagem atende aos filtros' +
+        (d.sem_strike ? ' (' + d.sem_strike + ' asa(s) sem as 4 pernas negociáveis nos strikes K − asa e K + asa)' : '') +
+        '. Aumente o preço máx., ajuste a asa (use strikes que existam na cadeia) ou troque os vencimentos.</div>';
+      return;
+    }
+    var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">🧊 <strong>Box Temporal</strong> — vende CALL + PUT ATM em <strong>' + dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd)' +
+      ' e compra CALL (K − asa) + PUT (K + asa) ITM em <strong>' + dateBR(d.exp_c) + '</strong> (' + d.dc_c + 'd)' +
+      (d.max_preco != null ? ' · preço máx. <strong>' + brl(d.max_preco) + '</strong>' : '') +
+      (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
+      ' · <strong>' + d.rows.length + '</strong> montagem(ns)</div>';
+    h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
+      '<th title="Strike ATM das vendidas (K) e asa (R$ ITM das compradas)">Strike / Asa</th>' +
+      '<th title="CALL e PUT vendidas no strike K (venc. curto), pelo bid">Vendidas (venc. curto)</th>' +
+      '<th title="CALL ITM (K − asa) e PUT ITM (K + asa) compradas no venc. longo, pelo ask">Compradas (venc. longo)</th>' +
+      '<th title="Bid × ask das quatro pernas">Boca</th>' +
+      '<th title="Compradas − vendidas, por ação. Débito = paga na montagem; crédito = recebe">Débito</th>' +
+      '<th title="Valor intrínseco mínimo (longas − curtas) no vencimento curto = asa; em K chega a 2 × asa">Piso (asa)</th>' +
+      '<th title="Perda máxima aproximada no vencimento curto: débito − asa (sem o valor-tempo das compradas)">Perda no piso</th>' +
+      '</tr></thead><tbody>';
+    d.rows.forEach(function(r, i) {
+      var cls = r.is_credito ? 'cred' : 'deb', t = r.is_credito ? 'crédito ' + brl(Math.abs(r.debito)) : brl(r.debito);
+      var atm = Math.abs(r.strike_dist) <= 1.0;
+      h += '<tr data-i="' + i + '" title="Clique para ver o detalhamento">' +
+        '<td><strong style="' + (atm ? 'color:#a78bfa;' : '') + '">K ' + brl(r.strike) + '</strong><br><span style="font-size:.72rem;color:var(--text-secondary);">' + pct(r.strike_dist) + ' · asa ' + brl(r.asa) + '</span></td>' +
+        '<td><span class="fyt-badge sell">−' + r.v_call.symbol + '</span> <span class="fyt-badge sell">−' + r.v_put.symbol + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(r.v_call.px) + ' / ' + brl(r.v_put.px) + '</span></td>' +
+        '<td><span class="fyt-badge buy">+' + r.c_call.symbol + '</span> <span class="fyt-badge buy">+' + r.c_put.symbol + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(r.c_call.px) + ' / ' + brl(r.c_put.px) + '</span></td>' +
+        '<td style="font-size:.72rem;">' + bocaCel(r.v_call.bid, r.v_call.ask, r.v_call.src) + ' · ' + bocaCel(r.v_put.bid, r.v_put.ask, r.v_put.src) + '<br>' +
+          bocaCel(r.c_call.bid, r.c_call.ask, r.c_call.src) + ' · ' + bocaCel(r.c_put.bid, r.c_put.ask, r.c_put.src) + '</td>' +
+        '<td><span class="fyt-badge ' + cls + '">' + t + '</span></td>' +
+        '<td>' + brl(r.piso) + '<br><span style="font-size:.72rem;color:var(--text-secondary);">em K: ' + brl(2 * r.asa) + '</span></td>' +
+        '<td>' + (r.perda_piso > 0 ? '<span class="chg-neg">−' + brl(r.perda_piso) + '</span>' : '<span class="chg-pos">sem perda no piso</span>') + '</td></tr>';
+    });
+    results.innerHTML = h + '</tbody></table></div>';
+    results.querySelectorAll('tr[data-i]').forEach(function(tr) { tr.addEventListener('click', function() { openModal(parseInt(tr.dataset.i)); }); });
+  }
+
+  function refreshModalBoxTemporal() {
+    var d = lastData, r = d.rows[modalIdx], q = parseInt(document.getElementById('fytm-qty').value) || 100;
+    var bc = function(x) { return ' <span style="font-size:.72rem;color:var(--text-secondary);">(' + bocaCel(x.bid, x.ask, x.src) + ')</span>'; };
+    document.getElementById('fytm-title').textContent = 'Box Temporal ' + d.ticker + ' — K ' + fmt(r.strike) + ' · asa ' + fmt(r.asa);
+    var boxes = [
+      ['Venda ' + q + '× ' + r.v_call.symbol + ' (CALL K ' + fmt(r.strike) + ' · ' + dateBR(d.exp_v) + ')', brl(r.v_call.px * q) + bc(r.v_call), 'pos'],
+      ['Venda ' + q + '× ' + r.v_put.symbol + ' (PUT K ' + fmt(r.strike) + ' · ' + dateBR(d.exp_v) + ')', brl(r.v_put.px * q) + bc(r.v_put), 'pos'],
+      ['Compra ' + q + '× ' + r.c_call.symbol + ' (CALL K ' + fmt(r.c_call.strike) + ' · ' + dateBR(d.exp_c) + ')', brl(r.c_call.px * q) + bc(r.c_call), 'neg'],
+      ['Compra ' + q + '× ' + r.c_put.symbol + ' (PUT K ' + fmt(r.c_put.strike) + ' · ' + dateBR(d.exp_c) + ')', brl(r.c_put.px * q) + bc(r.c_put), 'neg'],
+      [r.is_credito ? 'Saldo da montagem (crédito)' : 'Saldo da montagem (débito)', brl(Math.abs(r.debito * q)), r.is_credito ? 'pos' : 'neg'],
+      ['Débito por ação', brl(r.debito), ''],
+      ['Asa (ITM das compradas)', brl(r.asa) + ' · CALL K ' + fmt(r.c_call.strike) + ' / PUT K ' + fmt(r.c_put.strike), ''],
+      ['Valor intrínseco mínimo no venc. curto (asa × lote)', brl(r.piso * q) + ' <span style="font-size:.72rem;color:var(--text-secondary);">(em K: ' + brl(2 * r.asa * q) + ')</span>', ''],
+      ['Perda máx. aprox. no venc. curto (débito − asa)', r.perda_piso > 0 ? brl(r.perda_piso * q) : 'sem perda no piso', r.perda_piso > 0 ? 'neg' : 'pos'],
+      ['Resultado intrínseco em K no venc. curto (2 × asa − débito)', brl(r.ganho_k * q), r.ganho_k >= 0 ? 'pos' : 'neg'],
+      ['Risco', 'CALL e PUT vendidas ATM (venc. curto) cobertas pelas compradas ITM (venc. longo); sem contar o valor-tempo das compradas, a perda no vencimento curto é no máx. o débito − asa', 'neg'],
+      ['Vencimento da vendida', dateBR(d.exp_v) + ' (' + d.dc_v + ' d.c.)', ''],
+      ['Vencimento da comprada', dateBR(d.exp_c) + ' (' + d.dc_c + ' d.c.)', '']
+    ];
+    document.getElementById('fytm-grid').innerHTML = boxes.map(function(b) {
+      return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
+    }).join('');
+    var L = [
+      {ticker: r.v_call.symbol, side: 'SELL', opt_type: 'CALL', quantity: q, strike: r.strike, entry_price: r.v_call.px, expiration_date: d.exp_v},
+      {ticker: r.v_put.symbol, side: 'SELL', opt_type: 'PUT', quantity: q, strike: r.strike, entry_price: r.v_put.px, expiration_date: d.exp_v},
+      {ticker: r.c_call.symbol, side: 'BUY', opt_type: 'CALL', quantity: q, strike: r.c_call.strike, entry_price: r.c_call.px, expiration_date: d.exp_c},
+      {ticker: r.c_put.symbol, side: 'BUY', opt_type: 'PUT', quantity: q, strike: r.c_put.strike, entry_price: r.c_put.px, expiration_date: d.exp_c}
+    ];
+    var nome = 'Box temporal ' + d.ticker + ' K' + fmt(r.strike) + ' asa ' + fmt(r.asa);
+    document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + new URLSearchParams({sim: '1', ativo: d.ticker, nome: nome,
+      legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')}).toString();
+    document.getElementById('fytm-calc').style.display = 'none';
+    var sf = document.getElementById('fytm-sf'); sf.style.display = '';
+    sf.onclick = function() {
+      try { localStorage.setItem('simflex_import', JSON.stringify({origem: '', name: nome, ativo: d.ticker, novo: true, legs: L})); }
+      catch (e) { alert('Não foi possível preparar o SimFlex: ' + e); return; }
+      window.open('/simflex?importar=1', '_blank');
+    };
+    var pnt = document.getElementById('fytm-pnt'); pnt.style.display = '';
+    pnt.onclick = function() {
+      var T = String.fromCharCode(9);
+      var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
+        .concat(L.map(function(l) { return l.quantity; })).concat([r.debito.toFixed(2).replace('.', ',')]).join(T);
       var ok = function() { pnt.textContent = '✓ Copiado!'; setTimeout(function() { pnt.textContent = '📋 Exportar Pnt'; }, 1500); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
       else prompt('Copie (Pnt):', linha);
@@ -7186,6 +7365,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     if (currentEstrutura === 'thl') { refreshModalThlCal(); return; }
     if (currentEstrutura === 'mannerheim') { refreshModalMannEsp(); return; }
     if (currentEstrutura === 'calendar_line') { refreshModalCalLine(); return; }
+    if (currentEstrutura === 'box_temporal') { refreshModalBoxTemporal(); return; }
     if (currentEstrutura === 'trava_alta') { refreshModalTrava(); return; }
     if (currentEstrutura === 'trava_baixa') { refreshModalTravaBaixa(); return; }
     if (currentEstrutura === 'borboleta') { refreshModalBorbN(); return; }
@@ -7640,7 +7820,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   // Pré-seleção da estrutura via URL (?estrutura=thl), usada pela Ajuda de
   // Operações — também não dispara a busca sozinha.
   var qEstrutura = new URLSearchParams(location.search).get('estrutura');
-  if (qEstrutura === 'thl' || qEstrutura === 'mannerheim' || qEstrutura === 'calendar_line' || qEstrutura === 'trava_alta' ||
+  if (qEstrutura === 'thl' || qEstrutura === 'mannerheim' || qEstrutura === 'calendar_line' || qEstrutura === 'box_temporal' || qEstrutura === 'trava_alta' ||
       qEstrutura === 'trava_baixa' || qEstrutura === 'borboleta' || qEstrutura === 'broken_wing' || qEstrutura === 'modulo_b' ||
       qEstrutura === 'booster') {
     opSel.value = qEstrutura;

@@ -308,8 +308,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-ln-exp-v"><option value="0" selected>Vencimento atual</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-ln-off" title="Vencimento da perna longa das THLs, posterior ao da vendida">Vencimento da comprada</label>
-        <select id="fyt-ln-off"><option value="1" selected>Venc. vendidas +1 mês</option></select>
+        <label for="fyt-ln-off" title="O vencimento da comprada (perna longa das THLs) é fixo: o N-ésimo vencimento mensal depois do da vendida. Padrão: 3. Pode ser alterado">Comprada: meses após a vendida</label>
+        <input type="number" id="fyt-ln-off" min="1" max="12" step="1" value="3">
       </div>
       <div class="fyt-campo">
         <label for="fyt-ln-inv" title="Investimento máximo (R$ por opção vendida): o prêmio da vendida tem de zerar o custo das THLs ou deixar, no máximo, esse valor a pagar. 0 = só montagens que se pagam (crédito ou zero)">Investimento máx. (R$)</label>
@@ -1761,13 +1761,14 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <li><strong style="color:#34d399;">Bull:</strong> vende <strong>1 PUT ATM</strong> + compra N THLs de <strong>CALL</strong> (viés de alta ou lateral).</li>
         <li><strong style="color:#f87171;">Bear:</strong> vende <strong>1 CALL ATM</strong> + compra N THLs de <strong>PUT</strong> (viés de baixa ou lateral).</li>
       </ul>
-      <p>Os vencimentos escolhidos são os da THL: a <strong>vendida</strong> vale para a opção vendida e para a perna curta das THLs; a <strong>comprada</strong>, para a perna longa das THLs.</p>
+      <p>O <strong>vencimento da vendida</strong> vale para a opção vendida e para a perna curta das THLs. A perna longa das THLs (a <strong>comprada</strong>) é <strong>fixa</strong>: o 3º vencimento mensal depois do da vendida — esse número de meses pode ser alterado no filtro.</p>
       <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>📐 Quantas THLs:</strong> N é o maior número inteiro de THLs em que <em>N × custo da THL − prêmio da vendida ≤ investimento máx.</em> Com investimento 0, só entram montagens que se pagam sozinhas (crédito ou zero).</div>
     </div>
     <div class="fyt-apane" data-p="filtros">
       <h5>🎛️ Filtros e colunas</h5>
       <ul>
         <li><strong>Tipo:</strong> Bull (vende PUT, THLs de CALL) ou Bear (vende CALL, THLs de PUT).</li>
+        <li><strong>Comprada: meses após a vendida:</strong> a perna longa das THLs vence no N-ésimo vencimento mensal depois do da vendida (padrão 3).</li>
         <li><strong>Investimento máx. (R$):</strong> valor máximo a pagar, por opção vendida, depois de descontar o prêmio. O sugerido é ~0,2% do preço do ativo.</li>
         <li><strong>Mín. THLs:</strong> quantidade mínima de THLs por opção vendida.</li>
         <li><strong>Colunas:</strong> opção vendida, THL (compra o longo / vende o curto), custo de 1 THL, THLs que se montam e o <strong>financeiro</strong> (crédito, zero ou investimento).</li>
@@ -2601,7 +2602,6 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     booster:     {v: 'fyt-bo-exp-v',  c: 'fyt-bo-exp-c',  mesmo: true,  nc: 12},
     thl:         {v: 'fyt-tc-exp-v',  c: 'fyt-tc-off',    mesmo: false, nc: 20},
     mannerheim:  {v: 'fyt-mn-exp-v',  c: 'fyt-mn-off',    mesmo: false, nc: 12},
-    calendar_line: {v: 'fyt-ln-exp-v', c: 'fyt-ln-off',  mesmo: false, nc: 12},
     broken_wing: {v: 'fyt-bw-exp-v',  c: 'fyt-bw-off',    mesmo: true,  nc: 12},
     straddle_ha: {v: 'fyt-sha-exp-v', c: 'fyt-sha-exp-c', mesmo: false, nc: 12},
     slide:       {v: 'fyt-sl-exp-v',  c: 'fyt-sl-exp-c',  mesmo: true,  nc: 12},
@@ -2704,7 +2704,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   var FYT_V1 = {
     trava_alta: 'fyt-ta-exp', trava_baixa: 'fyt-tb-exp', borboleta: 'fyt-bf-exp', modulo_b: 'fyt-mb-exp', box3: 'fyt-bx-exp',
     seagull: 'fyt-sg-exp', fence: 'fyt-fc-exp', ssc: 'fyt-ss-exp', rr: 'fyt-rr-exp', ratio_call: 'fyt-rc-exp', vc: 'fyt-vc-exp',
-    box4: 'fyt-b4-ym'
+    box4: 'fyt-b4-ym', calendar_line: 'fyt-ln-exp-v'
   };
   function fytSemChk(sel, id, titulo) {      // "☐ + semanais" logo abaixo do seletor de vencimento
     var lab = document.createElement('label');
@@ -4426,7 +4426,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     elTicker.addEventListener('change', reprep); elTickerL.addEventListener('change', reprep);
     return {
       prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); },
-      query: function() { var k = dual(); return new URLSearchParams({ tipo: $('tipo').value, exp_v: $('exp-v').value, off_c: $('off').value,
+      query: function() { var k = dual(); return new URLSearchParams({ tipo: $('tipo').value, meses_c: $('off').value || '3',
         invest_max: $('inv').value || '0', min_thl: $('min').value || '', k_min: ready ? k[0] : '', k_max: ready ? k[1] : '' }); }
     };
   }
@@ -4451,7 +4451,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var bull = d.cl_tipo !== 'bear';
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📏 <strong>Calendar Line ' + (bull ? 'Bull' : 'Bear') + '</strong> — vende 1 ' + d.tipo_vendida +
       ' ATM + N THLs de ' + d.tipo_thl + ' · 📆 Vendida: <strong>' + dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd)' +
-      (d.exp_c ? ' · THLs compradas: <strong>' + dateBR(d.exp_c) + '</strong>' : '') +
+      (d.exp_c ? ' · THLs compradas: <strong>' + dateBR(d.exp_c) + '</strong>' + (d.cl_meses ? ' (+' + d.cl_meses + ' mensais)' : '') : '') +
       ' · investimento máx. <strong>' + brl(d.invest_max || 0) + '</strong>' +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
       ' · <strong>' + d.rows.length + '</strong> montagem(ns)' +

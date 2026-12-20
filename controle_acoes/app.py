@@ -17685,6 +17685,10 @@ def _mannerheim_calc(ticker, args):
     # opção vendida): N = maior nº inteiro de THLs com N × custo da THL − prêmio da vendida ≤ invest_max
     cal_line = str(args.get('cal_line') or '') == '1'
     invest_max = max(_num('invest_max', 0.0), 0.0) if cal_line else 0.0
+    try:                       # Calendar Line: a comprada é o N-ésimo vencimento MENSAL depois do da vendida (padrão 3)
+        cl_meses = min(max(int(args.get('cl_meses') or 0), 0), 12) if cal_line else 0
+    except (TypeError, ValueError):
+        cl_meses = 3 if cal_line else 0
 
     # ── Cadeia ───────────────────────────────────────────────────────────
     if usar_brapi:
@@ -17793,6 +17797,24 @@ def _mannerheim_calc(ticker, args):
         exp_v_i = _vi[0]
         exp_v = monthlies[exp_v_i]
         exp_c_candidates = [exp_v_i + _vi[1]] if exp_v_i + _vi[1] < len(monthlies) else []
+
+    if cl_meses:
+        _all_m = sorted(e for e in all_exps if _is_monthly(e))
+        _lst = sorted(all_exps) if args.get('semanais') == '1' else _all_m
+        if args.get('venc_v'):
+            _vi = _fyt_venc_idx(_lst, 0, 1, min_off=1, args={'venc_v': args.get('venc_v')})
+            if isinstance(_vi, str):
+                return jsonify({'error': _vi, 'expirations': exps_out}), 404
+            exp_v = _lst[_vi[0]]
+        _pos = [e for e in _all_m if e > exp_v]
+        if len(_pos) < cl_meses:
+            return jsonify({'error': f'{ticker} tem só {len(_pos)} vencimento(s) mensal(is) depois de '
+                            f'{_date.fromisoformat(exp_v).strftime("%d/%m/%Y")}; reduza os meses da comprada.',
+                            'expirations': exps_out}), 404
+        _exp_c = _pos[cl_meses - 1]
+        monthlies = sorted(set(_lst) | {exp_v, _exp_c})
+        exp_v_i = monthlies.index(exp_v)
+        exp_c_candidates = [monthlies.index(_exp_c)]
 
     if not exp_c_candidates:
         return jsonify({'error': f'{ticker} não tem vencimento mensal posterior '
@@ -17959,6 +17981,7 @@ def _mannerheim_calc(ticker, args):
         'exp_c': (None if exp_c_all else monthlies[exp_c_candidates[0]]),
         'exp_c_all': exp_c_all,
         'strike_pct': strike_pct, 'min_thl': min_thl, 'invest_max': invest_max if cal_line else None,
+        'cl_meses': cl_meses or None,
         'rows': rows, 'total': len(rows),
         'source': 'brapi' if usar_brapi else 'oplab',
     })
@@ -17968,9 +17991,10 @@ def _mannerheim_calc(ticker, args):
 def api_fyt_calendar_line(ticker):
     """Calendar Line: vende 1 opção ATM a descoberto e usa o prêmio para comprar N THLs (calendários de mesmo strike) ATM.
     Bull = vende PUT + N THLs de CALL (viés de alta); Bear = vende CALL + N THLs de PUT (viés de baixa).
-    O vencimento da vendida (a descoberto e perna curta das THLs) e o da comprada (perna longa das THLs) são os da THL.
+    O vencimento da vendida (a descoberto e perna curta das THLs) é escolhido (data); o da comprada (perna longa das THLs) é
+    fixo: o N-ésimo vencimento MENSAL depois do da vendida (meses_c, padrão 3).
     O prêmio tem de zerar o custo das THLs ou deixar um pequeno investimento: N × custo da THL − prêmio ≤ invest_max
-    (R$ por opção vendida). Parâmetros: tipo=bull|bear · exp_v/off_c ou venc_v/venc_c (+ semanais=1) · invest_max (R$) ·
+    (R$ por opção vendida). Parâmetros: tipo=bull|bear · venc (ou venc_v) = vencimento da vendida (+ semanais=1) · meses_c=1..12 · invest_max (R$) ·
     min_thl (mínimo de THLs por vendida) · k_min/k_max (faixa de strikes). Usa o núcleo da Linha de Mannerheim."""
     ticker = ticker.strip().upper()
 
@@ -17989,11 +18013,15 @@ def api_fyt_calendar_line(ticker):
         exp_v, off_c = 0, 1
     inv = _f('invest_max')
     inv = 0.0 if inv is None else max(inv, 0.0)
-    base_args = {'exp_v': str(exp_v), 'exp_c': str(exp_v + off_c), 'strike_pct': '20',
+    try:
+        meses_c = min(max(int(request.args.get('meses_c') or 3), 1), 12)
+    except (TypeError, ValueError):
+        meses_c = 3
+    venc_v = request.args.get('venc') or request.args.get('venc_v') or ''
+    base_args = {'exp_v': str(exp_v), 'exp_c': str(exp_v + off_c), 'strike_pct': '20', 'cl_meses': str(meses_c),
                  'tipo': 'put' if tipo == 'bull' else 'call', 'cal_line': '1', 'invest_max': str(inv),
                  'min_thl': request.args.get('min_thl') or '', 'source': request.args.get('source') or '',
-                 'venc_v': request.args.get('venc_v') or '', 'venc_c': request.args.get('venc_c') or '',
-                 'semanais': request.args.get('semanais') or ''}
+                 'venc_v': venc_v, 'semanais': request.args.get('semanais') or ''}
     resp = _mannerheim_calc(ticker, base_args)
     status = 200
     if isinstance(resp, tuple):

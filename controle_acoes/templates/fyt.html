@@ -194,7 +194,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-bo-tipo"><option value="call" selected>Call</option><option value="put">Put</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-bo-exp-v" title="Mensal da(s) opção(ões) vendida(s)">Vencimento vendidas</label>
+        <label for="fyt-bo-exp-v" title="Vencimento da(s) opção(ões) vendida(s): os 12 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento vendidas</label>
         <select id="fyt-bo-exp-v">
           <option value="0" selected>Vencimento atual</option>
           <option value="1">Vencimento atual +1</option>
@@ -202,7 +202,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         </select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-bo-exp-c" title="Vencimento da comprada, em meses depois do vencimento das vendidas: +0 = vertical · +1/+2 = horizontal ou diagonal">Vencimento compradas</label>
+        <label for="fyt-bo-exp-c" title="Vencimento da comprada: o mesmo das vendidas = vertical · posterior = horizontal ou diagonal">Vencimento compradas</label>
         <select id="fyt-bo-exp-c">
           <option value="0" selected>Venc. vendidas +0</option>
           <option value="1">Venc. vendidas +1</option>
@@ -259,7 +259,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-tc-exp-v"><option value="0" selected>Vencimento atual</option><option value="1">Vencimento +1 mês</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-tc-off" title="Vencimento da opção longa (comprada), em meses depois da vendida. Para THL Perene, +12 ou mais">Vencimento da comprada</label>
+        <label for="fyt-tc-off" title="Vencimento da opção longa (comprada), posterior ao da vendida. Para THL Perene, 12 meses ou mais depois">Vencimento da comprada</label>
         <select id="fyt-tc-off"><option value="1" selected>Venc. vendidas +1 mês</option><option value="2">Venc. vendidas +2 meses</option><option value="3">Venc. vendidas +3 meses</option><option value="4">Venc. vendidas +4 meses</option><option value="5">Venc. vendidas +5 meses</option><option value="6">Venc. vendidas +6 meses</option><option value="7">Venc. vendidas +7 meses</option><option value="8">Venc. vendidas +8 meses</option><option value="9">Venc. vendidas +9 meses</option><option value="10">Venc. vendidas +10 meses</option><option value="11">Venc. vendidas +11 meses</option><option value="12">Venc. vendidas +12 meses</option><option value="13">Venc. vendidas +13 meses</option><option value="14">Venc. vendidas +14 meses</option><option value="15">Venc. vendidas +15 meses</option><option value="16">Venc. vendidas +16 meses</option><option value="17">Venc. vendidas +17 meses</option><option value="18">Venc. vendidas +18 meses</option><option value="19">Venc. vendidas +19 meses</option><option value="20">Venc. vendidas +20 meses</option></select>
       </div>
       <div class="fyt-campo">
@@ -281,7 +281,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-mn-exp-v"><option value="0" selected>Vencimento atual</option><option value="1">Vencimento +1 mês</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-mn-off" title="Meses à frente para a perna longa das THLs">Vencimento comprada</label>
+        <label for="fyt-mn-off" title="Vencimento da perna longa das THLs, posterior ao das vendidas">Vencimento comprada</label>
         <select id="fyt-mn-off"><option value="1" selected>Venc. vendidas +1 mês</option><option value="2">Venc. vendidas +2 meses</option><option value="3">Venc. vendidas +3 meses</option></select>
       </div>
       <div class="fyt-campo">
@@ -597,7 +597,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-bw-exp-v"><option value="0" selected>Vencimento Atual</option><option value="1">Vencimento +1 mês</option><option value="2">Vencimento +2 meses</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-bw-off" title="Vencimento das compradas (asa e cobertura), em meses depois do vencimento das vendidas. +0 = todas no mesmo vencimento">Vencimento compradas</label>
+        <label for="fyt-bw-off" title="Vencimento das compradas (asa e cobertura). O mesmo das vendidas = todas no mesmo vencimento">Vencimento compradas</label>
         <select id="fyt-bw-off"><option value="0" selected>Venc. vendidas +0 meses</option><option value="1">Venc. vendidas +1 mês</option><option value="2">Venc. vendidas +2 meses</option></select>
       </div>
       <div class="fyt-campo">
@@ -681,7 +681,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         </select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-sha-exp-c" title="Quantos meses depois do vencimento das vendidas fica o vencimento das compradas (a asa)">Vencimento compradas</label>
+        <label for="fyt-sha-exp-c" title="Vencimento das compradas (a asa), posterior ao das vendidas">Vencimento compradas</label>
         <select id="fyt-sha-exp-c">
           <option value="1" selected>Venc. vendidas +1 mês</option>
           <option value="2">Venc. vendidas +2 meses</option>
@@ -719,7 +719,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-sl-exp-v"><option value="0" selected>Vencimento atual</option><option value="1">Vencimento atual +1</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-sl-exp-c" title="Vencimento da comprada, em meses depois do vencimento das vendidas (calendário embutido)">Vencimento comprada</label>
+        <label for="fyt-sl-exp-c" title="Vencimento da comprada: o mesmo das vendidas ou posterior (calendário embutido)">Vencimento comprada</label>
         <select id="fyt-sl-exp-c">
           <option value="0" selected>Venc. vendidas +0</option>
           <option value="1">Venc. vendidas +1</option>
@@ -895,7 +895,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         </select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-cl-offp" title="Vencimento da PUT comprada em relação ao da CALL vendida (+0 = mesmo mês; +1… = PUT mais longa, para rolar a CALL mês a mês)">Vencimento Put</label>
+        <label for="fyt-cl-offp" title="Vencimento da PUT comprada: o mesmo da CALL vendida ou posterior (PUT mais longa, para rolar a CALL mês a mês)">Vencimento Put</label>
         <select id="fyt-cl-offp">
           <option value="0" selected>Venc. vendidas +0 meses</option><option value="1">Venc. vendidas +1 mês</option>
           <option value="2">Venc. vendidas +2 meses</option><option value="3">Venc. vendidas +3 meses</option>
@@ -2475,11 +2475,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   // ── Vencimentos como datas reais ("19/11/2026 (M) - K/W") em todos os seletores ─────────────────────
   // Os valores dos <option> continuam sendo o índice/deslocamento que o servidor espera (0 = vencimento mensal
   // mais próximo, 1 = o seguinte…; nas "compradas", meses depois das vendidas); só o rótulo vira a data.
-  var FYT_EXP_ABS = ['fyt-mb-exp', 'fyt-bo-exp-v', 'fyt-tc-exp-v', 'fyt-mn-exp-v', 'fyt-ta-exp', 'fyt-tb-exp', 'fyt-bf-exp', 'fyt-bw-exp-v',
-                     'fyt-sha-exp-v', 'fyt-sl-exp-v', 'fyt-bx-exp', 'fyt-sg-exp', 'fyt-fc-exp', 'fyt-cl-exp', 'fyt-ss-exp'];
-  var FYT_EXP_REL = {'fyt-bo-exp-c': 'fyt-bo-exp-v', 'fyt-tc-off': 'fyt-tc-exp-v', 'fyt-mn-off': 'fyt-mn-exp-v',
-                     'fyt-bw-off': 'fyt-bw-exp-v', 'fyt-sha-exp-c': 'fyt-sha-exp-v', 'fyt-sl-exp-c': 'fyt-sl-exp-v',
-                     'fyt-cl-offp': 'fyt-cl-exp'};
+  // (as buscas com dois vencimentos — vendida + comprada — usam datas de verdade: ver FYT_VP abaixo)
+  var FYT_EXP_ABS = ['fyt-mb-exp', 'fyt-ta-exp', 'fyt-tb-exp', 'fyt-bf-exp', 'fyt-bx-exp', 'fyt-sg-exp', 'fyt-fc-exp', 'fyt-ss-exp'];
+  var FYT_EXP_REL = {};
   function fytFeriadoB3(dt) {
     var ds = ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
     if (['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-24', '12-25', '12-31'].indexOf(ds) >= 0) return true;
@@ -2523,6 +2521,119 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     if (v) v.addEventListener('change', fytRotulaVencimentos);
   });
   fytRotulaVencimentos();
+
+  // ── Buscas com dois vencimentos (vendida + comprada): listas com até 12 mensais (M) e, marcando "+ semanais",
+  // também os semanais (W) da cadeia do ativo. Os <option> levam a data (ISO), enviada como venc_v / venc_c.
+  var FYT_VP = {
+    booster:     {v: 'fyt-bo-exp-v',  c: 'fyt-bo-exp-c',  mesmo: true,  nc: 12},
+    thl:         {v: 'fyt-tc-exp-v',  c: 'fyt-tc-off',    mesmo: false, nc: 20},
+    mannerheim:  {v: 'fyt-mn-exp-v',  c: 'fyt-mn-off',    mesmo: false, nc: 12},
+    broken_wing: {v: 'fyt-bw-exp-v',  c: 'fyt-bw-off',    mesmo: true,  nc: 12},
+    straddle_ha: {v: 'fyt-sha-exp-v', c: 'fyt-sha-exp-c', mesmo: false, nc: 12},
+    slide:       {v: 'fyt-sl-exp-v',  c: 'fyt-sl-exp-c',  mesmo: true,  nc: 12},
+    collar:      {v: 'fyt-cl-exp',    c: 'fyt-cl-offp',   mesmo: true,  nc: 12}
+  };
+  var FYT_SEM_CACHE = {}, FYT_SEM_PEND = {};
+  function fytIsoD(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function fytSemanaisLocais() {      // sem a cadeia: as sextas até o 2º mensal (feriado antecipa)
+    var M = fytMensaisLista(2), hoje = new Date(), d = new Date(), out = [];
+    hoje.setHours(0, 0, 0, 0); d.setHours(0, 0, 0, 0);
+    while (d.getDay() !== 5) d.setDate(d.getDate() + 1);
+    for (var n = 0; n < 12; n++, d.setDate(d.getDate() + 7)) {
+      var x = new Date(d);
+      while (fytFeriadoB3(x) || x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() - 1);
+      if (x <= hoje) continue;
+      if (fytIsoD(x) > M[1].iso) break;
+      out.push(fytIsoD(x));
+    }
+    return out;
+  }
+  function fytSemanaisDe(tk, cb) {    // vencimentos reais da cadeia (1 consulta por ativo, guardada na página)
+    if (FYT_SEM_CACHE[tk]) { cb(FYT_SEM_CACHE[tk]); return; }
+    if (FYT_SEM_PEND[tk]) { FYT_SEM_PEND[tk].push(cb); return; }
+    FYT_SEM_PEND[tk] = [cb];
+    var fim = function(L) { var cbs = FYT_SEM_PEND[tk] || []; delete FYT_SEM_PEND[tk]; cbs.forEach(function(f) { f(L); }); };
+    fetch('/api/curva-volatilidade/vencimentos/' + encodeURIComponent(tk))
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        var L = (d && d.expirations) || [];
+        if (L.length) { FYT_SEM_CACHE[tk] = L; fim(L); } else fim(fytSemanaisLocais());
+      })
+      .catch(function() { fim(fytSemanaisLocais()); });
+  }
+  function fytListaVenc(comSem, reais) {
+    var M = fytMensaisLista(36), mset = {};
+    var out = M.map(function(e) { mset[e.iso] = 1; return {iso: e.iso, label: e.label, mensal: true}; });
+    if (comSem) {
+      var hoje = fytIsoD(new Date());
+      (reais || []).forEach(function(iso) {
+        iso = String(iso).slice(0, 10);
+        if (iso <= hoje || mset[iso]) return;
+        var t = new Date(iso + 'T12:00:00').getTime();
+        if (M.some(function(e) { return Math.abs(new Date(e.iso + 'T12:00:00').getTime() - t) <= 3 * 864e5; })) return;   // mensal (feriado)
+        mset[iso] = 1;
+        out.push({iso: iso, label: dateBR(iso) + ' (W)', mensal: false});
+      });
+      out.sort(function(a, b) { return a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0; });
+    }
+    return out;
+  }
+  function fytVpEl(op) {
+    var c = FYT_VP[op];
+    return {cfg: c, v: document.getElementById(c.v), c: document.getElementById(c.c), sem: document.getElementById(c.v + '-sem')};
+  }
+  function fytVpComprada(op) {
+    var E = fytVpEl(op), L = E.v._lista || [], v = E.v.value, atual = E.c.value, LC = [], n = 0;
+    for (var i = 0; i < L.length; i++) {
+      var e = L[i];
+      if (e.iso < v || (e.iso === v && !E.cfg.mesmo)) continue;
+      if (e.mensal && e.iso > v && ++n > E.cfg.nc) break;
+      LC.push(e);
+    }
+    E.c.innerHTML = LC.map(function(e) {
+      return '<option value="' + e.iso + '">' + e.label + (e.iso === v ? ' · mesmo venc.' : '') + '</option>';
+    }).join('');
+    if (LC.some(function(e) { return e.iso === atual; })) E.c.value = atual;
+    else if (E.cfg.mesmo && LC.length && LC[0].iso === v) E.c.value = v;
+    else { var m = LC.filter(function(e) { return e.mensal && e.iso > v; })[0] || LC[0]; if (m) E.c.value = m.iso; }
+  }
+  function fytVpPreenche(op) {
+    var E = fytVpEl(op), comSem = !!(E.sem && E.sem.checked);
+    var faz = function(reais) {
+      var L = fytListaVenc(comSem, reais), M = L.filter(function(e) { return e.mensal; });
+      var m12 = M[Math.min(11, M.length - 1)].iso, LV = L.filter(function(e) { return e.iso <= m12; }), atual = E.v.value;
+      E.v._lista = L;
+      E.v.innerHTML = LV.map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
+      if (LV.some(function(e) { return e.iso === atual; })) E.v.value = atual;
+      else E.v.value = M[0].iso;
+      fytVpComprada(op);
+    };
+    faz([]);
+    var tk = tickerAtual();
+    if (comSem && tk) fytSemanaisDe(tk, function(L) { if (E.sem.checked && tickerAtual() === tk) faz(L); });
+    else if (comSem) faz(fytSemanaisLocais());
+  }
+  Object.keys(FYT_VP).forEach(function(op) {
+    var E = fytVpEl(op); if (!E.v || !E.c) return;
+    var lab = document.createElement('label');
+    lab.style.cssText = 'display:flex;flex-direction:row;align-items:center;gap:.35rem;font-size:.76rem;margin-top:.35rem;cursor:pointer;' +
+      'text-transform:none;letter-spacing:0;font-weight:500;white-space:nowrap;';
+    lab.title = 'Marcado: as listas de vencimento (vendida e comprada) incluem também os semanais (W) da cadeia do ativo. Desmarcado: só os mensais (M)';
+    lab.innerHTML = '<input type="checkbox" id="' + E.cfg.v + '-sem" style="width:auto;margin:0;flex:0 0 auto;"> + semanais';
+    E.v.parentNode.appendChild(lab);
+    E.v.addEventListener('change', function() { fytVpComprada(op); });
+    document.getElementById(E.cfg.v + '-sem').addEventListener('change', function() { fytVpPreenche(op); });
+    fytVpPreenche(op);
+  });
+  function fytVpTicker() {
+    Object.keys(FYT_VP).forEach(function(op) { var E = fytVpEl(op); if (E.sem && E.sem.checked) fytVpPreenche(op); });
+  }
+  elTicker.addEventListener('change', fytVpTicker); elTickerL.addEventListener('change', fytVpTicker);
+  function fytVencQS(op) {
+    if (!FYT_VP[op]) return '';
+    var E = fytVpEl(op);
+    return '&venc_v=' + encodeURIComponent(E.v.value) + '&venc_c=' + encodeURIComponent(E.c.value) + (E.sem && E.sem.checked ? '&semanais=1' : '');
+  }
 
   // ── Busca (só no clique do botão) ─────────────────────────────────────
   function tickerAtual() {
@@ -2706,7 +2817,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       url = '/api/fyt-booster/' + encodeURIComponent(currentTicker) + '?' + q.toString();
     }
 
-    url += fytMidQS();
+    url += fytMidQS() + fytVencQS(estrutura);
     loading.style.display = 'block';
     errBox.style.display  = 'none';
     hintBox.style.display = 'none';

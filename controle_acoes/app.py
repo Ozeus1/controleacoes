@@ -17907,15 +17907,22 @@ def _mannerheim_calc(ticker, args):
             # Quantas THLs o premio da descoberta financia sem desembolso
             # (Calendar Line: com um pequeno investimento de até invest_max)
             n_thl = (v_bid + invest_max) / custo_thl
-            if n_thl < 1:
-                continue
-            n_int = int(n_thl + 1e-9)
+            acima_inv = False
             if cal_line:
+                # Calendar Line lista TODOS os strikes da faixa: N = THLs que o prêmio paga (mais o investimento máx.);
+                # se nem 1 THL é paga, mostra 1 THL com o investimento necessário (marcada como acima do máximo)
+                n_int = int(n_thl + 1e-9)
+                if n_int < 1:
+                    n_int, acima_inv = 1, True
                 n_thl = v_bid / custo_thl                   # proporção exata pelo prêmio (sem o investimento)
                 if min_thl is not None and n_int < min_thl:
                     continue
-            elif min_thl is not None and n_thl < min_thl:
-                continue
+            else:
+                if n_thl < 1:
+                    continue
+                n_int = int(n_thl)
+                if min_thl is not None and n_thl < min_thl:
+                    continue
 
             # Financeiro com a quantidade inteira de THLs (o que de fato se
             # monta na pratica) e com a fracionaria (proporcao exata)
@@ -17950,6 +17957,7 @@ def _mannerheim_calc(ticker, args):
                 'fin_ultimo':    (round(n_int * (tl_row['close'] - tc_row['close']) - v_row['close'], 2)
                                   if min(tl_row['close'], tc_row['close'], v_row['close']) >= 0.05 else None),
                 'is_credito':    fin_int < -0.005,
+                'acima_inv':     acima_inv,
                 'exp_c':         exp_c, 'dc_c': dc_c,
                 'liq':           liq,
             })
@@ -17970,7 +17978,7 @@ def _mannerheim_calc(ticker, args):
     # essas linhas para o topo e descaracterizaria a operacao. Elas continuam
     # na tabela (dentro da faixa de strike escolhida), mas abaixo das ATM.
     rows.sort(key=lambda x: (abs(x['strike_dist']), -x['n_thl'], -x['liq']))
-    rows = _fyt_diversify(rows, lambda x: (x['strike'], x['exp_c']), per_key=1, limit=60)
+    rows = _fyt_diversify(rows, lambda x: (x['strike'], x['exp_c']), per_key=1, limit=(200 if cal_line else 60))
 
     return jsonify({
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change,
@@ -17993,8 +18001,9 @@ def api_fyt_calendar_line(ticker):
     Bull = vende PUT + N THLs de CALL (viés de alta); Bear = vende CALL + N THLs de PUT (viés de baixa).
     O vencimento da vendida (a descoberto e perna curta das THLs) é escolhido (data); o da comprada (perna longa das THLs) é
     fixo: o N-ésimo vencimento MENSAL depois do da vendida (meses_c, padrão 3).
-    O prêmio tem de zerar o custo das THLs ou deixar um pequeno investimento: N × custo da THL − prêmio ≤ invest_max
-    (R$ por opção vendida). Parâmetros: tipo=bull|bear · venc (ou venc_v) = vencimento da vendida (+ semanais=1) · meses_c=1..12 · invest_max (R$) ·
+    Lista TODOS os strikes da faixa (k_min/k_max), em ordem de strike: em cada um, a venda da PUT/CALL e o uso do crédito
+    para comprar N THLs no mesmo strike. N = maior nº inteiro de THLs com N × custo da THL − prêmio ≤ invest_max (R$ por
+    opção vendida); se nem 1 THL é paga, mostra 1 THL com o investimento necessário (acima_inv = true). Parâmetros: tipo=bull|bear · venc (ou venc_v) = vencimento da vendida (+ semanais=1) · meses_c=1..12 · invest_max (R$) ·
     min_thl (mínimo de THLs por vendida) · k_min/k_max (faixa de strikes). Usa o núcleo da Linha de Mannerheim."""
     ticker = ticker.strip().upper()
 
@@ -18035,6 +18044,7 @@ def api_fyt_calendar_line(ticker):
         if k_max < k_min:
             k_min, k_max = k_max, k_min
         dados['rows'] = [r for r in dados.get('rows', []) if k_min - 0.004 <= r['strike'] <= k_max + 0.004]
+    dados['rows'].sort(key=lambda r: r['strike'])
     dados['total'] = len(dados['rows'])
     dados['cl_tipo'] = tipo
     return jsonify(dados)

@@ -312,7 +312,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <input type="number" id="fyt-ln-off" min="1" max="12" step="1" value="3">
       </div>
       <div class="fyt-campo">
-        <label for="fyt-ln-inv" title="Investimento máximo (R$ por opção vendida): o prêmio da vendida tem de zerar o custo das THLs ou deixar, no máximo, esse valor a pagar. 0 = só montagens que se pagam (crédito ou zero)">Investimento máx. (R$)</label>
+        <label for="fyt-ln-inv" title="Investimento máximo (R$ por opção vendida): define quantas THLs se montam (N × custo da THL − prêmio ≤ esse valor). 0 = só as que o prêmio paga. Se nem 1 THL cabe, a linha mostra 1 THL marcada como acima do máx.">Investimento máx. (R$)</label>
         <input type="number" id="fyt-ln-inv" min="0" step="0.01" placeholder="0 = zero ou crédito">
       </div>
       <div class="fyt-campo">
@@ -1762,14 +1762,14 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <li><strong style="color:#f87171;">Bear:</strong> vende <strong>1 CALL ATM</strong> + compra N THLs de <strong>PUT</strong> (viés de baixa ou lateral).</li>
       </ul>
       <p>O <strong>vencimento da vendida</strong> vale para a opção vendida e para a perna curta das THLs. A perna longa das THLs (a <strong>comprada</strong>) é <strong>fixa</strong>: o 3º vencimento mensal depois do da vendida — esse número de meses pode ser alterado no filtro.</p>
-      <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>📐 Quantas THLs:</strong> N é o maior número inteiro de THLs em que <em>N × custo da THL − prêmio da vendida ≤ investimento máx.</em> Com investimento 0, só entram montagens que se pagam sozinhas (crédito ou zero).</div>
+      <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>📐 Todos os strikes da faixa:</strong> a tabela lista, em cada strike, a venda da PUT/CALL e o uso do crédito para comprar THLs no mesmo strike. N é o maior número inteiro de THLs em que <em>N × custo da THL − prêmio da vendida ≤ investimento máx.</em> Se nem 1 THL é paga pelo prêmio, a linha mostra 1 THL com o investimento necessário e a marca <em>acima do máx.</em></div>
     </div>
     <div class="fyt-apane" data-p="filtros">
       <h5>🎛️ Filtros e colunas</h5>
       <ul>
         <li><strong>Tipo:</strong> Bull (vende PUT, THLs de CALL) ou Bear (vende CALL, THLs de PUT).</li>
         <li><strong>Comprada: meses após a vendida:</strong> a perna longa das THLs vence no N-ésimo vencimento mensal depois do da vendida (padrão 3).</li>
-        <li><strong>Investimento máx. (R$):</strong> valor máximo a pagar, por opção vendida, depois de descontar o prêmio. O sugerido é ~0,2% do preço do ativo.</li>
+        <li><strong>Investimento máx. (R$):</strong> valor máximo a pagar, por opção vendida, depois de descontar o prêmio (define quantas THLs se montam). O sugerido é ~0,2% do preço do ativo. Linhas que passam do máximo ficam marcadas.</li>
         <li><strong>Mín. THLs:</strong> quantidade mínima de THLs por opção vendida.</li>
         <li><strong>Colunas:</strong> opção vendida, THL (compra o longo / vende o curto), custo de 1 THL, THLs que se montam e o <strong>financeiro</strong> (crédito, zero ou investimento).</li>
         <li>Clique numa linha para ver o detalhamento, abrir a simulação, o SimFlex ou exportar para o Pnt.</li>
@@ -4435,7 +4435,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   function clFin(r) {          // financeiro por opção vendida: crédito, zero ou investimento
     if (r.is_credito) return {t: 'crédito ' + brl(Math.abs(r.financeiro)), c: 'cred'};
     if (Math.abs(r.financeiro) < 0.005) return {t: 'zero', c: 'cred'};
-    return {t: 'invest. ' + brl(r.financeiro), c: 'deb'};
+    return {t: 'invest. ' + brl(r.financeiro) + (r.acima_inv ? ' · acima do máx.' : ''), c: 'deb'};
   }
   function renderCalLine(d) {
     lastData = d;
@@ -4445,7 +4445,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
     if (!d.rows || !d.rows.length) {
       results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma montagem atende aos filtros. ' +
-        'Aumente o investimento máximo, reduza o mínimo de THLs, amplie a faixa de strikes ou troque os vencimentos.</div>';
+        'Reduza o mínimo de THLs, amplie a faixa de strikes ou troque o vencimento da vendida / os meses da comprada.</div>';
       return;
     }
     var bull = d.cl_tipo !== 'bear';
@@ -4462,12 +4462,15 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="Opção vendida a descoberto (venc. vendida)">Vendida ' + d.tipo_vendida + '</th><th title="Bid × ask da vendida">Boca vend.</th>' +
       '<th title="Composição da THL: compra o vencimento longo, vende o curto">THL (' + d.tipo_thl + ')</th>' +
       '<th title="Custo unitário de 1 THL (longa − curta)">Custo THL</th>' +
-      '<th title="THLs que se montam: maior número inteiro que o prêmio da vendida paga, mais o investimento máximo">THLs</th>' +
-      '<th title="N × custo da THL − prêmio da vendida, por opção vendida. Crédito/zero = se paga; investimento = valor a pagar">Financeiro</th>' +
+      '<th title="THLs que se montam: maior número inteiro que o prêmio da vendida paga (mais o investimento máx.). Se nem 1 THL é paga, mostra 1 THL">THLs</th>' +
+      '<th title="N × custo da THL − prêmio da vendida, por opção vendida. Crédito/zero = se paga; investimento = valor a pagar (marcado se passa do máximo)">Financeiro</th>' +
       '</tr></thead><tbody>';
+    var marcou = false;
     d.rows.forEach(function(r, i) {
       var atm = Math.abs(r.strike_dist) <= 1.0, f = clFin(r);
-      h += '<tr data-i="' + i + '" title="Clique para ver o detalhamento">' +
+      var sep = (!marcou && r.strike > d.spot) ? 'border-top:2px solid #e2e8f0;' : '';
+      if (sep) marcou = true;
+      h += '<tr data-i="' + i + '" style="' + sep + '" title="Clique para ver o detalhamento">' +
         '<td><strong style="' + (atm ? 'color:#a78bfa;' : '') + '">' + brl(r.strike) + '</strong><br><span style="font-size:.72rem;color:var(--text-secondary);">' + pct(r.strike_dist) + (atm ? ' · ATM' : '') + '</span></td>' +
         '<td><span class="fyt-badge sell">−1× ' + r.vend_symbol + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(r.vend_px) + '</span></td>' +
         '<td>' + bocaCel(r.vend_bid, r.vend_ask, r.vend_src) + '</td>' +

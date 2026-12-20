@@ -16159,9 +16159,11 @@ def api_fyt_thl_cal(ticker):
     lado a lado para CALL e PUT em cada strike. UT (Unidade Temporal) = custo líquido ÷ tempo: por dia útil na
     THL padrão (compra até +11 meses) e por mês de rolagem possível na Perene (+12 meses ou mais).
     Parâmetros: exp_v=0..1 · off_c=1..20 (meses do vencimento da comprada depois da vendida) · max_ut (vazio = todas) ·
-    k_min/k_max (faixa de strikes) · tipo=normal|dual.
+    k_min/k_max (faixa de strikes) · tipo=normal|dual|put.
     Dual: a THL de CALL (vende a curta, compra a longa) + venda de PUTs no vencimento CURTO e no MESMO strike, em 10% da
-    quantidade de CALLs vendidas. Valores por CALL: custo_dual = custo da THL − 0,10 × prêmio da PUT."""
+    quantidade de CALLs vendidas. Valores por CALL: custo_dual = custo da THL − 0,10 × prêmio da PUT.
+    Put: calendário de PUT 2×1 — vende 2× a PUT do vencimento CURTO e compra 1× (o lote) a PUT de MESMO strike do
+    vencimento da comprada. Valores por PUT comprada: custo_put = ask da longa − 2 × bid da curta (negativo = crédito)."""
     ticker = ticker.strip().upper()
     usar_brapi = request.args.get('source') == 'brapi'
     token = None
@@ -16189,7 +16191,10 @@ def api_fyt_thl_cal(ticker):
 
     exp_v_i = _iarg('exp_v', 0, 0, 1)
     off_c = _iarg('off_c', 1, 1, 24)
-    dual = (request.args.get('tipo') or '').strip().lower() == 'dual'
+    tipo = (request.args.get('tipo') or '').strip().lower()
+    tipo = tipo if tipo in ('dual', 'put') else 'normal'
+    dual = tipo == 'dual'
+    PUT_X = 2                                          # Put: PUTs curtas vendidas por PUT longa comprada
     PUT_RATIO = 0.10                                   # Dual: PUTs vendidas = 10% das CALLs vendidas
     max_ut = _num('max_ut', None)
     k_min = _num('k_min', spot * 0.9)
@@ -16297,7 +16302,7 @@ def api_fyt_thl_cal(ticker):
                 continue
             custo = round(el['ask'] - es['bid'], 2)               # > 0 débito · < 0 crédito
             ut = round(custo / divisor, 4)
-            if max_ut is not None and ut > max_ut + 1e-9 and not dual:   # Dual: filtra pela UT com a PUT (abaixo)
+            if max_ut is not None and ut > max_ut + 1e-9 and tipo == 'normal':   # Dual/Put: filtra pela UT final (abaixo)
                 continue
             c_s, c_l = cs[k]['close'], ls[k]['close']
             out[k] = {
@@ -16333,15 +16338,36 @@ def api_fyt_thl_cal(ticker):
                            if (x['ultimo'] is not None and pv['close'] >= 0.05) else None),
                 'src': 'ultimo' if (x['src'] == 'ultimo' or ep['src'] == 'ultimo') else 'book',
             })
+    if tipo == 'put':
+        # Calendário de PUT 2×1: −2 PUT curta (bid) · +1 PUT longa (ask), mesmo strike; valores por PUT comprada
+        cside = {}
+        for k in list(pside):
+            x = pside[k]
+            custo_r = round(x['buy_px'] - PUT_X * x['sell_px'], 4)
+            ut_r = round(custo_r / divisor, 4)
+            if max_ut is not None and ut_r > max_ut + 1e-9:
+                del pside[k]
+                continue
+            c_s, c_l = puts[exp_v][k]['close'], puts[exp_c][k]['close']
+            x.update({
+                'custo_thl': x['custo'], 'ut_thl': x['ut'], 'custo': custo_r, 'ut': ut_r,
+                'ultimo': round(c_l - PUT_X * c_s, 4) if (c_l >= 0.05 and c_s >= 0.05) else None,
+                # Abaixo do strike fica 1 PUT vendida descoberta: equilíbrio conservador (sem o valor-tempo da longa)
+                'be_baixo': round(k + custo_r, 2) if custo_r < 0 else None,
+            })
     rows = []
     for k in sorted(set(cside) | set(pside)):
         rows.append({'strike': k, 'k_dist': round((k - spot) / spot * 100, 1), 'call': cside.get(k), 'put': pside.get(k)})
+    if rows:
+        k_atm = min(rows, key=lambda r: abs(r['strike'] - spot))['strike']
+        for r in rows:
+            r['atm'] = r['strike'] == k_atm
     return jsonify({
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'market_open': market_open,
         'expirations': exps_out, 'exp_v': exp_v, 'exp_c': exp_c,
         'dc_v': max((dv - today).days, 1), 'dc_c': max((dcc - today).days, 1),
         'du': du, 'meses': meses, 'perene': perene, 'unid': unid,
-        'tipo': 'dual' if dual else 'normal', 'put_ratio': PUT_RATIO if dual else None,
+        'tipo': tipo, 'put_ratio': PUT_RATIO if dual else None, 'put_x': PUT_X if tipo == 'put' else None,
         'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
     })
 

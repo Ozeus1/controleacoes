@@ -17681,6 +17681,10 @@ def _mannerheim_calc(ticker, args):
             min_thl = float(min_thl_raw.replace(',', '.'))
         except ValueError:
             min_thl = None
+    # Calendar Line (cal_line=1): mesma montagem, mas o financeiro pode ser um pequeno INVESTIMENTO (até invest_max R$ por
+    # opção vendida): N = maior nº inteiro de THLs com N × custo da THL − prêmio da vendida ≤ invest_max
+    cal_line = str(args.get('cal_line') or '') == '1'
+    invest_max = max(_num('invest_max', 0.0), 0.0) if cal_line else 0.0
 
     # ── Cadeia ───────────────────────────────────────────────────────────
     if usar_brapi:
@@ -17879,16 +17883,21 @@ def _mannerheim_calc(ticker, args):
                 continue
 
             # Quantas THLs o premio da descoberta financia sem desembolso
-            n_thl = v_bid / custo_thl
+            # (Calendar Line: com um pequeno investimento de até invest_max)
+            n_thl = (v_bid + invest_max) / custo_thl
             if n_thl < 1:
                 continue
-            if min_thl is not None and n_thl < min_thl:
+            n_int = int(n_thl + 1e-9)
+            if cal_line:
+                n_thl = v_bid / custo_thl                   # proporção exata pelo prêmio (sem o investimento)
+                if min_thl is not None and n_int < min_thl:
+                    continue
+            elif min_thl is not None and n_thl < min_thl:
                 continue
 
             # Financeiro com a quantidade inteira de THLs (o que de fato se
             # monta na pratica) e com a fracionaria (proporcao exata)
-            n_int = int(n_thl)
-            fin_int = round(n_int * custo_thl - v_bid, 2)   # <=0 => credito
+            fin_int = round(n_int * custo_thl - v_bid, 2)   # <=0 => credito (Calendar Line: > 0 = investimento)
 
             liq = min(v_row.get('vol_fin') or 0, tc_row.get('vol_fin') or 0,
                       tl_row.get('vol_fin') or 0)
@@ -17949,10 +17958,59 @@ def _mannerheim_calc(ticker, args):
         'exp_v': exp_v, 'dc_v': dc_v,
         'exp_c': (None if exp_c_all else monthlies[exp_c_candidates[0]]),
         'exp_c_all': exp_c_all,
-        'strike_pct': strike_pct, 'min_thl': min_thl,
+        'strike_pct': strike_pct, 'min_thl': min_thl, 'invest_max': invest_max if cal_line else None,
         'rows': rows, 'total': len(rows),
         'source': 'brapi' if usar_brapi else 'oplab',
     })
+
+@app.route('/api/fyt-calendar-line/<ticker>')
+@login_required
+def api_fyt_calendar_line(ticker):
+    """Calendar Line: vende 1 opção ATM a descoberto e usa o prêmio para comprar N THLs (calendários de mesmo strike) ATM.
+    Bull = vende PUT + N THLs de CALL (viés de alta); Bear = vende CALL + N THLs de PUT (viés de baixa).
+    O vencimento da vendida (a descoberto e perna curta das THLs) e o da comprada (perna longa das THLs) são os da THL.
+    O prêmio tem de zerar o custo das THLs ou deixar um pequeno investimento: N × custo da THL − prêmio ≤ invest_max
+    (R$ por opção vendida). Parâmetros: tipo=bull|bear · exp_v/off_c ou venc_v/venc_c (+ semanais=1) · invest_max (R$) ·
+    min_thl (mínimo de THLs por vendida) · k_min/k_max (faixa de strikes). Usa o núcleo da Linha de Mannerheim."""
+    ticker = ticker.strip().upper()
+
+    def _f(name):
+        try:
+            raw = (request.args.get(name) or '').strip()
+            return float(raw.replace(',', '.')) if raw else None
+        except ValueError:
+            return None
+
+    tipo = 'bear' if (request.args.get('tipo') or '').strip().lower() == 'bear' else 'bull'
+    try:
+        exp_v = min(max(int(request.args.get('exp_v', 0)), 0), 1)
+        off_c = min(max(int(request.args.get('off_c', 1)), 1), 3)
+    except (TypeError, ValueError):
+        exp_v, off_c = 0, 1
+    inv = _f('invest_max')
+    inv = 0.0 if inv is None else max(inv, 0.0)
+    base_args = {'exp_v': str(exp_v), 'exp_c': str(exp_v + off_c), 'strike_pct': '20',
+                 'tipo': 'put' if tipo == 'bull' else 'call', 'cal_line': '1', 'invest_max': str(inv),
+                 'min_thl': request.args.get('min_thl') or '', 'source': request.args.get('source') or '',
+                 'venc_v': request.args.get('venc_v') or '', 'venc_c': request.args.get('venc_c') or '',
+                 'semanais': request.args.get('semanais') or ''}
+    resp = _mannerheim_calc(ticker, base_args)
+    status = 200
+    if isinstance(resp, tuple):
+        resp, status = resp[0], resp[1]
+    dados = resp.get_json() or {}
+    if status != 200 or dados.get('error'):
+        return jsonify({'error': dados.get('error') or 'Erro ao buscar a Calendar Line.',
+                        'expirations': dados.get('expirations')}), (status if status != 200 else 404)
+    k_min, k_max = _f('k_min'), _f('k_max')
+    if k_min is not None and k_max is not None:
+        if k_max < k_min:
+            k_min, k_max = k_max, k_min
+        dados['rows'] = [r for r in dados.get('rows', []) if k_min - 0.004 <= r['strike'] <= k_max + 0.004]
+    dados['total'] = len(dados['rows'])
+    dados['cl_tipo'] = tipo
+    return jsonify(dados)
+
 
 @app.route('/api/fyt-mannerheim-esp/<ticker>')
 @login_required

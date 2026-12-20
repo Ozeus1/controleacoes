@@ -122,7 +122,6 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       <button class="ba-obtn" data-op="bull_straddle_ha">🐂⚖️ Bull Straddle / HA</button>
       <button class="ba-obtn" data-op="bear_straddle_ha">🐻⚖️ Bear Straddle / HA</button>
       <button class="ba-obtn" data-op="straddle_ha_dual">⚖️🛡️ Straddle HA Dual</button>
-      <button class="ba-obtn" data-op="straddle_long_put">⚖️📉 Straddle Long Put</button>
     </div>
     <div class="ba-cat">
       <div class="ba-cat-lbl">🦁 Leão</div>
@@ -303,7 +302,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   var currentTicker = '';
   // estruturas de dois vencimentos (curto → longo): mostram o seletor de vencimento curto
   var BA_CAL_OPS = ['calendar_spread', 'diagonal_spread', 'double_diagonal', 'short_call_calendar', 'straddle_strangle_swap',
-    'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'straddle_long_put', 'booster_leao_call', 'booster_leao_put',
+    'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'booster_leao_call', 'booster_leao_put',
     'assimetric_wings', 'neutral_calendar', 'double_calendar', 'pmcc', 'bull_calendar', 'pmcp', 'bear_calendar',
     'strangle_cobertura_cal'];
   function baEhCal() { return BA_CAL_OPS.indexOf(currentOp) >= 0; }
@@ -379,7 +378,6 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     short_call_calendar: '📅🔄 Short Call Calendar (do livro) — compra CALL curta ATM + vende CALL longa ATM (mesmo strike), montado no crédito; lucra com movimento BRUSCO em qualquer direção · estimado por BS',
     bull_straddle_ha: '🐂⚖️ Bull Straddle / HA — vende straddle curto ATM + compra 2 CALLs em vencimento posterior, 1 strike acima; alta/lateral com convexidade · estimado por BS',
     strangle_cobertura_cal: '🛡️📅 Straddle Short Put — vende 1 CALL + 1 PUT ATM (mesmo strike) no próximo mensal (e no mensal seguinte) e usa o crédito para comprar 1 PUT ATM do vencimento MAIS LONGO que tenha negociação e que o crédito pague; montagem a crédito ou zero, NUNCA débito; risco ilimitado na alta (CALL vendida) · estimado por BS no venc. curto',
-    straddle_long_put: '⚖️📉 Straddle Long Put (SLP) — vende CALL + PUT no mesmo strike (venc. curto) + compra 1 PUT no mesmo strike em venc. posterior; lateral/proteção de baixa; PUT longa = lastro reutilizável · estimado por BS',
     straddle_ha_dual: '⚖️🛡️ Straddle HA Dual — −5 CALL −5 PUT (curto) + 6 CALL acima + 6 PUT abaixo (venc. posterior); cada HA ≈ ZCC (1 curta : 1,5 longa); lateral + movimento forte · estimado por BS',
     bear_straddle_ha: '🐻⚖️ Bear Straddle / HA — vende straddle curto ATM + compra 2 PUTs em vencimento posterior, 1 strike abaixo; baixa/lateral com convexidade · estimado por BS',
     straddle_strangle_swap: '🔀 Long Straddle-Strangle Swap (do livro) — vende straddle curto ATM + compra strangle longo OTM (2 diagonais); neutra, lucra com o Theta das curtas · estimado por BS'
@@ -891,7 +889,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       p[f === 'c' ? 'cp2' : f + 'p'] = l.px || 0;
     });
     p.livre_legs = spec.join('|');
-    // Vencimento de cada perna (operações com 2 vencimentos: HA, SLP, calendários…)
+    // Vencimento de cada perna (operações com 2 vencimentos: HA, Straddle Short Put, calendários…)
     if (ordem.some(function(l) { return l.exp; })) {
       p.livre_exps = ordem.map(function(l) { return l.tp === 'STOCK' ? '' : (l.exp || ''); }).join('|');
     }
@@ -1071,6 +1069,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
 
   // Pré-seleção de operação via URL (?op=...) — usado pela Ajuda de Operações
   var qOp = new URLSearchParams(location.search).get('op');
+  if (qOp === 'straddle_long_put') qOp = 'strangle_cobertura_cal';   // busca antiga unificada
   if (qOp && OP_TITLES[qOp]) {
     currentOp = qOp;
     document.querySelectorAll('.ba-obtn').forEach(function(x) {

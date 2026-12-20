@@ -770,25 +770,15 @@ var OPS=[
  man:['No centro: capturar theta do straddle; perto do vencimento curto, rolar CALL e PUT centrais','Manter as opções longas dos HAs como lastro estrutural; não desmontar o HA só porque uma ponta começou a se mover','Alta forte: CALLs compradas > vendidas, delta líquido positivo; queda forte: PUTs compradas > vendidas, delta líquido negativo','Saída: realizar o straddle com boa parte do extrínseco capturado; realizar parcial/totalmente o HA em movimento forte; avaliar o P&L da estrutura completa, não cada perna','Atenção: não é sem risco — os dois vales (K−Δ < S < K e K < S < K+Δ) podem gerar perdas relevantes antes de os HAs dominarem; distância dos strikes e custo do hedge são decisivos'],
  busca:B(BA,'straddle_ha_dual')},
 {cat:'cat-cal',nome:'Straddle Short Put',cen:'lateral',tipo:'credito',
- alias:['strangle_cobertura_cal','straddle short put','straddle com put longa'],
+ alias:['strangle_cobertura_cal','straddle_long_put','straddle short put','straddle long put','slp','straddle com put longa'],
  tags:['VENDE CALL + PUT ATM (CURTO)','COMPRA PUT ATM NO VENC. MAIS LONGO','NUNCA DÉBITO'],
  cal:true,dcS:27,dcL:153,iv:0.20,
  legs:[{t:'C',q:-1,K:100,p:3.7},{t:'P',q:-1,K:100,p:2.5},{t:'P',q:1,K:97,p:3.9,long:true}],
  mont:'Vende 1 CALL e 1 PUT ATM (mesmo strike) no vencimento curto e usa o crédito para comprar 1 PUT ATM do vencimento MAIS LONGO que tenha negociação e que esse crédito consiga pagar. Ex. BOVA11 = 162,53: −C162 e −P162 Jan (5,95 + 4,01) e +P157 Mai (6,25) → crédito de 3,71. A montagem sai a crédito ou zero, nunca a débito.',
  cenario:'Lateral: o straddle curto perde valor com o tempo e o lucro máximo aparece no strike vendido, no vencimento curto. Na queda, a PUT longa compensa a PUT vendida e limita a perda. Na alta, a CALL vendida fica descoberta: a perda cresce sem limite.',
  sel:['Vendidas: CALL e PUT no MESMO strike, um dos dois strikes que cercam o spot, no próximo mensal (e no mensal seguinte) ou no vencimento curto escolhido','Comprada: PUT com strike o mais perto possível do ATM (até 5% do spot), no vencimento mais longo com último negócio e preço não abaixo do intrínseco','Regra: crédito da CALL + PUT vendidas ≥ custo da PUT comprada (sem débito)','Ordenado pelo vencimento da PUT mais longo, depois pela PUT mais perto do ATM e pelo maior crédito','Lucro e perda estimados por Black-Scholes no vencimento curto (a PUT longa é reprecificada)'],
- man:['Perto do vencimento curto: rolar o straddle vendido para o mensal seguinte e manter a PUT longa como lastro','Alta forte: a CALL vendida é o risco (descoberta); recomprar, rolar para cima ou cobrir com ações','Queda: rolar a PUT curta e manter a PUT longa, que segura a perda','Acompanhar o resultado global: créditos acumulados dos straddles − custo da PUT longa'],
- busca:B(BA,'strangle_cobertura_cal')},
-{cat:'cat-cal',nome:'Straddle Long Put (SLP)',cen:'lateral',tipo:'credito',
- alias:['straddle_long_put'],
- tags:['LATERAL / PROTEÇÃO DE BAIXA','Θ A FAVOR + PUT LONGA'],
- cal:true,dcS:30,dcL:90,iv:0.30,
- legs:[{t:'C',q:-1,K:100,p:3.2},{t:'P',q:-1,K:100,p:3.4},{t:'P',q:1,K:100,p:5.4,long:true}],
- mont:'Vende um straddle no vencimento curto e compra 1 PUT no MESMO strike com vencimento mais longo: −C_K(T1) − P_K(T1) + P_K(T2), T2 > T1. Proporção 1 CALL vendida : 1 PUT vendida : 1 PUT comprada. Ex. BOVA11 = 184: −C184 Out −P184 Out +P184 Dez. O bloco −P184 Out + P184 Dez é uma calendar de PUT; a CALL vendida pode ser coberta se houver ações/ETF. Diferente do Bear HA (2 PUTs abaixo do strike): aqui é 1 PUT no mesmo strike e prazo maior.',
- cenario:'Lateral, levemente baixista, ou carteira em que se quer proteção contra queda: junta venda de theta curto com proteção de prazo mais longo. Na queda, a PUT curta vira uma calendar protegida pela PUT longa (que ainda vale mais que o intrínseco pelo tempo restante).',
- sel:['Strike: CALL vendida = PUT vendida = PUT comprada, ATM ou muito próximo do spot','Straddle vendido: ~20–40 DTE · PUT longa: ~60–120 DTE (mais de uma rolagem com o mesmo hedge)','Financeiro líquido = prêmio CALL curta + prêmio PUT curta − custo da PUT longa (ex.: 3,20 + 3,40 − 5,40 = +1,20)','O ponto é o straddle curto financiar boa parte ou toda a PUT longa, não só receber crédito'],
- man:['Rolar só o straddle (−C/−P do Out para Nov, Dez…), mantendo a PUT longa como lastro reutilizável','Acompanhar o resultado GLOBAL: créditos acumulados dos straddles − custo da PUT longa ± resultado das rolagens (ex.: 6 + 1,20 + 0,90 − 5 = +3,10)','Queda: CALL curta perde valor; rolar a PUT curta e manter a PUT longa em vez de desmontar a proteção','Alta: PUT curta vira pó e a longa perde valor; o risco passa à CALL vendida — coberta, aceitar entrega ou rolar para frente/acima; descoberta exige manejo cuidadoso','Saída: theta já capturado, PUT longa perto do vencimento (renovar antes: ela perde a vantagem de ter mais tempo), meta atingida, mudança de regime ou PUT longa muito valorizada (vender e encerrar tudo)','Atenção: a PUT longa NÃO protege a CALL vendida numa alta forte — o SLP protege principalmente a queda'],
- busca:B(BA,'straddle_long_put')}
+ man:['Perto do vencimento curto: rolar o straddle vendido para o mensal seguinte e manter a PUT longa como lastro','Alta forte: a CALL vendida é o risco (descoberta); recomprar, rolar para cima ou cobrir com ações','Queda: rolar a PUT curta e manter a PUT longa, que segura a perda','Acompanhar o resultado GLOBAL: créditos acumulados dos straddles − custo da PUT longa ± resultado das rolagens (ex.: 6 + 1,20 + 0,90 − 5 = +3,10)','Saída: theta já capturado, PUT longa perto do vencimento (renovar antes: ela perde a vantagem de ter mais tempo) ou meta atingida','Atenção: a PUT longa NÃO protege a CALL vendida numa alta forte — a estrutura protege principalmente a queda'],
+ busca:B(BA,'strangle_cobertura_cal')}
 ];
 
 /* ── Render ── */
@@ -838,7 +828,7 @@ var VI_BY_OP={
   booster:'alta',
   vaca_travada:'alta', vaca_tradicional:'alta', vaca_revertida:'neutra',
   boi_coberto:'neutra', vaca_put:'alta',
-  strap:'baixa', strip:'baixa', guts_long:'baixa', guts_short:'alta', strangle_itm:'alta', monster_slide:'neutra', strangle_cobertura:'baixa', booster_leao_call:'alta', booster_leao_put:'baixa', assimetric_wings:'neutra', broken_wings_short_put:'neutra', broken_wings_short_call:'neutra', bull_straddle_ha:'alta', straddle_ha_dual:'alta', straddle_long_put:'alta', bear_straddle_ha:'alta',
+  strap:'baixa', strip:'baixa', guts_long:'baixa', guts_short:'alta', strangle_itm:'alta', monster_slide:'neutra', strangle_cobertura:'baixa', booster_leao_call:'alta', booster_leao_put:'baixa', assimetric_wings:'neutra', broken_wings_short_put:'neutra', broken_wings_short_call:'neutra', bull_straddle_ha:'alta', straddle_ha_dual:'alta', bear_straddle_ha:'alta',
   box_spread:'neutra', box3:'neutra', box4:'neutra',
   acao_sintetica:'neutra', short_sintetico:'neutra', risk_reversal:'neutra',
   synthetic_straddle:'baixa', fence:'baixa', fence_alavancada:'baixa', seagull_alavancada:'alta',

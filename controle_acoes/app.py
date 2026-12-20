@@ -17999,11 +17999,13 @@ def _mannerheim_calc(ticker, args):
 def api_fyt_calendar_line(ticker):
     """Calendar Line: vende 1 opção ATM a descoberto e usa o prêmio para comprar N THLs (calendários de mesmo strike) ATM.
     Bull = vende PUT + N THLs de CALL (viés de alta); Bear = vende CALL + N THLs de PUT (viés de baixa).
+    Dual = as duas estratégias na mesma montagem, no mesmo strike: vende 1 PUT + 1 CALL; o crédito da PUT paga N THLs de
+    CALL (Bull) e o da CALL paga M THLs de PUT (Bear); o financeiro é a soma das duas.
     O vencimento da vendida (a descoberto e perna curta das THLs) é escolhido (data); o da comprada (perna longa das THLs) é
     fixo: o N-ésimo vencimento MENSAL depois do da vendida (meses_c, padrão 3).
     Lista TODOS os strikes da faixa (k_min/k_max), em ordem de strike: em cada um, a venda da PUT/CALL e o uso do crédito
     para comprar N THLs no mesmo strike. N = maior nº inteiro de THLs com N × custo da THL − prêmio ≤ invest_max (R$ por
-    opção vendida); se nem 1 THL é paga, mostra 1 THL com o investimento necessário (acima_inv = true). Parâmetros: tipo=bull|bear · venc (ou venc_v) = vencimento da vendida (+ semanais=1) · meses_c=1..12 · invest_max (R$) ·
+    opção vendida); se nem 1 THL é paga, mostra 1 THL com o investimento necessário (acima_inv = true). Parâmetros: tipo=bull|bear|dual · venc (ou venc_v) = vencimento da vendida (+ semanais=1) · meses_c=1..12 · invest_max (R$) ·
     min_thl (mínimo de THLs por vendida) · k_min/k_max (faixa de strikes). Usa o núcleo da Linha de Mannerheim."""
     ticker = ticker.strip().upper()
 
@@ -18014,7 +18016,8 @@ def api_fyt_calendar_line(ticker):
         except ValueError:
             return None
 
-    tipo = 'bear' if (request.args.get('tipo') or '').strip().lower() == 'bear' else 'bull'
+    _t = (request.args.get('tipo') or '').strip().lower()
+    tipo = _t if _t in ('bear', 'dual') else 'bull'
     try:
         exp_v = min(max(int(request.args.get('exp_v', 0)), 0), 1)
         off_c = min(max(int(request.args.get('off_c', 1)), 1), 3)
@@ -18031,14 +18034,39 @@ def api_fyt_calendar_line(ticker):
                  'tipo': 'put' if tipo == 'bull' else 'call', 'cal_line': '1', 'invest_max': str(inv),
                  'min_thl': request.args.get('min_thl') or '', 'source': request.args.get('source') or '',
                  'venc_v': venc_v, 'semanais': request.args.get('semanais') or ''}
-    resp = _mannerheim_calc(ticker, base_args)
-    status = 200
-    if isinstance(resp, tuple):
-        resp, status = resp[0], resp[1]
-    dados = resp.get_json() or {}
-    if status != 200 or dados.get('error'):
-        return jsonify({'error': dados.get('error') or 'Erro ao buscar a Calendar Line.',
-                        'expirations': dados.get('expirations')}), (status if status != 200 else 404)
+    def _calc(t):
+        resp = _mannerheim_calc(ticker, {**base_args, 'tipo': t})
+        status = 200
+        if isinstance(resp, tuple):
+            resp, status = resp[0], resp[1]
+        return resp.get_json() or {}, status
+
+    if tipo == 'dual':
+        # Bull (vende PUT, THLs de CALL) e Bear (vende CALL, THLs de PUT) no mesmo strike; cada uma se financia com o seu prêmio
+        parts = {}
+        for chave, t in (('bull', 'put'), ('bear', 'call')):
+            dd, st = _calc(t)
+            if st != 200 or dd.get('error'):
+                return jsonify({'error': dd.get('error') or 'Erro ao buscar a Calendar Line.',
+                                'expirations': dd.get('expirations')}), (st if st != 200 else 404)
+            parts[chave] = dd
+        bear_k = {r['strike']: r for r in parts['bear'].get('rows', [])}
+        rows_d = []
+        for rb in parts['bull'].get('rows', []):
+            rs = bear_k.get(rb['strike'])
+            if not rs:
+                continue
+            fin = round(rb['financeiro'] + rs['financeiro'], 2)
+            rows_d.append({'strike': rb['strike'], 'strike_dist': rb['strike_dist'], 'bull': rb, 'bear': rs,
+                           'n_b': rb['n_thl_int'], 'n_s': rs['n_thl_int'], 'financeiro': fin, 'is_credito': fin < -0.005,
+                           'acima_inv': bool(rb.get('acima_inv') or rs.get('acima_inv')),
+                           'exp_c': rb['exp_c'], 'dc_c': rb['dc_c']})
+        dados = {**parts['bull'], 'rows': rows_d, 'variante': 'dual', 'tipo_vendida': 'PUT + CALL', 'tipo_thl': 'CALL + PUT'}
+    else:
+        dados, status = _calc('put' if tipo == 'bull' else 'call')
+        if status != 200 or dados.get('error'):
+            return jsonify({'error': dados.get('error') or 'Erro ao buscar a Calendar Line.',
+                            'expirations': dados.get('expirations')}), (status if status != 200 else 404)
     k_min, k_max = _f('k_min'), _f('k_max')
     if k_min is not None and k_max is not None:
         if k_max < k_min:

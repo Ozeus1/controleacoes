@@ -300,8 +300,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     <!-- Filtros da Calendar Line -->
     <div id="fyt-filtros-ln" style="display:none;">
       <div class="fyt-campo">
-        <label for="fyt-ln-tipo" title="Bull: vende 1 PUT ATM e compra N THLs de CALL (viés de alta). Bear: vende 1 CALL ATM e compra N THLs de PUT (viés de baixa)">Tipo</label>
-        <select id="fyt-ln-tipo"><option value="bull" selected>Bull</option><option value="bear">Bear</option></select>
+        <label for="fyt-ln-tipo" title="Bull: vende 1 PUT ATM e compra N THLs de CALL (viés de alta). Bear: vende 1 CALL ATM e compra N THLs de PUT (viés de baixa). Dual: as duas estratégias na mesma montagem (vende 1 PUT + 1 CALL; a PUT paga THLs de CALL e a CALL paga THLs de PUT)">Tipo</label>
+        <select id="fyt-ln-tipo"><option value="bull" selected>Bull</option><option value="bear">Bear</option><option value="dual">Dual</option></select>
       </div>
       <div class="fyt-campo">
         <label for="fyt-ln-exp-v" title="Vencimento da opção vendida (a descoberto) e da perna curta das THLs">Vencimento vendida</label>
@@ -1760,6 +1760,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <ul>
         <li><strong style="color:#34d399;">Bull:</strong> vende <strong>1 PUT ATM</strong> + compra N THLs de <strong>CALL</strong> (viés de alta ou lateral).</li>
         <li><strong style="color:#f87171;">Bear:</strong> vende <strong>1 CALL ATM</strong> + compra N THLs de <strong>PUT</strong> (viés de baixa ou lateral).</li>
+        <li><strong style="color:#a78bfa;">Dual:</strong> as <strong>duas estratégias na mesma montagem</strong>, no mesmo strike: vende <strong>1 PUT + 1 CALL</strong> (straddle vendido); o crédito da PUT paga N THLs de CALL (Bull) e o da CALL paga M THLs de PUT (Bear). O financeiro é a soma dos dois lados.</li>
       </ul>
       <p>O <strong>vencimento da vendida</strong> vale para a opção vendida e para a perna curta das THLs. A perna longa das THLs (a <strong>comprada</strong>) é <strong>fixa</strong>: o 3º vencimento mensal depois do da vendida — esse número de meses pode ser alterado no filtro.</p>
       <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>📐 Todos os strikes da faixa:</strong> a tabela lista, em cada strike, a venda da PUT/CALL e o uso do crédito para comprar THLs no mesmo strike. N é o maior número inteiro de THLs em que <em>N × custo da THL − prêmio da vendida ≤ investimento máx.</em> Se nem 1 THL é paga pelo prêmio, a linha mostra 1 THL com o investimento necessário e a marca <em>acima do máx.</em></div>
@@ -1767,7 +1768,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     <div class="fyt-apane" data-p="filtros">
       <h5>🎛️ Filtros e colunas</h5>
       <ul>
-        <li><strong>Tipo:</strong> Bull (vende PUT, THLs de CALL) ou Bear (vende CALL, THLs de PUT).</li>
+        <li><strong>Tipo:</strong> Bull (vende PUT, THLs de CALL), Bear (vende CALL, THLs de PUT) ou Dual (os dois juntos, no mesmo strike).</li>
         <li><strong>Comprada: meses após a vendida:</strong> a perna longa das THLs vence no N-ésimo vencimento mensal depois do da vendida (padrão 3).</li>
         <li><strong>Investimento máx. (R$):</strong> valor máximo a pagar, por opção vendida, depois de descontar o prêmio (define quantas THLs se montam). O sugerido é ~0,2% do preço do ativo. Linhas que passam do máximo ficam marcadas.</li>
         <li><strong>Mín. THLs:</strong> quantidade mínima de THLs por opção vendida.</li>
@@ -1777,7 +1778,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     </div>
     <div class="fyt-apane" data-p="risco">
       <h5>⚠️ Risco e gestão</h5>
-      <div class="risco"><strong>Bull:</strong> a PUT vendida fica a descoberto — a queda forte do ativo gera prejuízo (as THLs de CALL perdem, no máximo, o que custaram).<br><strong>Bear:</strong> a CALL vendida fica a descoberto — a alta forte gera prejuízo ilimitado (as THLs de PUT perdem, no máximo, o que custaram).</div>
+      <div class="risco"><strong>Bull:</strong> a PUT vendida fica a descoberto — a queda forte do ativo gera prejuízo (as THLs de CALL perdem, no máximo, o que custaram).<br><strong>Bear:</strong> a CALL vendida fica a descoberto — a alta forte gera prejuízo ilimitado (as THLs de PUT perdem, no máximo, o que custaram).<br><strong>Dual:</strong> straddle vendido a descoberto — risco na queda forte (PUT) e risco ilimitado na alta forte (CALL).</div>
       <ul>
         <li><strong style="color:#fbbf24;">Margem:</strong> a opção vendida a descoberto exige margem de garantia na B3. Confira antes de executar.</li>
         <li><strong style="color:#34d399;">Mais THLs por vendida</strong> = mais proteção dentro da faixa ATM; o lucro máximo aparece perto do strike, no vencimento da vendida.</li>
@@ -4438,6 +4439,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     return {t: 'invest. ' + brl(r.financeiro) + (r.acima_inv ? ' · acima do máx.' : ''), c: 'deb'};
   }
   function renderCalLine(d) {
+    if (d.cl_tipo === 'dual') { renderCalLineDual(d); return; }
     lastData = d;
     spotEl.innerHTML = d.ticker + ' ' + brl(d.spot) +
       (d.spot_change != null
@@ -4485,6 +4487,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   }
 
   function refreshModalCalLine() {
+    if (lastData.cl_tipo === 'dual') { refreshModalCalLineDual(); return; }
     var d = lastData, r = d.rows[modalIdx], bull = d.cl_tipo !== 'bear';
     var q = parseInt(document.getElementById('fytm-qty').value) || 100, n = r.n_thl_int, tp = d.tipo_thl, f = clFin(r);
     document.getElementById('fytm-title').textContent = 'Calendar Line ' + (bull ? 'Bull' : 'Bear') + ' ' + d.ticker + ' — K ' + fmt(r.strike);
@@ -4512,6 +4515,112 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       {ticker: r.thl_v_symbol, side: 'SELL', opt_type: tp, quantity: n * q, strike: r.strike, entry_price: r.thl_v_px, expiration_date: d.exp_v}
     ];
     var nome = 'Calendar Line ' + (bull ? 'Bull' : 'Bear') + ' ' + d.ticker + ' K' + fmt(r.strike);
+    document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + new URLSearchParams({sim: '1', ativo: d.ticker, nome: nome,
+      legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')}).toString();
+    document.getElementById('fytm-calc').style.display = 'none';
+    var sf = document.getElementById('fytm-sf'); sf.style.display = '';
+    sf.onclick = function() {
+      try { localStorage.setItem('simflex_import', JSON.stringify({origem: '', name: nome, ativo: d.ticker, novo: true, legs: L})); }
+      catch (e) { alert('Não foi possível preparar o SimFlex: ' + e); return; }
+      window.open('/simflex?importar=1', '_blank');
+    };
+    var pnt = document.getElementById('fytm-pnt'); pnt.style.display = '';
+    pnt.onclick = function() {
+      var T = String.fromCharCode(9);
+      var linha = L.map(function(l) { return l.ticker; }).concat(L.map(function(l) { return l.side === 'BUY' ? 'C' : 'V'; }))
+        .concat(L.map(function(l) { return l.quantity; })).concat([r.financeiro.toFixed(2).replace('.', ',')]).join(T);
+      var ok = function() { pnt.textContent = '✓ Copiado!'; setTimeout(function() { pnt.textContent = '📋 Exportar Pnt'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, function() { prompt('Copie (Pnt):', linha); });
+      else prompt('Copie (Pnt):', linha);
+    };
+  }
+
+  // Calendar Line Dual: Bull + Bear na mesma montagem (vende 1 PUT + 1 CALL; cada prêmio paga as THLs do seu lado)
+  function renderCalLineDual(d) {
+    lastData = d;
+    spotEl.innerHTML = d.ticker + ' ' + brl(d.spot) +
+      (d.spot_change != null
+        ? ' <span class="' + (d.spot_change >= 0 ? 'chg-pos' : 'chg-neg') + '">' + (d.spot_change >= 0 ? '+' : '') + fmt(d.spot_change) + '%</span>' : '') +
+      (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
+    if (!d.rows || !d.rows.length) {
+      results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhum strike tem a PUT e a CALL com THLs negociáveis. ' +
+        'Reduza o mínimo de THLs, amplie a faixa de strikes ou troque o vencimento da vendida / os meses da comprada.</div>';
+      return;
+    }
+    var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📏 <strong>Calendar Line Dual</strong> — vende 1 PUT + 1 CALL ATM; o prêmio da PUT paga N THLs de CALL (Bull) e o da CALL paga M THLs de PUT (Bear) · 📆 Vendida: <strong>' + dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd)' +
+      (d.exp_c ? ' · THLs compradas: <strong>' + dateBR(d.exp_c) + '</strong>' + (d.cl_meses ? ' (+' + d.cl_meses + ' mensais)' : '') : '') +
+      ' · investimento máx. <strong>' + brl(d.invest_max || 0) + '</strong> por lado' +
+      (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
+      ' · <strong>' + d.rows.length + '</strong> montagem(ns)' +
+      '<br><span style="color:#fbbf24;">⚠️ PUT e CALL vendidas A DESCOBERTO (straddle vendido): risco na queda forte e risco ilimitado na alta forte.</span></div>';
+    h += '<div class="fyt-wrap"><table class="fyt-tab"><thead><tr>' +
+      '<th title="Strike das opções (todas no mesmo strike)">Strike</th>' +
+      '<th title="Opções vendidas a descoberto (venc. vendida)">Vendidas</th><th title="Bid × ask de cada vendida">Boca vend.</th>' +
+      '<th title="Bull: o prêmio da PUT vendida paga THLs de CALL">THLs de CALL (Bull)</th>' +
+      '<th title="Bear: o prêmio da CALL vendida paga THLs de PUT">THLs de PUT (Bear)</th>' +
+      '<th title="Soma dos dois lados: N × custo da THL de CALL + M × custo da THL de PUT − prêmios da PUT e da CALL, por par de vendidas">Financeiro</th>' +
+      '</tr></thead><tbody>';
+    var marcou = false, thl = function(x) {
+      return '<span class="fyt-badge buy">+' + x.thl_c_symbol + '</span> <span class="fyt-badge sell">−' + x.thl_v_symbol + '</span><br>' +
+        '<strong>' + x.n_thl_int + '×</strong> <span style="font-size:.72rem;color:var(--text-secondary);">THL ' + brl(x.custo_thl) + ' · prêmio paga ' + fmt(x.n_thl, 2) + '</span>';
+    };
+    d.rows.forEach(function(r, i) {
+      var atm = Math.abs(r.strike_dist) <= 1.0, f = clFin(r), b = r.bull, s2 = r.bear;
+      var sep = (!marcou && r.strike > d.spot) ? 'border-top:2px solid #e2e8f0;' : '';
+      if (sep) marcou = true;
+      h += '<tr data-i="' + i + '" style="' + sep + '" title="Clique para ver o detalhamento">' +
+        '<td><strong style="' + (atm ? 'color:#a78bfa;' : '') + '">' + brl(r.strike) + '</strong><br><span style="font-size:.72rem;color:var(--text-secondary);">' + pct(r.strike_dist) + (atm ? ' · ATM' : '') + '</span></td>' +
+        '<td><span class="fyt-badge sell">−1× ' + b.vend_symbol + '</span> <span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(b.vend_px) + '</span><br>' +
+          '<span class="fyt-badge sell">−1× ' + s2.vend_symbol + '</span> <span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(s2.vend_px) + '</span></td>' +
+        '<td>' + bocaCel(b.vend_bid, b.vend_ask, b.vend_src) + '<br>' + bocaCel(s2.vend_bid, s2.vend_ask, s2.vend_src) + '</td>' +
+        '<td>' + thl(b) + '</td><td>' + thl(s2) + '</td>' +
+        '<td><span class="fyt-badge ' + f.c + '">' + f.t + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">Bull ' + fmt(b.financeiro) + ' · Bear ' + fmt(s2.financeiro) + '</span></td></tr>';
+    });
+    results.innerHTML = h + '</tbody></table></div>';
+    results.querySelectorAll('tr[data-i]').forEach(function(tr) { tr.addEventListener('click', function() { openModal(parseInt(tr.dataset.i)); }); });
+  }
+
+  function refreshModalCalLineDual() {
+    var d = lastData, r = d.rows[modalIdx], b = r.bull, s2 = r.bear, f = clFin(r);
+    var q = parseInt(document.getElementById('fytm-qty').value) || 100, nb = b.n_thl_int, ns = s2.n_thl_int;
+    document.getElementById('fytm-title').textContent = 'Calendar Line Dual ' + d.ticker + ' — K ' + fmt(r.strike);
+    var cx = function(x) { return '<span style="font-size:.72rem;color:var(--text-secondary);">(' + bocaCel(x.vend_bid, x.vend_ask, x.vend_src) + ')</span>'; };
+    var tb = function(x, n, tp) {
+      return [
+        ['  ↳ compra ' + x.thl_c_symbol + ' (' + dateBR(x.exp_c) + ')', brl(x.thl_c_px * n * q) + ' <span style="font-size:.72rem;color:var(--text-secondary);">(' + bocaCel(x.thl_c_bid, x.thl_c_ask, x.thl_c_src) + ')</span>', 'neg'],
+        ['  ↳ vende ' + x.thl_v_symbol + ' (' + dateBR(d.exp_v) + ')', brl(x.thl_v_px * n * q) + ' <span style="font-size:.72rem;color:var(--text-secondary);">(' + bocaCel(x.thl_v_bid, x.thl_v_ask, x.thl_v_src) + ')</span>', 'pos']];
+    };
+    var boxes = [
+      ['Venda a descoberto ' + q + '× ' + b.vend_symbol + ' (PUT K ' + fmt(r.strike) + ' · ' + dateBR(d.exp_v) + ')', brl(b.vend_px * q) + ' ' + cx(b), 'pos'],
+      ['Venda a descoberto ' + q + '× ' + s2.vend_symbol + ' (CALL K ' + fmt(r.strike) + ' · ' + dateBR(d.exp_v) + ')', brl(s2.vend_px * q) + ' ' + cx(s2), 'pos'],
+      ['Bull — THLs de CALL: ' + nb + '× (' + (nb * q) + ' contratos)', brl(b.custo_thl * nb * q), 'neg']
+    ].concat(tb(b, nb)).concat([
+      ['Bear — THLs de PUT: ' + ns + '× (' + (ns * q) + ' contratos)', brl(s2.custo_thl * ns * q), 'neg']
+    ]).concat(tb(s2, ns)).concat([
+      [r.is_credito ? 'Financeiro total (crédito)' : (Math.abs(r.financeiro) < 0.005 ? 'Financeiro total (zero a zero)' : 'Investimento total (débito)'),
+        brl(Math.abs(r.financeiro * q)), r.is_credito ? 'pos' : (Math.abs(r.financeiro) < 0.005 ? '' : 'neg')],
+      ['Bull (a PUT paga as THLs de CALL)', (b.financeiro <= 0 ? 'crédito ' : 'invest. ') + brl(Math.abs(b.financeiro * q)) + (b.acima_inv ? ' · acima do máx.' : ''), b.financeiro <= 0 ? 'pos' : 'neg'],
+      ['Bear (a CALL paga as THLs de PUT)', (s2.financeiro <= 0 ? 'crédito ' : 'invest. ') + brl(Math.abs(s2.financeiro * q)) + (s2.acima_inv ? ' · acima do máx.' : ''), s2.financeiro <= 0 ? 'pos' : 'neg'],
+      ['Risco', 'Straddle vendido a descoberto: PUT descoberta (perda na queda forte) e CALL descoberta (perda ILIMITADA na alta forte); as THLs perdem no máx. o que custaram (' + brl((b.custo_thl * nb + s2.custo_thl * ns) * q) + ')', 'neg'],
+      ['Vencimento da vendida', dateBR(d.exp_v) + ' (' + d.dc_v + ' d.c.)', ''],
+      ['Vencimento da comprada', dateBR(r.exp_c) + ' (' + r.dc_c + ' d.c.)', '']
+    ]);
+    document.getElementById('fytm-grid').innerHTML = boxes.map(function(x) {
+      return '<div class="metric-box"><span class="metric-label">' + x[0] + '</span><span class="metric-value ' + (x[2] || '') + '">' + x[1] + '</span></div>';
+    }).join('');
+    var raw = [
+      {ticker: b.vend_symbol, side: 'SELL', opt_type: 'PUT', quantity: q, strike: r.strike, entry_price: b.vend_px, expiration_date: d.exp_v},
+      {ticker: s2.vend_symbol, side: 'SELL', opt_type: 'CALL', quantity: q, strike: r.strike, entry_price: s2.vend_px, expiration_date: d.exp_v},
+      {ticker: b.thl_c_symbol, side: 'BUY', opt_type: 'CALL', quantity: nb * q, strike: r.strike, entry_price: b.thl_c_px, expiration_date: b.exp_c},
+      {ticker: b.thl_v_symbol, side: 'SELL', opt_type: 'CALL', quantity: nb * q, strike: r.strike, entry_price: b.thl_v_px, expiration_date: d.exp_v},
+      {ticker: s2.thl_c_symbol, side: 'BUY', opt_type: 'PUT', quantity: ns * q, strike: r.strike, entry_price: s2.thl_c_px, expiration_date: s2.exp_c},
+      {ticker: s2.thl_v_symbol, side: 'SELL', opt_type: 'PUT', quantity: ns * q, strike: r.strike, entry_price: s2.thl_v_px, expiration_date: d.exp_v}
+    ], L = [], idx = {};
+    raw.forEach(function(l) {            // a CALL vendida e a perna curta das THLs de CALL são o mesmo ticker (idem na PUT): soma as quantidades
+      var k = l.ticker + '|' + l.side;
+      if (idx[k] != null) L[idx[k]].quantity += l.quantity; else { idx[k] = L.length; L.push(Object.assign({}, l)); }
+    });
+    var nome = 'Calendar Line Dual ' + d.ticker + ' K' + fmt(r.strike);
     document.getElementById('fytm-cadeia').href = '/cadeia-opcoes?' + new URLSearchParams({sim: '1', ativo: d.ticker, nome: nome,
       legs: L.map(function(l) { return [l.ticker, l.opt_type, l.side, l.quantity, l.entry_price, l.strike, l.expiration_date].join(','); }).join('|')}).toString();
     document.getElementById('fytm-calc').style.display = 'none';

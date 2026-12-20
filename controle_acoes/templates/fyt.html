@@ -18,7 +18,7 @@
   text-transform:uppercase;letter-spacing:.03em;}
 .fyt-ms{position:relative;}
 .fyt-ms-btn{width:100%;text-align:left;background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:5px;padding:.35rem .5rem;font-size:.85rem;cursor:pointer;}
-.fyt-ms-lista{position:absolute;z-index:30;top:calc(100% + 2px);left:0;min-width:100%;background:var(--card-bg);border:1px solid var(--border-color);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:.25rem 0;}
+.fyt-ms-lista{position:absolute;z-index:300;top:calc(100% + 2px);left:0;min-width:100%;max-height:60vh;overflow-y:auto;background:var(--card-bg);border:1px solid var(--border-color);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:.25rem 0;}
 .fyt-ms-lista label{display:flex;align-items:center;gap:.5rem;padding:.4rem .75rem;font-size:.85rem;font-weight:400;color:var(--text-primary);text-transform:none;letter-spacing:0;cursor:pointer;white-space:nowrap;}
 .fyt-campo .fyt-ms-lista label{justify-content:flex-start;text-align:left;}
 .fyt-campo .fyt-ms-lista input[type=checkbox]{width:auto;padding:0;margin:0;accent-color:#60a5fa;}
@@ -32,7 +32,7 @@
   overflow:hidden;text-overflow:ellipsis;}
 .fyt-ms-btn::after{content:'';position:absolute;right:.6rem;top:50%;width:.4rem;height:.4rem;margin-top:-.3rem;
   border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.8;}
-.fyt-ms-pop{display:none;position:absolute;z-index:50;top:calc(100% + 3px);left:0;min-width:100%;background:var(--card-bg,#1e293b);
+.fyt-ms-pop{display:none;position:absolute;z-index:300;top:calc(100% + 3px);left:0;min-width:100%;background:var(--card-bg,#1e293b);
   border:1px solid var(--border-color);border-radius:6px;padding:.4rem;box-shadow:0 8px 22px rgba(0,0,0,.45);
   grid-template-columns:repeat(3,auto);gap:.15rem .6rem;}
 .fyt-ms.open .fyt-ms-pop{display:grid;}
@@ -414,9 +414,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-bb-lado"><option value="sup" selected>Superior (risco acima)</option><option value="inf">Inferior (risco abaixo)</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-bb-exp" title="Vencimento único das três pernas: os 6 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
+        <label for="fyt-bb-exp" title="Vencimento único das três pernas: os 12 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
         <select id="fyt-bb-exp"></select>
-        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 6 próximos mensais (M)"><input type="checkbox" id="fyt-bb-sem"> + semanais</label>
+        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 12 próximos mensais (M)"><input type="checkbox" id="fyt-bb-sem"> + semanais</label>
       </div>
       <div class="fyt-campo" id="fyt-bb-asa-wrap">
         <label for="fyt-bb-asa" title="Asa normal (a menor). A asa quebrada é maior que ela, até o mesmo limite a mais. BOVA11/SMAL11: R$ 1 a 12; demais: R$ 0,25 a 3 — mesma regra do Booster">Asa</label>
@@ -451,9 +451,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-hx-tipo"><option value="bwb" selected>BWB (Broken Wing Butterfly)</option><option value="slide">Slide Estrutural</option><option value="booster">Booster Leão</option></select>
       </div>
       <div class="fyt-campo" id="fyt-hx-exp-wrap">
-        <label for="fyt-hx-exp" title="Vencimento único das 6 pernas: os 6 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
+        <label for="fyt-hx-exp" title="Vencimento único das 6 pernas: os 12 próximos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
         <select id="fyt-hx-exp"></select>
-        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 6 próximos mensais (M)"><input type="checkbox" id="fyt-hx-sem"> + semanais</label>
+        <label style="display:flex;align-items:center;gap:.3rem;font-size:.74rem;margin-top:.3rem;cursor:pointer;" title="Marcado: lista também os vencimentos semanais (W). Desmarcado: só os 12 próximos mensais (M)"><input type="checkbox" id="fyt-hx-sem"> + semanais</label>
       </div>
       <div class="fyt-campo" id="fyt-hx-m-wrap" style="display:none;">
         <label for="fyt-hx-m" title="Regra da busca avançada: trava no próximo mensal ou no mensal seguinte; a venda é sempre no 1º semanal com ao menos 6 dias úteis (contando hoje) antes do próximo mensal">Mensal da trava</label>
@@ -484,7 +484,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     <!-- Filtros da Venda Coberta de Call -->
     <div id="fyt-filtros-vc" style="display:none;">
       <div class="fyt-campo">
-        <label for="fyt-vc-exp" title="Primeiro vencimento mensal a varrer">Vencimento inicial</label>
+        <label for="fyt-vc-exp" title="Primeiro vencimento a varrer: os 12 próximos mensais (M); com + semanais, também os semanais (W). Inicial +1 e +2 são os mensais seguintes">Vencimento inicial</label>
         <select id="fyt-vc-exp"></select>
       </div>
       <div class="fyt-campo">
@@ -786,7 +786,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <select id="fyt-b4-modo"><option value="debito" selected>Operação de Débito</option><option value="credito">Operação de Crédito</option></select>
       </div>
       <div class="fyt-campo">
-        <label for="fyt-b4-ym" title="Somente vencimentos mensais (3ª sexta-feira)">Vencimento (mensais)</label>
+        <label for="fyt-b4-ym" title="Os 12 próximos vencimentos mensais (M); marque + semanais para incluir os semanais (W)">Vencimento</label>
         <select id="fyt-b4-ym"></select>
       </div>
       <div class="fyt-campo"><label>&nbsp;</label>
@@ -2476,7 +2476,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   // Os valores dos <option> continuam sendo o índice/deslocamento que o servidor espera (0 = vencimento mensal
   // mais próximo, 1 = o seguinte…; nas "compradas", meses depois das vendidas); só o rótulo vira a data.
   // (as buscas com dois vencimentos — vendida + comprada — usam datas de verdade: ver FYT_VP abaixo)
-  var FYT_EXP_ABS = ['fyt-mb-exp', 'fyt-ta-exp', 'fyt-tb-exp', 'fyt-bf-exp', 'fyt-bx-exp', 'fyt-sg-exp', 'fyt-fc-exp', 'fyt-ss-exp'];
+  var FYT_EXP_ABS = [];   // (as buscas com um só vencimento também usam datas: ver FYT_V1 abaixo)
   var FYT_EXP_REL = {};
   function fytFeriadoB3(dt) {
     var ds = ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
@@ -2625,11 +2625,58 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById(E.cfg.v + '-sem').addEventListener('change', function() { fytVpPreenche(op); });
     fytVpPreenche(op);
   });
+  // ── Buscas com um só vencimento: lista com os 12 próximos mensais (M) e, marcando "+ semanais", também os semanais (W).
+  // O <option> leva a data (ISO), enviada como venc (o servidor acha o vencimento da cadeia a até 4 dias).
+  var FYT_V1 = {
+    trava_alta: 'fyt-ta-exp', trava_baixa: 'fyt-tb-exp', borboleta: 'fyt-bf-exp', modulo_b: 'fyt-mb-exp', box3: 'fyt-bx-exp',
+    seagull: 'fyt-sg-exp', fence: 'fyt-fc-exp', ssc: 'fyt-ss-exp', rr: 'fyt-rr-exp', ratio_call: 'fyt-rc-exp', vc: 'fyt-vc-exp',
+    box4: 'fyt-b4-ym'
+  };
+  function fytSemChk(sel, id, titulo) {      // "☐ + semanais" logo abaixo do seletor de vencimento
+    var lab = document.createElement('label');
+    lab.style.cssText = 'display:flex;flex-direction:row;align-items:center;gap:.35rem;font-size:.76rem;margin-top:.35rem;cursor:pointer;' +
+      'text-transform:none;letter-spacing:0;font-weight:500;white-space:nowrap;';
+    lab.title = titulo;
+    lab.innerHTML = '<input type="checkbox" id="' + id + '" style="width:auto;margin:0;flex:0 0 auto;"> + semanais';
+    sel.parentNode.appendChild(lab);
+    return document.getElementById(id);
+  }
+  function fytAte12(L) {                     // corta a lista no 12º mensal
+    var M = L.filter(function(e) { return e.mensal; }), m12 = M[Math.min(11, M.length - 1)].iso;
+    return L.filter(function(e) { return e.iso <= m12; });
+  }
+  function fytV1Preenche(op) {
+    var sel = document.getElementById(FYT_V1[op]), chk = document.getElementById(FYT_V1[op] + '-sem');
+    if (!sel) return;
+    var comSem = !!(chk && chk.checked);
+    var faz = function(reais) {
+      var L = fytListaVenc(comSem, reais), LV = fytAte12(L), atual = sel.value;
+      sel._lista = L;
+      sel.innerHTML = LV.map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
+      sel.value = LV.some(function(e) { return e.iso === atual; }) ? atual : L.filter(function(e) { return e.mensal; })[0].iso;
+      sel.dispatchEvent(new Event('change'));
+    };
+    faz([]);
+    var tk = op === 'box4' ? '' : tickerAtual();      // o Box 4 varre vários ativos: semanais pelo calendário
+    if (comSem && tk) fytSemanaisDe(tk, function(L) { if (chk.checked && tickerAtual() === tk) faz(L); });
+    else if (comSem) faz(fytSemanaisLocais());
+  }
+  Object.keys(FYT_V1).forEach(function(op) {
+    var sel = document.getElementById(FYT_V1[op]); if (!sel) return;
+    fytSemChk(sel, FYT_V1[op] + '-sem', 'Marcado: a lista de vencimentos inclui também os semanais (W)' + (op === 'box4' ? '' : ' da cadeia do ativo') +
+      '. Desmarcado: só os 12 próximos mensais (M)').addEventListener('change', function() { fytV1Preenche(op); });
+    fytV1Preenche(op);
+  });
   function fytVpTicker() {
     Object.keys(FYT_VP).forEach(function(op) { var E = fytVpEl(op); if (E.sem && E.sem.checked) fytVpPreenche(op); });
+    Object.keys(FYT_V1).forEach(function(op) { var c = document.getElementById(FYT_V1[op] + '-sem'); if (op !== 'box4' && c && c.checked) fytV1Preenche(op); });
   }
   elTicker.addEventListener('change', fytVpTicker); elTickerL.addEventListener('change', fytVpTicker);
   function fytVencQS(op) {
+    if (FYT_V1[op]) {
+      var s1 = document.getElementById(FYT_V1[op]), c1 = document.getElementById(FYT_V1[op] + '-sem');
+      return '&venc=' + encodeURIComponent(s1.value) + (c1 && c1.checked ? '&semanais=1' : '');
+    }
     if (!FYT_VP[op]) return '';
     var E = fytVpEl(op);
     return '&venc_v=' + encodeURIComponent(E.v.value) + '&venc_c=' + encodeURIComponent(E.c.value) + (E.sem && E.sem.checked ? '&semanais=1' : '');
@@ -4426,9 +4473,9 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       else { var m = lista.filter(function(e) { return e.mensal; })[0]; if (m) sel.value = m.exp; }
     }
     function semanais() { var c = $('sem'); return !!(c && c.checked); }
-    function calendario(comSem) {    // 6 próximos mensais (+ semanais até o 6º, se marcado); a cadeia real substitui na 1ª busca
+    function calendario(comSem) {    // 12 próximos mensais (+ semanais até o 12º, se marcado); a cadeia real substitui na 1ª busca
       if (comSem === undefined) comSem = semanais();
-      var M = fytMensaisLista(6).map(function(e) { return e.iso; }), hoje = new Date(), out = [];
+      var M = fytMensaisLista(12).map(function(e) { return e.iso; }), hoje = new Date(), out = [];
       if (!comSem) return M.map(function(x) { return {exp: x, mensal: true}; });
       hoje.setHours(0, 0, 0, 0);
       var d = new Date(hoje);
@@ -4437,7 +4484,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         var x = new Date(d);
         while (fytFeriadoB3(x) || x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() - 1);
         if (x <= hoje) continue;
-        if (iso(x) > M[5]) break;
+        if (iso(x) > M[11]) break;
         out.push({exp: iso(x), mensal: M.indexOf(iso(x)) >= 0});
       }
       return out;
@@ -4660,17 +4707,13 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     ['d-a', 'd-b', 'k-a', 'k-b', 'p-a', 'p-b'].forEach(function(x) { $(x).addEventListener('input', function() { desenha(x.charAt(0)); }); });
     ['d', 'k', 'p'].forEach(desenha);
-    function mensais() {
-      var M = fytMensaisLista(8), sel = $('exp'), atual = sel.value;
-      sel.innerHTML = M.map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
-      if (M.some(function(e) { return e.iso === atual; })) sel.value = atual;
-      rotulos();
-    }
-    function rotulos() {         // "Inicial +1" com a data do mensal correspondente
-      var M = fytMensaisLista(8), i0 = Math.max(0, M.map(function(e) { return e.iso; }).indexOf($('exp').value));
+    function mensais() { rotulos(); }     // a lista (12 mensais + semanais opcionais) é montada por FYT_V1
+    function rotulos() {         // "Inicial +1/+2" = os mensais seguintes ao inicial (que pode ser semanal), com a data
+      var sel = $('exp'), v = sel.value, L = sel._lista || [];
+      var seq = [v].concat(L.filter(function(e) { return e.mensal && e.iso > v; }).map(function(e) { return e.iso; }));
       [0, 1, 2].forEach(function(n) {
-        var e = M[i0 + n], l = $('i' + n).parentNode;
-        l.lastChild.textContent = ' ' + (n ? 'Inicial +' + n : 'Inicial') + (e ? ' (' + e.iso.split('-').reverse().slice(0, 2).join('/') + ')' : '');
+        var e = seq[n], l = $('i' + n).parentNode;
+        l.lastChild.textContent = ' ' + (n ? 'Inicial +' + n : 'Inicial') + (e ? ' (' + e.split('-').reverse().slice(0, 2).join('/') + ')' : '');
       });
     }
     $('exp').addEventListener('change', rotulos);
@@ -4723,13 +4766,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       sel.innerHTML = fytMensaisLista(8).map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
     }
     function vencs(lista, escolhido) {
-      if (!lista || !lista.length) return;
-      var sel = $('exp'), atual = escolhido || sel.value;
-      var M = fytMensaisLista(16).map(function(e) { return e.iso; });
-      sel.innerHTML = lista.map(function(e) {
-        return '<option value="' + e.exp + '">' + dateBR(e.exp) + (M.indexOf(e.exp) >= 0 ? ' (M)' : ' (W)') + ' · ' + e.dc + 'd</option>';
-      }).join('');
-      if (lista.some(function(e) { return e.exp === atual; })) sel.value = atual;
+      // a lista é fixa (12 mensais + semanais opcionais, ver FYT_V1): a resposta do servidor não a troca mais
     }
     function poe(spot) {
       var pm = Math.max(1, Math.ceil(spot * 0.15));
@@ -4870,15 +4907,8 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var sel = $('exp'); if (sel.options.length) return;
       sel.innerHTML = fytMensaisLista(8).map(function(e) { return '<option value="' + e.iso + '">' + e.label + '</option>'; }).join('');
     }
-    // Depois da 1ª busca: todos os vencimentos com CALLs (mensais e semanais), mantendo o escolhido.
     function vencs(lista, escolhido) {
-      if (!lista || !lista.length) return;
-      var sel = $('exp'), atual = escolhido || sel.value;
-      var M = fytMensaisLista(16).map(function(e) { return e.iso; });
-      sel.innerHTML = lista.map(function(e) {
-        return '<option value="' + e.exp + '">' + dateBR(e.exp) + (M.indexOf(e.exp) >= 0 ? ' (M)' : ' (W)') + ' · ' + e.dc + 'd</option>';
-      }).join('');
-      if (lista.some(function(e) { return e.exp === atual; })) sel.value = atual;
+      // a lista é fixa (12 mensais + semanais opcionais, ver FYT_V1): a resposta do servidor não a troca mais
     }
     function poe(spot) {
       var r2 = function(v) { return Math.round(v * 100) / 100; };
@@ -5713,48 +5743,42 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     function reprep() { if (opSel.value === 'sx') { tkPrep = ''; prepara(); } }
     elTicker.addEventListener('change', reprep); elTickerL.addEventListener('change', reprep);
-    // vencimentos mensais (3ª sexta) dos próximos meses, no formato "19/11/2026 (M) - K/W" (letras CALL/PUT do mês)
+    // vencimentos: os 12 próximos mensais "19/11/2026 (M) - K/W"; com "+ semanais", também os semanais (W) da cadeia
     var expLista = $('exp-lista'), expBtn = $('exp-btn');
-    (function() {
-      var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-      var y = hoje.getFullYear(), m = hoje.getMonth(), n = 0, h = '';
-      // feriado de B3 que pode cair na 3ª sexta: fixos + Sexta-feira Santa; nesse caso o vencimento antecipa p/ o pregão anterior
-      var feriadoB3 = function(dt) {
-        var ds = ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
-        if (['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-24', '12-25', '12-31'].indexOf(ds) >= 0) return true;
-        var Y = dt.getFullYear(), a = Y % 19, b = Math.floor(Y / 100), c = Y % 100, dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
-            g = Math.floor((b - f + 1) / 3), hh = (19 * a + b - dd - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
-            l = (32 + 2 * e + 2 * i - hh - k) % 7, mm = Math.floor((a + 11 * hh + 22 * l) / 451),
-            pm = Math.floor((hh + l - 7 * mm + 114) / 31), pd = ((hh + l - 7 * mm + 114) % 31) + 1;
-        var sexSanta = new Date(Y, pm - 1, pd - 2);
-        return sexSanta.getMonth() === dt.getMonth() && sexSanta.getDate() === dt.getDate();
+    expLista.innerHTML = '<label style="border-bottom:1px solid var(--border-color,#333);margin-bottom:.2rem;padding-bottom:.3rem;" ' +
+      'title="Marcado: inclui também os vencimentos semanais (W) da cadeia do ativo. Desmarcado: só os 12 próximos mensais (M)">' +
+      '<input type="checkbox" id="fyt-sx-exp-sem"> <strong>+ semanais</strong></label><div id="fyt-sx-exp-itens"></div>';
+    function expMonta() {
+      var comSem = $('exp-sem').checked, marc = expSel();
+      var faz = function(reais) {
+        var LV = fytAte12(fytListaVenc(comSem, reais));
+        var keep = marc.filter(function(x) { return LV.some(function(e) { return e.iso === x; }); });
+        if (!keep.length) keep = [LV.filter(function(e) { return e.mensal; })[0].iso];
+        $('exp-itens').innerHTML = LV.map(function(e) {
+          return '<label><input type="checkbox" value="' + e.iso + '"' + (keep.indexOf(e.iso) >= 0 ? ' checked' : '') + '> ' + e.label + '</label>';
+        }).join('');
+        expResumo();
       };
-      while (n < 4) {
-        var d = new Date(y, m, 1), sex = 0;
-        while (true) { if (d.getDay() === 5 && ++sex === 3) break; d.setDate(d.getDate() + 1); }
-        while (feriadoB3(d) || d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
-        if (d > hoje) {
-          var iso = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-          h += '<label><input type="checkbox" value="' + iso + '"' + (n === 0 ? ' checked' : '') + '> ' + dateBR(iso) + ' (M) - ' +
-            'ABCDEFGHIJKL'.charAt(d.getMonth()) + '/' + 'MNOPQRSTUVWX'.charAt(d.getMonth()) + '</label>';
-          n++;
-        }
-        m++; if (m > 11) { m = 0; y++; }
-      }
-      expLista.innerHTML = h;
-    })();
-    function expSel() { return [].slice.call(expLista.querySelectorAll('input:checked')).map(function(c) { return c.value; }); }
+      faz([]);
+      var tk = tickerAtual();
+      if (comSem && tk) fytSemanaisDe(tk, function(L) { if ($('exp-sem').checked && tickerAtual() === tk) faz(L); });
+      else if (comSem) faz(fytSemanaisLocais());
+    }
+    function expSel() { return [].slice.call(expLista.querySelectorAll('#fyt-sx-exp-itens input:checked')).map(function(c) { return c.value; }); }
     function expResumo() {
       var v = expSel();
       expBtn.textContent = v.length === 0 ? 'Selecione...' : v.map(function(x) { return dateBR(x).slice(0, 5); }).join(', ');
     }
-    expLista.addEventListener('change', expResumo); expResumo();
+    expLista.addEventListener('change', function(ev) { if (ev.target && ev.target.id === 'fyt-sx-exp-sem') expMonta(); else expResumo(); });
+    expMonta();
+    var expTk = function() { if ($('exp-sem').checked) expMonta(); };
+    elTicker.addEventListener('change', expTk); elTickerL.addEventListener('change', expTk);
     expBtn.addEventListener('click', function(e) { e.stopPropagation(); expLista.style.display = expLista.style.display === 'none' ? '' : 'none'; });
     document.addEventListener('click', function(e) { if (!$('exp').contains(e.target)) expLista.style.display = 'none'; });
     return {
       prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); }, exps: expSel,
       query: function() { var d = dual();
-        return new URLSearchParams({ exps: expSel().join(','), d_min: ready ? d[0] : '0', d_max: ready ? d[1] : '1000' }); }
+        return new URLSearchParams({ exps: expSel().join(','), semanais: $('exp-sem').checked ? '1' : '', d_min: ready ? d[0] : '0', d_max: ready ? d[1] : '1000' }); }
     };
   }
   window.__SX = sxUI();
@@ -6241,10 +6265,19 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   window.__CC = (function() {
     var elOp = document.getElementById('fyt-cc-op'), elTx = document.getElementById('fyt-cc-taxa');
     var exBtn = document.getElementById('fyt-cc-exp-btn'), exLista = document.getElementById('fyt-cc-exp-lista');
-    var exOpts = fytSextas(14);
-    exLista.innerHTML = exOpts.map(function(e, i) {
-      return '<label><input type="checkbox" class="fyt-cc-exp-chk" value="' + e.iso + '"' + (i === 0 ? ' checked' : '') + '> ' + e.label + '</label>';
-    }).join('');
+    var exOpts = [];
+    exLista.innerHTML = '<label style="border-bottom:1px solid var(--border-color,#333);margin-bottom:.2rem;padding-bottom:.3rem;" ' +
+      'title="Marcado: inclui também os vencimentos semanais (W). Desmarcado: só os 12 próximos mensais (M)">' +
+      '<input type="checkbox" id="fyt-cc-exp-sem"> <strong>+ semanais</strong></label><div id="fyt-cc-exp-itens"></div>';
+    function exMonta() {     // os 12 próximos mensais (M); com "+ semanais", também as sextas semanais (W) até o 12º mensal
+      var marc = exSel(), comSem = document.getElementById('fyt-cc-exp-sem').checked;
+      exOpts = fytAte12(fytListaVenc(comSem, fytSextas(60).map(function(e) { return e.iso; })));
+      var keep = marc.filter(function(x) { return exOpts.some(function(e) { return e.iso === x; }); });
+      if (!keep.length) keep = [exOpts[0].iso];
+      document.getElementById('fyt-cc-exp-itens').innerHTML = exOpts.map(function(e) {
+        return '<label><input type="checkbox" class="fyt-cc-exp-chk" value="' + e.iso + '"' + (keep.indexOf(e.iso) >= 0 ? ' checked' : '') + '> ' + e.label + '</label>';
+      }).join('');
+    }
     function exSel() {
       return Array.prototype.slice.call(exLista.querySelectorAll('.fyt-cc-exp-chk:checked')).map(function(c) { return c.value; });
     }
@@ -6255,11 +6288,12 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     exBtn.addEventListener('click', function(ev) { ev.stopPropagation(); exLista.style.display = exLista.style.display === 'none' ? '' : 'none'; });
     exLista.addEventListener('click', function(ev) { ev.stopPropagation(); });
     exLista.addEventListener('change', function(ev) {
+      if (ev.target && ev.target.id === 'fyt-cc-exp-sem') { exMonta(); exAtualiza(); return; }
       if (!exSel().length && ev.target) ev.target.checked = true;   // sempre pelo menos um
       exAtualiza();
     });
     document.addEventListener('click', function() { exLista.style.display = 'none'; });
-    exAtualiza();
+    exMonta(); exAtualiza();
     function sync() {
       document.getElementById('fyt-cc-taxa-wrap').style.display = (elOp.value === 'atm') ? 'none' : '';
       elTx.options[0].textContent = (elOp.value === 'otm') ? 'Prêmio de ~1%' : 'Taxa de ~1%';

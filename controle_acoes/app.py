@@ -15181,7 +15181,7 @@ def api_fyt_box3(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -15196,6 +15196,10 @@ def api_fyt_box3(ticker):
     exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0),
                  'label': ('Vencimento atual' if i == 0 else f'Vencimento +{i} mês' + ('es' if i > 1 else ''))}
                 for i, e in enumerate(monthlies)]
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -15287,12 +15291,18 @@ def _box4_ativo(tk, ym, modo, token, uid, selic_per, market_open, spot_ext=None)
         if not isinstance(o, dict):
             continue
         due = str(o.get('due_date') or o.get('expiration_date') or '')[:10]
-        if len(due) != 10 or due[:7] != ym:
+        if len(due) != 10 or due[:7] != ym[:7]:
             continue
         try:
             dd = _d.fromisoformat(due)
         except ValueError:
             continue
+        if len(ym) == 10:                # data exata escolhida (mensal ou semanal), ±3 dias (feriado)
+            try:
+                if abs((dd - _d.fromisoformat(ym)).days) > 3:
+                    continue
+            except ValueError:
+                continue
         # só mensal (3ª sexta ± 2 dias)
         cnt, day = 0, 1
         while True:
@@ -15302,7 +15312,7 @@ def _box4_ativo(tk, ym, modo, token, uid, selic_per, market_open, spot_ext=None)
                 if cnt == 3:
                     break
             day += 1
-        if abs((dd - x).days) > 2:
+        if len(ym) == 7 and abs((dd - x).days) > 2:
             continue
         strike = float(o.get('strike') or 0)
         sym = str(o.get('symbol') or o.get('ticker') or '').upper()
@@ -15389,8 +15399,8 @@ def api_fyt_box4():
     modo=debito (box comprado: paga e recebe a asa no vencimento) | credito (box vendido: recebe e devolve a asa).
     ym=AAAA-MM do vencimento MENSAL. Débito: ordena por retorno; crédito: pela menor taxa implícita."""
     modo = 'credito' if (request.args.get('modo') or 'debito').lower() == 'credito' else 'debito'
-    ym = (request.args.get('ym') or '')[:7]
-    if len(ym) != 7 or ym[4] != '-':
+    ym = (request.args.get('ym') or '').strip()[:10]
+    if len(ym) not in (7, 10) or ym[4] != '-':
         return jsonify({'error': 'Informe o vencimento (mês).'}), 400
     uid = current_user.id
     token = Settings.get_value('oplab_token', user_id=uid)
@@ -15402,7 +15412,13 @@ def api_fyt_box4():
     from datetime import date as _d
     y, m = int(ym[:4]), int(ym[5:7])
     cnt, dia = 0, 1
-    while True:
+    while len(ym) == 10:
+        try:
+            ult = _d.fromisoformat(ym)
+        except ValueError:
+            return jsonify({'error': 'Vencimento inválido.'}), 400
+        break
+    while len(ym) == 7:
         ult = _d(y, m, dia)
         if ult.weekday() == 4:
             cnt += 1
@@ -15718,7 +15734,7 @@ def api_fyt_seagull(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -15732,6 +15748,10 @@ def api_fyt_seagull(ticker):
         return jsonify({'error': f'Nenhum vencimento mensal com CALLs e PUTs para {ticker}.'}), 404
     exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0),
                  'label': ('Vencimento atual' if i == 0 else f'Vencimento +{i}')} for i, e in enumerate(monthlies)]
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -15888,7 +15908,7 @@ def api_fyt_fence(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -15902,6 +15922,10 @@ def api_fyt_fence(ticker):
         return jsonify({'error': f'Nenhum vencimento mensal com CALLs e PUTs para {ticker}.'}), 404
     exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0),
                  'label': ('Vencimento atual' if i == 0 else f'Vencimento +{i}')} for i, e in enumerate(monthlies)]
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -16754,7 +16778,7 @@ def api_fyt_modulo_b(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -16767,16 +16791,21 @@ def api_fyt_modulo_b(ticker):
     if not monthlies:
         return jsonify({'error': f'Nenhum vencimento mensal com CALLs e PUTs para {ticker}.'}), 404
     exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0)} for e in monthlies]
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.', 'expirations': exps_out}), 404
     exp = monthlies[exp_i]
     # Módulo Q: as compradas vêm do mensal seguinte ao das vendidas
     exp_long = None
     if tipo == 'q':
-        if exp_i + 1 >= len(monthlies):
+        _prox = [m for m in monthlies[exp_i + 1:] if _is_monthly(m)]
+        if not _prox:
             return jsonify({'error': 'O Módulo Q compra no mensal seguinte, e não há vencimento mensal depois deste. '
                                      'Escolha um vencimento anterior.', 'expirations': exps_out}), 404
-        exp_long = monthlies[exp_i + 1]
+        exp_long = _prox[0]
 
     _now_b = now_brt()
     market_open = (_now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
@@ -17021,7 +17050,7 @@ def api_fyt_ssc(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -17035,6 +17064,10 @@ def api_fyt_ssc(ticker):
         return jsonify({'error': f'Nenhum vencimento mensal com CALLs e PUTs para {ticker}.'}), 404
     exps_out = [{'exp': e, 'dc': max((_date.fromisoformat(e) - today).days, 0),
                  'label': ('Vencimento atual' if i == 0 else f'Vencimento +{i}')} for i, e in enumerate(monthlies)]
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.', 'expirations': exps_out}), 404
     exp = monthlies[exp_i]
@@ -17179,7 +17212,7 @@ def api_fyt_sx(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -18525,7 +18558,7 @@ def api_fyt_trava_alta(ticker):
                                    or o.get('volume_financial') or 0), 2),
         })
 
-    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e)])[:3]
+    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e) or request.args.get('semanais') == '1'])
     if not monthlies:
         return jsonify({'error': f'Nenhum vencimento mensal com '
                         f'{"CALLs" if is_call_leg else "PUTs"} para {ticker}.'}), 404
@@ -18535,6 +18568,10 @@ def api_fyt_trava_alta(ticker):
                  'label': ('Próximo mensal' if i == 0 else f'Mensal +{i}')}
                 for i, e in enumerate(monthlies)]
 
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -18930,7 +18967,7 @@ def api_fyt_trava_baixa(ticker):
                                    or o.get('volume_financial') or 0), 2),
         })
 
-    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e)])[:3]
+    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e) or request.args.get('semanais') == '1'])
     if not monthlies:
         return jsonify({'error': f'Nenhum vencimento mensal com '
                         f'{"CALLs" if is_call_leg else "PUTs"} para {ticker}.'}), 404
@@ -18940,6 +18977,10 @@ def api_fyt_trava_baixa(ticker):
                  'label': ('Próximo mensal' if i == 0 else f'Mensal +{i}')}
                 for i, e in enumerate(monthlies)]
 
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -19328,7 +19369,7 @@ def api_fyt_borboleta(ticker):
                                    or o.get('volume_financial') or 0), 2),
         })
 
-    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e)])[:3]
+    monthlies = sorted([e for e in opts_by_exp if _is_monthly(e) or request.args.get('semanais') == '1'])
     if not monthlies:
         return jsonify({'error': f'Nenhum vencimento mensal com '
                         f'{"CALLs" if is_call_leg else "PUTs"} para {ticker}.'}), 404
@@ -19338,6 +19379,10 @@ def api_fyt_borboleta(ticker):
                  'label': ('Próximo mensal' if i == 0 else f'Mensal +{i}')}
                 for i, e in enumerate(monthlies)]
 
+    _vi = _fyt_venc1(monthlies, exp_i)
+    if isinstance(_vi, str):
+        return jsonify({'error': _vi, 'expirations': exps_out}), 404
+    exp_i = _vi
     if exp_i >= len(monthlies):
         return jsonify({'error': 'Vencimento escolhido não disponível para este ativo.',
                         'expirations': exps_out}), 404
@@ -19646,8 +19691,8 @@ def api_fyt_bwb(ticker):
     if not dues:
         return jsonify({'error': f'Nenhum vencimento com {"CALLs e PUTs" if hexa else tipo.upper() + "s"} para {ticker}.'}), 404
     monthlies = [d for d in dues if _is_monthly(d)]
-    # Padrão: os 6 próximos vencimentos mensais; com semanais=1, também os semanais até o 6º mensal
-    limite = monthlies[5] if len(monthlies) >= 6 else (monthlies[-1] if monthlies else dues[-1])
+    # Padrão: os 12 próximos vencimentos mensais; com semanais=1, também os semanais até o 12º mensal
+    limite = monthlies[11] if len(monthlies) >= 12 else (monthlies[-1] if monthlies else dues[-1])
     _com_sem = (request.args.get('semanais') or '') in ('1', 'true', 'on')
     lista = [d for d in dues if d <= limite and (_com_sem or d in monthlies)]
     if not lista:
@@ -19930,8 +19975,8 @@ def api_fyt_hexabox(ticker):
     if not dues:
         return jsonify({'error': f'Nenhum vencimento com CALLs e PUTs para {ticker}.'}), 404
     monthlies = [d for d in dues if _is_monthly(d)]
-    # Padrão: os 6 próximos vencimentos mensais; com semanais=1, também os semanais até o 6º mensal
-    limite = monthlies[5] if len(monthlies) >= 6 else (monthlies[-1] if monthlies else dues[-1])
+    # Padrão: os 12 próximos vencimentos mensais; com semanais=1, também os semanais até o 12º mensal
+    limite = monthlies[11] if len(monthlies) >= 12 else (monthlies[-1] if monthlies else dues[-1])
     _com_sem = (request.args.get('semanais') or '') in ('1', 'true', 'on')
     lista = [d for d in dues if d <= limite and (_com_sem or d in monthlies)]
     if not lista:
@@ -20670,7 +20715,7 @@ def api_fyt_venda_coberta(ticker):
         if not due or strike <= 0 or not sym:
             continue
         try:
-            if _date.fromisoformat(due) <= today or not _is_monthly(due):
+            if _date.fromisoformat(due) <= today or not (_is_monthly(due) or request.args.get('semanais') == '1'):
                 continue
         except ValueError:
             continue
@@ -20698,7 +20743,8 @@ def api_fyt_venda_coberta(ticker):
                 return jsonify({'error': f'Sem CALLs mensais de {ticker} perto de {req_exp}. Escolha outro vencimento inicial.',
                                 'expirations': exps_out}), 404
             idx = perto
-    escolhidos = [(i, monthlies[idx + i]) for i in inc if idx + i < len(monthlies)]
+    _seq = [monthlies[idx]] + [m for m in monthlies[idx + 1:] if _is_monthly(m)]
+    escolhidos = [(i, _seq[i]) for i in inc if i < len(_seq)]
     if not escolhidos:
         return jsonify({'error': 'Os vencimentos escolhidos não existem para este ativo.', 'expirations': exps_out}), 404
 
@@ -21867,6 +21913,32 @@ def _spot_oplab(ticker, token):
         _SPOT_FYT_CACHE[t] = (agora, res)
     return res
 
+
+
+def _fyt_venc1(exps, i, args=None):
+    """Buscas do FYT com um só vencimento: venc=AAAA-MM-DD (data escolhida na tela) → índice em `exps` (lista ordenada
+    de vencimentos da cadeia: só mensais, ou mensais + semanais com semanais=1), aproximando até 4 dias (feriado).
+    Sem venc, devolve o índice recebido. Erro = str com a mensagem para o usuário."""
+    args = request.args if args is None else args
+    v = str(args.get('venc') or '').strip()
+    if not v:
+        return i
+    try:
+        d = date.fromisoformat(v[:10])
+    except ValueError:
+        return i
+    melhor, dist = None, 99
+    for k, e in enumerate(exps):
+        try:
+            dd = abs((date.fromisoformat(e) - d).days)
+        except ValueError:
+            continue
+        if dd < dist:
+            melhor, dist = k, dd
+    if melhor is None or dist > 4:
+        return (f'O vencimento {d.strftime("%d/%m/%Y")} não existe na cadeia deste ativo (sem opções nesse vencimento). '
+                'Escolha outro na lista.')
+    return melhor
 
 
 def _fyt_venc_idx(exps, i_v, off, min_off=0, args=None):

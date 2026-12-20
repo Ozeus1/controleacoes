@@ -5558,7 +5558,7 @@ def api_cadeia(ticker):
     if max_days not in (60, 90, 120, 180, 210):
         max_days = 60
 
-    # n_meses (1 a 12, opcional — usado pelo Simulador): em vez de um prazo
+    # n_meses (1 a 24, opcional — usado pelo Simulador): em vez de um prazo
     # máximo em dias, escolhe direto a quantidade de vencimentos MENSAIS a
     # trazer. Com weekly=1, inclui também os semanais que caem ENTRE hoje e
     # o último desses mensais (não um número fixo de semanais).
@@ -5569,7 +5569,7 @@ def api_cadeia(ticker):
             n_meses = int(n_meses_raw)
         except (TypeError, ValueError):
             n_meses = 3
-        n_meses = max(1, min(12, n_meses))
+        n_meses = max(1, min(24, n_meses))
 
     # Opções na B3: seg–sex, 10h às 16h30 (Brasília).
     _now_cad = now_brt()

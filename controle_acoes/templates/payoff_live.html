@@ -119,6 +119,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     <input id="pl-ticker-livre" placeholder="Ticker" maxlength="10" style="display:none;width:100px;text-transform:uppercase;">
     <button class="pl-btn" id="pl-carregar">⟳ Carregar cadeia</button>
     <label style="font-size:.78rem;color:var(--text-secondary);display:flex;align-items:center;gap:.25rem;cursor:pointer;" title="Mostrar também os vencimentos semanais (W1…W5) na faixa de vencimentos"><input type="checkbox" id="pl-semanais" checked> semanais</label>
+    <label style="font-size:.78rem;color:var(--text-secondary);display:flex;align-items:center;gap:.25rem;cursor:pointer;" title="Mostrar os 24 próximos vencimentos mensais (em vez de 12). Com esta opção marcada os semanais não são mostrados, para não poluir a tela"><input type="checkbox" id="pl-24m"> 24 mensais</label>
     <span class="pl-spot" id="pl-spot"></span>
     <span style="font-size:.78rem;color:var(--text-secondary);" id="pl-hoje"></span>
     <span style="font-size:.78rem;color:var(--text-secondary);">Selic <b id="pl-selic">{{ '%.2f'|format(selic) }}</b>%</span>
@@ -318,10 +319,17 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     if (!S.d) return;
     renderChips(); renderGrade();
   });
+  // "24 mensais" (padrão: 12): traz os 24 próximos mensais e esconde os semanais (mesmo com "semanais" marcado)
+  function ler24() { try { return localStorage.getItem('pl_24m') === '1'; } catch (e) { return false; } }
+  $('pl-24m').checked = ler24();
+  $('pl-24m').addEventListener('change', function() {
+    try { localStorage.setItem('pl_24m', this.checked ? '1' : '0'); } catch (e) {}
+    if (S.d) carregar(true);
+  });
   // lista de vencimentos visíveis: sem "semanais" só os mensais (a perna já montada e o vencimento aberto continuam aparecendo)
   function expVisiveis() {
     var todos = S.d.expirations || [];
-    if ($('pl-semanais').checked) return todos;
+    if ($('pl-semanais').checked && !$('pl-24m').checked) return todos;
     var legsExp = {}; S.legs.forEach(function(l) { if (l.exp) legsExp[l.exp] = 1; });
     return todos.filter(function(e) { return infoExp(e.exp).mensal || legsExp[e.exp]; });
   }
@@ -356,7 +364,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   function carregar(manter) {
     var t = tickerSel(); if (!t) return;
     $('pl-loading').style.display = 'block'; $('pl-error').style.display = 'none';
-    fetch('/api/cadeia/' + encodeURIComponent(t) + '?n=40&weekly=1&n_meses=12')
+    fetch('/api/cadeia/' + encodeURIComponent(t) + '?n=40&weekly=1&n_meses=' + ($('pl-24m').checked ? 24 : 12))
       .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
       .then(function(res) {
         $('pl-loading').style.display = 'none';

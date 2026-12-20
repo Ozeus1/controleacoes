@@ -16159,11 +16159,13 @@ def api_fyt_thl_cal(ticker):
     lado a lado para CALL e PUT em cada strike. UT (Unidade Temporal) = custo líquido ÷ tempo: por dia útil na
     THL padrão (compra até +11 meses) e por mês de rolagem possível na Perene (+12 meses ou mais).
     Parâmetros: exp_v=0..1 · off_c=1..20 (meses do vencimento da comprada depois da vendida) · max_ut (vazio = todas) ·
-    k_min/k_max (faixa de strikes) · tipo=normal|dual|put.
+    k_min/k_max (faixa de strikes) · tipo=normal|dual|put|dupla.
     Dual: a THL de CALL (vende a curta, compra a longa) + venda de PUTs no vencimento CURTO e no MESMO strike, em 10% da
     quantidade de CALLs vendidas. Valores por CALL: custo_dual = custo da THL − 0,10 × prêmio da PUT.
     Put: calendário de PUT 2×1 — vende 2× a PUT do vencimento CURTO e compra 1× (o lote) a PUT de MESMO strike do
-    vencimento da comprada. Valores por PUT comprada: custo_put = ask da longa − 2 × bid da curta (negativo = crédito)."""
+    vencimento da comprada. Valores por PUT comprada: custo_put = ask da longa − 2 × bid da curta (negativo = crédito).
+    Dupla: vende 1× a PUT e 1× a CALL do vencimento CURTO (straddle vendido) e compra 1× a PUT de MESMO strike do vencimento
+    da comprada. Valores por PUT comprada: custo = ask da PUT longa − bid da PUT curta − bid da CALL curta."""
     ticker = ticker.strip().upper()
     usar_brapi = request.args.get('source') == 'brapi'
     token = None
@@ -16192,7 +16194,7 @@ def api_fyt_thl_cal(ticker):
     exp_v_i = _iarg('exp_v', 0, 0, 1)
     off_c = _iarg('off_c', 1, 1, 24)
     tipo = (request.args.get('tipo') or '').strip().lower()
-    tipo = tipo if tipo in ('dual', 'put') else 'normal'
+    tipo = tipo if tipo in ('dual', 'put', 'dupla') else 'normal'
     dual = tipo == 'dual'
     PUT_X = 2                                          # Put: PUTs curtas vendidas por PUT longa comprada
     PUT_RATIO = 0.10                                   # Dual: PUTs vendidas = 10% das CALLs vendidas
@@ -16355,6 +16357,30 @@ def api_fyt_thl_cal(ticker):
                 # Abaixo do strike fica 1 PUT vendida descoberta: equilíbrio conservador (sem o valor-tempo da longa)
                 'be_baixo': round(k + custo_r, 2) if custo_r < 0 else None,
             })
+    if tipo == 'dupla':
+        # −1 PUT curta · −1 CALL curta (mesmo strike) · +1 PUT longa; sem CALL curta negociável, sem linha
+        cs_v = calls.get(exp_v, {})
+        for k in list(pside):
+            x, cv = pside[k], cs_v.get(k)
+            ec = _box4_eff(cv, market_open) if cv else None
+            if not ec or not ec['bid'] or (market_open and not ec['boca']):
+                del pside[k]
+                continue
+            custo_d = round(x['custo'] - ec['bid'], 4)
+            ut_d = round(custo_d / divisor, 4)
+            if max_ut is not None and ut_d > max_ut + 1e-9:
+                del pside[k]
+                continue
+            x.update({
+                'call_symbol': cv['symbol'], 'call_px': round(ec['bid'], 2),
+                'custo_thl': x['custo'], 'ut_thl': x['ut'], 'custo': custo_d, 'ut': ut_d,
+                'ultimo': (round(x['ultimo'] - cv['close'], 4)
+                           if (x['ultimo'] is not None and cv['close'] >= 0.05) else None),
+                'src': 'ultimo' if (x['src'] == 'ultimo' or ec['src'] == 'ultimo') else 'book',
+                # Acima do strike fica a CALL vendida descoberta: equilíbrio conservador (sem o valor-tempo da PUT longa)
+                'be_alto': round(k - custo_d, 2) if custo_d < 0 else None,
+            })
+        cside = {}
     rows = []
     for k in sorted(set(cside) | set(pside)):
         rows.append({'strike': k, 'k_dist': round((k - spot) / spot * 100, 1), 'call': cside.get(k), 'put': pside.get(k)})

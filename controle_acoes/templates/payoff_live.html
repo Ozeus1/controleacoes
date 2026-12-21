@@ -18,6 +18,9 @@ table.pl-grid thead th{background-color:var(--card-bg,#111827);}
 .pl-wrap table.pl-legs input[data-f=qty]{width:72px!important;}
 .pl-wrap table.pl-mini{width:100%;border-collapse:collapse;font-size:.72rem;}
 .pl-wrap table.pl-mini td{padding:.15rem .3rem!important;border:none!important;background:transparent!important;}
+#pl-bar-res table.pl-mini tr:first-child td{cursor:pointer;user-select:none;white-space:nowrap;}
+#pl-bar-res table.pl-mini tr:first-child td:hover{color:var(--text-primary);}
+#pl-bar-res table.pl-mini input[type=checkbox]{margin:0 .25rem 0 0;vertical-align:middle;width:auto;}
 .pl-card{background:var(--card-bg);border:1px solid var(--border-color);border-radius:10px;padding:.55rem .7rem;margin-bottom:.6rem;}
 .pl-h{display:flex;align-items:center;gap:.5rem;font-size:.74rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary);margin:0 0 .45rem;}
 .pl-top{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-bottom:.5rem;}
@@ -245,7 +248,8 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       <div class="pl-ctl">Pontos notáveis</div>
       <div style="display:flex;gap:.3rem;flex-wrap:wrap;">
         <button class="pl-btn toggle on" data-g="be">Break-even</button><button class="pl-btn toggle on" data-g="sigma" title="Clique em sequência: 1 desvio padrão → 2 desvios → desligado">±1σ</button>
-        <button class="pl-btn toggle on" data-g="barreiras" title="Mostra ou oculta no gráfico os marcadores de preço e as barreiras do scanner">Barreiras</button>
+        <button class="pl-btn toggle on" data-g="barreiras" title="Mostra ou oculta no gráfico as barreiras do scanner (as marcadas na lista do Scanner de barreiras)">Barreiras</button>
+        <button class="pl-btn toggle on" data-g="marcadores" title="Mostra ou oculta no gráfico os marcadores de preço listados em “Marcadores de preço” (inclusive as barreiras copiadas para lá)">Marcadores</button>
       </div>
       <div class="pl-ctl">Escala X</div>
       <span class="pl-seg" id="pl-escala"><button data-v="preco" class="on">Preço</button><button data-v="pct">% Var</button></span>
@@ -262,7 +266,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   var SELIC = {{ selic|float }} / 100, R = Math.log(1 + SELIC);
   var $ = function(id) { return document.getElementById(id); };
   var S = {ticker: '', d: null, spot: 0, exp: null, legs: [], modo: 'bidask', drag: null, legBoxes: [], lado: 'CP', escala: 'preco',
-           g: {pnl: true, atual: true, venc: true, delta: false, gamma: false, theta: false, vega: false, rho: false, be: true, sigma: 1, barreiras: true},
+           g: {pnl: true, atual: true, venc: true, delta: false, gamma: false, theta: false, vega: false, rho: false, be: true, sigma: 1, barreiras: true, marcadores: true},
            simId: null, simNome: '', markers: [], barreiras: [], cor: '#fbbf24'};
   var bySym = {};
   var chart = null;
@@ -741,10 +745,8 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     if (!(window.MyChart && MyChart.setLevels) || S.chartTk !== S.ticker) return;
     var lv = [];
     if (S.g.be) (S.be || []).forEach(function(b) { lv.push({price: +b.toFixed(2), label: 'BE', color: '#cbd5e1'}); });
-    if (S.g.barreiras) {
-      S.markers.forEach(function(m) { lv.push({price: +m.preco, label: m.rot || 'Marcador', color: m.cor}); });
-      S.barreiras.forEach(function(b) { lv.push({price: +b.strike, label: 'Barreira', color: '#e879f9'}); });
-    }
+    if (S.g.marcadores) S.markers.forEach(function(m) { lv.push({price: +m.preco, label: m.rot || 'Marcador', color: m.cor}); });
+    if (S.g.barreiras) S.barreiras.forEach(function(b) { if (b.vis !== false) lv.push({price: +b.strike, label: 'Barreira', color: '#e879f9'}); });
     var chave = JSON.stringify(lv);
     if (chave === niveisChave) return;
     niveisChave = chave;
@@ -776,8 +778,8 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     if (S.g.sigma >= 1 && ch.__sig) faixaSigma(ch.__sig, '.08', '1σ');
     vline(S.spot, '#60a5fa', 'Spot: ' + fmt(S.spot), false, true);
     if (S.g.be && ch.__be) ch.__be.forEach(function(b) { vline(b, '#cbd5e1', 'Break Even: ' + fmt(b), true); });
-    if (S.g.barreiras) S.markers.forEach(function(m) { vline(m.preco, m.cor, m.rot + ' ' + fmt(m.preco), m.trac); });
-    if (S.g.barreiras) S.barreiras.forEach(function(b) { vline(b.strike, '#e879f9', 'Barreira ' + fmt(b.strike, 2), true); });
+    if (S.g.marcadores) S.markers.forEach(function(m) { vline(m.preco, m.cor, m.rot + ' ' + fmt(m.preco), m.trac); });
+    if (S.g.barreiras) S.barreiras.forEach(function(b) { if (b.vis !== false) vline(b.strike, '#e879f9', 'Barreira ' + fmt(b.strike, 2), true); });
     // pernas: etiqueta arrastável no strike (verde = compra, vermelho = venda)
     S.legBoxes = []; var nivel = {};
     S.legs.forEach(function(l, i) {
@@ -968,19 +970,20 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
           var todas = Object.keys(mes).map(function(k) { var a = mes[k]; a.iq = a.lan ? a.tit / a.lan : null; return a; });
           var out = todas.filter(function(a) { return a.iq != null && a.iq >= iqMin && a.desc >= descMin; });
           out.sort(function(a, b) { return b.desc - a.desc; });
-          S.barreiras = out;
-          function linha(b, falha) {
+          var tot = out.length; out = out.slice(0, 40);
+          function linha(b, falha, idx) {
             var det = Object.keys(b.syms).join(', ') + (Object.keys(b.syms).length ? ' · ' : '') + 'strike ' + fmt(b.strike) + ' · IQ ' + fmt(b.iq) +
               ' · descoberto ' + fmt(b.desc / 1e6, 2) + 'M · coberto ' + fmt(b.cob / 1e6, 2) + 'M · trava ' + fmt(b.trav / 1e6, 2) + 'M · titulares ' + b.tit + ' / lançadores ' + b.lan;
             var rot = b.exp === 'todos' ? 'comb.' : b.exp.slice(5, 7) + '/' + b.exp.slice(0, 4);
             var cIq = falha && !(b.iq != null && b.iq >= iqMin) ? 'color:#f87171;' : 'color:#34d399;';
             var cDs = falha && !(b.desc >= descMin) ? 'color:#f87171;' : '';
-            return '<tr data-k="' + b.strike + '" style="cursor:pointer;" title="' + det + ' — clique para marcar no gráfico"><td>' + rot + '</td><td style="text-align:right;"><b>' + fmt(b.strike) + '</b></td><td style="text-align:right;' + cIq + '">' + fmt(b.iq) + '</td><td style="text-align:right;' + cDs + '">' + fmt(b.desc / 1e6, 2) + 'M</td><td style="text-align:right;">' + fmt((b.strike / S.spot - 1) * 100, 1) + '%</td></tr>';
+            var cv = idx != null ? '<input type="checkbox" class="pl-bar-vis" data-i="' + idx + '" checked title="Mostrar esta barreira no gráfico">' : '';
+            return '<tr data-k="' + b.strike + '"' + (idx != null ? ' data-i="' + idx + '"' : '') + ' style="cursor:pointer;" title="' + det + ' — clique na linha para copiar aos marcadores"><td style="white-space:nowrap;">' + cv + rot + '</td><td style="text-align:right;"><b>' + fmt(b.strike) + '</b></td><td style="text-align:right;' + cIq + '">' + fmt(b.iq) + '</td><td style="text-align:right;' + cDs + '">' + fmt(b.desc / 1e6, 2) + 'M</td><td style="text-align:right;">' + fmt((b.strike / S.spot - 1) * 100, 1) + '%</td></tr>';
           }
-          var cab = '<table class="no-datatable pl-mini"><tr style="color:var(--text-secondary);"><td>Venc.</td><td style="text-align:right;">Strike</td><td style="text-align:right;">IQ</td><td style="text-align:right;">Desc.</td><td style="text-align:right;">Dist.</td></tr>';
-          var html = '<div style="color:var(--text-secondary);margin-bottom:.2rem;">' + out.length + ' barreira(s) · ' + t + (ref ? ' · ' + dBR(ref) : '') + ' · ' + vs.length + ' vencimento(s)</div>';
+          var cab = '<table class="no-datatable pl-mini"><tr style="color:var(--text-secondary);" title="Clique no título da coluna para ordenar (crescente / decrescente)"><td><input type="checkbox" id="pl-bar-vis-all" checked title="Mostrar / ocultar todas no gráfico">Venc.</td><td style="text-align:right;">Strike</td><td style="text-align:right;">IQ</td><td style="text-align:right;">Desc.</td><td style="text-align:right;">Dist.</td></tr>';
+          var html = '<div style="color:var(--text-secondary);margin-bottom:.2rem;">' + tot + ' barreira(s)' + (tot > out.length ? ' (mostrando ' + out.length + ')' : '') + ' · ' + t + (ref ? ' · ' + dBR(ref) : '') + ' · ' + vs.length + ' vencimento(s)</div>';
           if (out.length) {
-            html += cab + out.slice(0, 12).map(function(b) { return linha(b, false); }).join('') + '</table>';
+            html += cab + out.map(function(b, i) { return linha(b, false, i); }).join('') + '</table>';
           } else if (todas.length) {
             // nada passou no filtro: mostra por que e os strikes mais próximos (em vermelho o critério que barrou)
             var maxDesc = Math.max.apply(null, todas.map(function(a) { return a.desc; }));
@@ -992,12 +995,55 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
             html += '<div style="color:var(--text-secondary);">Sem posições em aberto para ' + t + ' nesse prazo.</div>';
           }
           box.innerHTML = html;
-          S.scan = {html: html, bars: out.map(function(b) { return {strike: b.strike}; })}; persisteExtra();
+          S.scan = {html: html, lado: barLado, bars: out.map(function(b) { return {strike: b.strike, iq: b.iq, vis: true}; })}; S.barreiras = S.scan.bars; persisteExtra();
           S.g.barreiras = true; document.querySelector('[data-g=barreiras]').classList.add('on'); desenhar();
         });
     }).catch(function(e) { box.textContent = '⚠️ ' + e; });
   });
-  $('pl-bar-res').addEventListener('click', function(ev) { var tr = ev.target.closest('tr[data-k]'); if (!tr) return; addMarker('Barreira', +tr.dataset.k, '#e879f9', true); });
+  $('pl-bar-res').addEventListener('click', function(ev) {
+    if (ev.target.closest('input')) return;                       // os checkboxes (visibilidade no gráfico) têm tratamento próprio
+    var td = ev.target.closest('td'), tr = ev.target.closest('tr');
+    if (!tr) return;
+    if (tr.dataset.k !== undefined) {                              // linha de barreira → copia para os marcadores (CALL/PUT + IQ)
+      var lado = ((S.scan && S.scan.lado) || barLado) === 'put' ? 'PUT' : 'CALL', iqTxt = tr.cells[2] ? tr.cells[2].textContent.trim() : '';
+      addMarker('Barreira ' + lado + (iqTxt && iqTxt !== '—' ? ' · IQ ' + iqTxt : ''), +tr.dataset.k, '#e879f9', true);
+      return;
+    }
+    var tb = tr.closest('table.pl-mini');                          // título de coluna → ordena as linhas
+    if (!td || !tb || tb.rows[0] !== tr) return;
+    var ci = td.cellIndex, dir = (tb.dataset.sc == ci && tb.dataset.sd === 'asc') ? 'desc' : 'asc';
+    tb.dataset.sc = ci; tb.dataset.sd = dir;
+    function chave(r) {
+      var t = (r.cells[ci] ? r.cells[ci].textContent : '').trim();
+      if (ci === 0) { var m = /(\d\d)\/(\d{4})/.exec(t); return m ? m[2] + m[1] : t; }
+      var n = parseFloat(t.replace(/[^\d,\-]/g, '').replace(',', '.')); return isNaN(n) ? null : n;
+    }
+    var linhas = [].slice.call(tb.rows, 1).filter(function(r) { return r.dataset.k !== undefined; });
+    linhas.sort(function(a, b) {
+      var x = chave(a), y = chave(b); if (x === y) return 0; if (x === null) return 1; if (y === null) return -1;
+      return (x < y ? -1 : 1) * (dir === 'asc' ? 1 : -1);
+    });
+    linhas.forEach(function(r) { tb.tBodies[0].appendChild(r); });
+    [].forEach.call(tb.rows[0].cells, function(h) { var a = h.querySelector('.pl-arr'); if (a) a.remove(); });
+    var seta = document.createElement('span'); seta.className = 'pl-arr'; seta.textContent = dir === 'asc' ? ' ▲' : ' ▼'; td.appendChild(seta);
+  });
+  // quais barreiras (da lista) aparecem no gráfico
+  function syncBarVis() {
+    var bars = S.barreiras || [], todas = true, algum = false;
+    [].forEach.call($('pl-bar-res').querySelectorAll('input.pl-bar-vis'), function(ch) {
+      var b = bars[+ch.dataset.i]; if (b) ch.checked = b.vis !== false;
+      if (ch.checked) algum = true; else todas = false;
+    });
+    var m = $('pl-bar-vis-all'); if (m) m.checked = todas && algum;
+  }
+  $('pl-bar-res').addEventListener('change', function(ev) {
+    var ch = ev.target; if (!ch.matches('input[type=checkbox]')) return;
+    var bars = S.barreiras || [];
+    if (ch.id === 'pl-bar-vis-all') bars.forEach(function(b) { b.vis = ch.checked; });
+    else if (ch.classList.contains('pl-bar-vis') && bars[+ch.dataset.i]) bars[+ch.dataset.i].vis = ch.checked;
+    else return;
+    syncBarVis(); persisteExtra(); desenhar();
+  });
 
   // ── Marcadores de preço (por ativo, no navegador) ──
   var CORES = ['#fbbf24', '#f87171', '#60a5fa', '#a78bfa', '#34d399', '#fb923c', '#e879f9', '#22d3ee'];
@@ -1007,7 +1053,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   // ao trocar de ativo, abrir outra estrutura ou criar nova, os campos são zerados.
   var BAR_PADRAO = {lado: 'call', iq: '0.8', desc: '0.5', agr: 'todos', meses: '4'};
   function coletaExtra() {
-    return {markers: S.markers, scan: S.scan || null, g_bar: !!S.g.barreiras,
+    return {markers: S.markers, scan: S.scan || null, g_bar: !!S.g.barreiras, g_mk: !!S.g.marcadores,
             filtros: {lado: barLado, iq: $('pl-bar-iq').value, desc: $('pl-bar-desc').value, agr: $('pl-bar-agr').value, meses: $('pl-bar-meses').value}};
   }
   function aplicaExtra(x) {
@@ -1022,6 +1068,9 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     $('pl-bar-res').innerHTML = (S.scan && S.scan.html) || '';
     S.g.barreiras = x.g_bar !== false;
     document.querySelector('[data-g=barreiras]').classList.toggle('on', S.g.barreiras);
+    S.g.marcadores = x.g_mk !== false;
+    document.querySelector('[data-g=marcadores]').classList.toggle('on', S.g.marcadores);
+    syncBarVis();
     renderMarkers();   // o gráfico é redesenhado por quem chamou (renderLegs)
   }
   function resetExtra() { aplicaExtra(null); }
@@ -1031,7 +1080,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     clearTimeout(_pxT); var id = S.simId;
     _pxT = setTimeout(function() { fetch('/api/simulacao/' + id + '/extra', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({extra: coletaExtra()})}).catch(function() {}); }, 400);
   }
-  function addMarker(rot, preco, cor, trac) { if (!(preco > 0)) return; S.g.barreiras = true; document.querySelector('[data-g=barreiras]').classList.add('on'); S.markers.push({rot: rot || 'Nível', preco: preco, cor: cor, trac: trac}); persisteExtra(); renderMarkers(); desenhar(); }
+  function addMarker(rot, preco, cor, trac) { if (!(preco > 0)) return; S.g.marcadores = true; document.querySelector('[data-g=marcadores]').classList.add('on'); S.markers.push({rot: rot || 'Nível', preco: preco, cor: cor, trac: trac}); persisteExtra(); renderMarkers(); desenhar(); }
   function renderMarkers() {
     $('pl-mk-list').innerHTML = S.markers.length ? S.markers.map(function(m, i) { return '<div class="it"><span><span style="color:' + m.cor + ';">●</span> ' + m.rot + ' · <b>' + fmt(m.preco) + '</b> <span style="color:var(--text-secondary);">(' + fmt((m.preco / (S.spot || m.preco) - 1) * 100, 1) + '%)</span></span><button class="pl-btn" data-mi="' + i + '" style="padding:0 .35rem;">✕</button></div>'; }).join('')
       : '<div class="pl-empty">Nenhum marcador. Adicione níveis do seu plano — entrada, stop, alvos.</div>';

@@ -268,6 +268,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <label for="fyt-tc-ut" title="Unidade Temporal máxima (custo por dia útil na THL padrão; por mês de rolagem na Perene). Vazio = todas">Preço máx. UT</label>
         <input type="number" id="fyt-tc-ut" min="0" step="0.001" placeholder="vazio = todas">
       </div>
+      <div class="fyt-campo">
+        <label for="fyt-tc-kviz" title="Strike da opção comprada (vencimento longo) em relação ao da vendida. Igual: só o mesmo strike. Próximo: aceita também os N strikes listados mais próximos de cada lado (o igual, se existir, tem prioridade) — vira uma trava diagonal quando o strike é diferente. Ajuda a achar pares quando as séries dos dois vencimentos não coincidem">Strike da comprada</label>
+        <select id="fyt-tc-kviz"><option value="0">Só igual</option><option value="1" selected>Igual ou ±1 strike</option><option value="2">Igual ou ±2 strikes</option><option value="3">Igual ou ±3 strikes</option></select>
+      </div>
       <div class="fyt-campo" style="grid-column:span 2;min-width:260px;">
         <label title="Faixa de strikes exibida. Arraste os dois controles">Strikes</label>
         <div class="fyt-kvals"><span id="fyt-tc-k-lo">—</span><span id="fyt-tc-k-hi">—</span></div>
@@ -1708,6 +1712,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <div class="fyt-atabs">
         <span class="fyt-atab on" data-p="conceito">Conceito</span>
         <span class="fyt-atab" data-p="variantes">Variantes</span>
+        <span class="fyt-atab" data-p="comparativo">Comparativo</span>
         <span class="fyt-atab" data-p="filtros">Filtros e Colunas</span>
         <span class="fyt-atab" data-p="risco">Risco</span>
         <span class="fyt-atab" data-p="mais">Saiba Mais</span>
@@ -1715,7 +1720,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     </div>
     <div class="fyt-apane on" data-p="conceito">
       <h5>ℹ️ O que é a THL?</h5>
-      <p>A <strong>Trava Horizontal de Linha (THL)</strong>, também conhecida como Calendar Spread, consiste na <strong>venda de uma opção curta</strong> e na <strong>compra de uma opção de mesmo strike</strong> do mês seguinte ou mais longa.</p>
+      <p>A <strong>Trava Horizontal de Linha (THL)</strong>, também conhecida como Calendar Spread, consiste na <strong>venda de uma opção curta</strong> e na <strong>compra de uma opção de mesmo strike</strong> do mês seguinte ou mais longa. Quando as séries dos dois vencimentos não coincidem, o filtro <strong>Strike da comprada</strong> aceita também o strike listado mais próximo (trava <em>diagonal</em>, marcada com o strike da comprada em amarelo).</p>
       <p>O objetivo é lucrar na <strong>desmontagem</strong> da estrutura ou na <strong>rolagem</strong> da opção vendida. Com a passagem do tempo, a opção curta perde valor mais rápido (Theta), enquanto a comprada retém vida.</p>
       <p>Viés: <strong>lateralidade</strong>. O melhor cenário ocorre se a ação ficar próxima do strike vendido (~7% para cima ou para baixo, a depender da volatilidade).</p>
       <div class="nota"><strong>📌 Vega positivo:</strong> a THL é comprada em volatilidade. Se a VI subir, a opção longa (maior Vega) valoriza mais que a vendida, ampliando a faixa de lucro.</div>
@@ -1731,13 +1736,57 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       </ul>
       <div class="nota"><strong>📌 Cálculo da UT na Perene:</strong> UT = (custo da longa − embolso da curta) ÷ meses possíveis de rolagem. Rolagem com embolso acima da UT = lucro naquele mês.</div>
     </div>
+    <div class="fyt-apane" data-p="comparativo">
+      <h5>⚖️ Resumo: diferenças entre as THLs desta busca</h5>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:.78rem;line-height:1.4;">
+          <thead><tr style="text-align:left;border-bottom:1px solid rgba(148,163,184,.35);">
+            <th style="padding:.35rem .5rem;">Tipo</th><th style="padding:.35rem .5rem;">Pernas (por lote)</th><th style="padding:.35rem .5rem;">Viés / melhor cenário</th>
+            <th style="padding:.35rem .5rem;">Risco extra</th><th style="padding:.35rem .5rem;">Como ler a tabela</th></tr></thead>
+          <tbody>
+            <tr style="border-bottom:1px solid rgba(148,163,184,.18);vertical-align:top;">
+              <td style="padding:.4rem .5rem;"><strong style="color:#60a5fa;">Normal</strong></td>
+              <td style="padding:.4rem .5rem;">−1 curta · +1 longa (mesmo strike). Lado CALL e lado PUT, espelhados.</td>
+              <td style="padding:.4rem .5rem;">Lateralidade: ativo perto do strike no vencimento da curta.</td>
+              <td style="padding:.4rem .5rem;">Nenhum além do débito pago (perda máx. = custo).</td>
+              <td style="padding:.4rem .5rem;">Custo da THL e UT por lado.</td></tr>
+            <tr style="border-bottom:1px solid rgba(148,163,184,.18);vertical-align:top;">
+              <td style="padding:.4rem .5rem;"><strong style="color:#34d399;">Dual</strong></td>
+              <td style="padding:.4rem .5rem;">THL de CALL (−1 curta, +1 longa) + <strong>−10% de PUTs</strong> curtas no mesmo strike (lote mín. 1000).</td>
+              <td style="padding:.4rem .5rem;">Lateralidade/leve alta; o prêmio da PUT barateia a THL.</td>
+              <td style="padding:.4rem .5rem;">PUTs vendidas descobertas numa queda forte.</td>
+              <td style="padding:.4rem .5rem;">Só o lado CALL; valores por CALL já descontado o prêmio da PUT.</td></tr>
+            <tr style="border-bottom:1px solid rgba(148,163,184,.18);vertical-align:top;">
+              <td style="padding:.4rem .5rem;"><strong style="color:#34d399;">Put (2×1)</strong></td>
+              <td style="padding:.4rem .5rem;">−2× PUT curta · +1× PUT longa (mesmo strike).</td>
+              <td style="padding:.4rem .5rem;">Lateralidade/alta; tende a sair no crédito. Ganho máx. no strike.</td>
+              <td style="padding:.4rem .5rem;">1 PUT vendida descoberta abaixo do strike (queda forte, até zero).</td>
+              <td style="padding:.4rem .5rem;">Só PUT; valores por PUT comprada; coluna Equilíbrio ↓.</td></tr>
+            <tr style="border-bottom:1px solid rgba(148,163,184,.18);vertical-align:top;">
+              <td style="padding:.4rem .5rem;"><strong style="color:#34d399;">Dupla</strong></td>
+              <td style="padding:.4rem .5rem;">−1 PUT curta · −1 CALL curta (straddle vendido) · +1 PUT longa (mesmo strike).</td>
+              <td style="padding:.4rem .5rem;">Lateralidade; crédito maior. Ganho máx. no strike.</td>
+              <td style="padding:.4rem .5rem;">CALL vendida descoberta: risco ilimitado numa alta forte.</td>
+              <td style="padding:.4rem .5rem;">Só PUT; valores por PUT comprada; coluna Equilíbrio ↑.</td></tr>
+            <tr style="vertical-align:top;">
+              <td style="padding:.4rem .5rem;"><strong style="color:#a78bfa;">Perene</strong></td>
+              <td style="padding:.4rem .5rem;">Qualquer tipo acima com a comprada a <strong>+12 meses ou mais</strong> da vendida.</td>
+              <td style="padding:.4rem .5rem;">Rolar a vendida mês a mês embolsando mais que a UT.</td>
+              <td style="padding:.4rem .5rem;">Liquidez/spread da opção longa; capital parado por mais tempo.</td>
+              <td style="padding:.4rem .5rem;">UT por mês de rolagem (nas demais, por dia útil).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="nota" style="border-left-color:#60a5fa;background:rgba(96,165,250,.08);"><strong>🔀 Strike diagonal:</strong> em qualquer tipo, com “Strike da comprada” em <em>Igual ou ±N strikes</em>, a longa pode ter strike diferente do da vendida (marcado em amarelo). Nesse caso a montagem é uma <strong>trava diagonal</strong>: o custo e a UT continuam sendo ask da longa − bid da curta, mas o ponto de ganho máximo e o risco passam a depender dos dois strikes.</div>
+    </div>
     <div class="fyt-apane" data-p="filtros">
       <h5>🎛️ Filtros</h5>
       <ul>
         <li><strong>Tipo:</strong> Normal (CALL e PUT lado a lado), Dual (THL de CALL + 10% de PUTs vendidas no vencimento curto, no mesmo strike; lote mínimo de 1000) Put (−2× PUT curta e +1× PUT longa, mesmo strike) ou Dupla (−1× PUT e −1× CALL curtas e +1× PUT longa, mesmo strike).</li>
         <li><strong>Vencimento vendida / comprada:</strong> define a defasagem temporal. A comprada pode ser de +1 até +20 meses depois da vendida. Para THL Perene, selecione +12 ou mais.</li>
         <li><strong>Preço máx. UT:</strong> filtra pela Unidade Temporal máxima. Custo baixo amplia a faixa de variação do ativo para lucro. A UT de PUTs tende a ser menor que a de CALLs.</li>
-        <li><strong>Strikes (slider):</strong> filtra a faixa de preços de exercício exibida.</li>
+        <li><strong>Strike da comprada:</strong> <em>Igual</em> usa só o mesmo strike da vendida nos dois vencimentos. <em>Igual ou ±N strikes</em> (padrão ±1) aceita também os N strikes listados mais próximos de cada lado no vencimento longo — o igual, se existir e tiver boca, tem prioridade. Com strike diferente a montagem é uma <strong>trava diagonal</strong>: o strike da comprada aparece em amarelo ao lado do ticker e o modal/simulação usam o strike real de cada perna.</li>
+        <li><strong>Strikes (slider):</strong> filtra a faixa de preços de exercício exibida (strike da vendida).</li>
       </ul>
       <h5>📊 Layout da tabela</h5>
       <p style="font-size:.85rem;">Tabela espelhada: <strong>CALL</strong> (esquerda) | <strong>Strike</strong> (centro) | <strong>PUT</strong> (direita).</p>
@@ -3964,6 +4013,11 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   }
 
   // ── THL / Calendário (tabela espelhada CALL | strike | PUT) ───────────────────
+  // Strike da comprada diferente do da vendida (trava diagonal): marca o strike da longa ao lado do ticker
+  function thlKd(x, strike) {
+    return (x && x.buy_strike != null && Math.abs(x.buy_strike - strike) > 0.004)
+      ? ' <span style="font-size:.7rem;color:#fbbf24;white-space:nowrap;" title="Strike da comprada diferente do da vendida (trava diagonal)">K ' + fmt(x.buy_strike) + '</span>' : '';
+  }
   var thlSide = 'call';
   function thlCalUI() {
     var $ = function(id) { return document.getElementById('fyt-tc-' + id); }, ready = false, tkPrep = '';
@@ -3991,7 +4045,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     return {
       prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); },
       query: function() { var k = dual(); if ($('tipo').value === 'dual') loteDual();
-        return new URLSearchParams({ tipo: $('tipo').value, exp_v: $('exp-v').value, off_c: $('off').value, max_ut: $('ut').value || '',
+        return new URLSearchParams({ tipo: $('tipo').value, exp_v: $('exp-v').value, off_c: $('off').value, max_ut: $('ut').value || '', k_viz: $('kviz').value,
         k_min: ready ? k[0] : '', k_max: ready ? k[1] : '' }); }
     };
   }
@@ -4011,7 +4065,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
     if (!d.rows || !d.rows.length) {
       results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhuma THL atende aos filtros. ' +
-        'Amplie a faixa de strikes, apague o preço máx. UT ou escolha outro vencimento para a comprada (precisa ter o mesmo strike nos dois vencimentos' + (d.market_open ? ' e boca nas duas pontas' : '') + ').</div>';
+        'Amplie a faixa de strikes, apague o preço máx. UT ou escolha outro vencimento para a comprada ou aceite strikes próximos no campo “Strike da comprada” (precisa ter ' + (d.k_viz ? 'o mesmo strike ou um strike próximo' : 'o mesmo strike') + ' nos dois vencimentos' + (d.market_open ? ' e boca nas duas pontas' : '') + ').</div>';
       return;
     }
     if (d.tipo === 'dual') { renderThlDual(d); return; }
@@ -4031,7 +4085,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var lado = function(x, side) {
         var t = ' data-i="' + i + '" data-s="' + side + '"' + (x ? ' style="cursor:pointer;"' : '');
         if (!x) return ['<td' + t + '>-</td>', '<td' + t + '>-</td>', '<td' + t + '>-</td>', '<td' + t + '>-</td>'];
-        return ['<td' + t + ' style="text-align:' + (side === 'call' ? 'left' : 'right') + ';white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span> <span class="fyt-badge sell">−' + x.sell_symbol + '</span></td>',
+        return ['<td' + t + ' style="text-align:' + (side === 'call' ? 'left' : 'right') + ';white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span>' + thlKd(x, r.strike) + ' <span class="fyt-badge sell">−' + x.sell_symbol + '</span></td>',
           '<td' + t + '>' + fmt(x.ut, 3) + '</td>',
           '<td' + t + '>' + (x.ultimo == null ? '-' : fmt(x.ultimo)) + '</td>',
           '<td' + t + '><strong class="' + (x.custo <= 0 ? 'pos' : '') + '">' + fmt(x.custo) + '</strong></td>'];
@@ -4072,7 +4126,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var sep = (!marcou && r.strike > d.spot) ? 'border-top:2px solid #e2e8f0;' : '';
       if (sep) marcou = true;
       h += '<tr data-i="' + i + '" style="cursor:pointer;' + sep + '" title="Clique para ver o detalhamento">' +
-        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span> <span class="fyt-badge sell">−' + x.sell_symbol + '</span> ' +
+        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span>' + thlKd(x, r.strike) + ' <span class="fyt-badge sell">−' + x.sell_symbol + '</span> ' +
           '<span class="fyt-badge sell">−' + pr + '% ' + x.put_symbol + '</span></td>' +
         '<td style="text-align:center;background:rgba(148,163,184,.12);"><strong>' + brl(r.strike) + '</strong></td>' +
         '<td>' + (r.k_dist > 0 ? '+' : '') + fmt(r.k_dist, 1) + '%</td>' +
@@ -4096,7 +4150,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fytm-title').textContent = 'THL Dual' + (lastData.perene ? ' Perene' : '') + ' ' + lastData.ticker + ' — K ' + fmt(row.strike) + ' · ' +
       r.buy_symbol + ' / ' + r.sell_symbol + ' / ' + r.put_symbol;
     var boxes = [
-      ['Compra ' + q + '× ' + r.buy_symbol + ' (CALL K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
+      ['Compra ' + q + '× ' + r.buy_symbol + ' (CALL K ' + fmt(r.buy_strike != null ? r.buy_strike : row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
       ['Venda ' + q + '× ' + r.sell_symbol + ' (CALL K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.sell_px * q), 'pos'],
       ['Venda ' + qp + '× ' + r.put_symbol + ' (PUT K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.put_px * qp), 'pos'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(custoT)), cred ? 'pos' : 'neg'],
@@ -4111,7 +4165,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'CALL', quantity: q,  strike: row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
+      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'CALL', quantity: q,  strike: r.buy_strike != null ? r.buy_strike : row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
       {ticker: r.sell_symbol, side: 'SELL', opt_type: 'CALL', quantity: q,  strike: row.strike, entry_price: r.sell_px, expiration_date: lastData.exp_v},
       {ticker: r.put_symbol,  side: 'SELL', opt_type: 'PUT',  quantity: qp, strike: row.strike, entry_price: r.put_px,  expiration_date: lastData.exp_v}
     ];
@@ -4158,7 +4212,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var sep = (!marcou && r.strike > d.spot) ? 'border-top:2px solid #e2e8f0;' : '';
       if (sep) marcou = true;
       h += '<tr data-i="' + i + '" style="cursor:pointer;' + sep + (r.atm ? 'background:rgba(52,211,153,.08);' : '') + '" title="Clique para ver o detalhamento">' +
-        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span> <span class="fyt-badge sell">−' + nx + '× ' + x.sell_symbol + '</span></td>' +
+        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span>' + thlKd(x, r.strike) + ' <span class="fyt-badge sell">−' + nx + '× ' + x.sell_symbol + '</span></td>' +
         '<td style="text-align:center;background:rgba(148,163,184,.12);"><strong>' + brl(r.strike) + '</strong>' + (r.atm ? ' <span title="Strike ATM (o mais próximo do ativo)">🎯</span>' : '') + '</td>' +
         '<td>' + (r.k_dist > 0 ? '+' : '') + fmt(r.k_dist, 1) + '%</td>' +
         '<td class="neg">' + fmt(x.buy_px) + '</td>' +
@@ -4182,7 +4236,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fytm-title').textContent = 'THL Put ' + nx + '×1' + (lastData.perene ? ' Perene' : '') + ' ' + lastData.ticker + ' — K ' + fmt(row.strike) + ' · ' +
       r.buy_symbol + ' / ' + r.sell_symbol;
     var boxes = [
-      ['Compra ' + q + '× ' + r.buy_symbol + ' (PUT K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
+      ['Compra ' + q + '× ' + r.buy_symbol + ' (PUT K ' + fmt(r.buy_strike != null ? r.buy_strike : row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
       ['Venda ' + qv + '× ' + r.sell_symbol + ' (PUT K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.sell_px * qv), 'pos'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(custoT)), cred ? 'pos' : 'neg'],
       ['Strike vs ativo', (row.k_dist > 0 ? '+' : '') + fmt(row.k_dist, 1) + '%' + (row.atm ? ' 🎯 ATM' : ''), ''],
@@ -4197,7 +4251,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'PUT', quantity: q,  strike: row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
+      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'PUT', quantity: q,  strike: r.buy_strike != null ? r.buy_strike : row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
       {ticker: r.sell_symbol, side: 'SELL', opt_type: 'PUT', quantity: qv, strike: row.strike, entry_price: r.sell_px, expiration_date: lastData.exp_v}
     ];
     var nome = 'THL Put ' + nx + 'x1 ' + lastData.ticker + ' K' + row.strike;
@@ -4243,7 +4297,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var sep = (!marcou && r.strike > d.spot) ? 'border-top:2px solid #e2e8f0;' : '';
       if (sep) marcou = true;
       h += '<tr data-i="' + i + '" style="cursor:pointer;' + sep + (r.atm ? 'background:rgba(52,211,153,.08);' : '') + '" title="Clique para ver o detalhamento">' +
-        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span> <span class="fyt-badge sell">−' + x.sell_symbol + '</span> ' +
+        '<td style="text-align:left;white-space:nowrap;"><span class="fyt-badge buy">+' + x.buy_symbol + '</span>' + thlKd(x, r.strike) + ' <span class="fyt-badge sell">−' + x.sell_symbol + '</span> ' +
           '<span class="fyt-badge sell">−' + x.call_symbol + '</span></td>' +
         '<td style="text-align:center;background:rgba(148,163,184,.12);"><strong>' + brl(r.strike) + '</strong>' + (r.atm ? ' <span title="Strike ATM (o mais próximo do ativo)">🎯</span>' : '') + '</td>' +
         '<td>' + (r.k_dist > 0 ? '+' : '') + fmt(r.k_dist, 1) + '%</td>' +
@@ -4269,7 +4323,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fytm-title').textContent = 'THL Dupla' + (lastData.perene ? ' Perene' : '') + ' ' + lastData.ticker + ' — K ' + fmt(row.strike) + ' · ' +
       r.buy_symbol + ' / ' + r.sell_symbol + ' / ' + r.call_symbol;
     var boxes = [
-      ['Compra ' + q + '× ' + r.buy_symbol + ' (PUT K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
+      ['Compra ' + q + '× ' + r.buy_symbol + ' (PUT K ' + fmt(r.buy_strike != null ? r.buy_strike : row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
       ['Venda ' + q + '× ' + r.sell_symbol + ' (PUT K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.sell_px * q), 'pos'],
       ['Venda ' + q + '× ' + r.call_symbol + ' (CALL K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.call_px * q), 'pos'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(custoT)), cred ? 'pos' : 'neg'],
@@ -4285,7 +4339,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'PUT',  quantity: q, strike: row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
+      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: 'PUT',  quantity: q, strike: r.buy_strike != null ? r.buy_strike : row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
       {ticker: r.sell_symbol, side: 'SELL', opt_type: 'PUT',  quantity: q, strike: row.strike, entry_price: r.sell_px, expiration_date: lastData.exp_v},
       {ticker: r.call_symbol, side: 'SELL', opt_type: 'CALL', quantity: q, strike: row.strike, entry_price: r.call_px, expiration_date: lastData.exp_v}
     ];
@@ -4320,7 +4374,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     document.getElementById('fytm-title').textContent = 'THL' + (lastData.perene ? ' Perene' : '') + ' ' + tp + ' ' + lastData.ticker + ' — K ' + fmt(row.strike) + ' · ' + r.buy_symbol + ' / ' + r.sell_symbol;
     var cred = r.custo < 0;
     var boxes = [
-      ['Compra ' + q + '× ' + r.buy_symbol + ' (' + tp + ' K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
+      ['Compra ' + q + '× ' + r.buy_symbol + ' (' + tp + ' K ' + fmt(r.buy_strike != null ? r.buy_strike : row.strike) + ' · ' + dateBR(lastData.exp_c) + ')', brl(r.buy_px * q), 'neg'],
       ['Venda ' + q + '× ' + r.sell_symbol + ' (' + tp + ' K ' + fmt(row.strike) + ' · ' + dateBR(lastData.exp_v) + ')', brl(r.sell_px * q), 'pos'],
       [cred ? 'Crédito recebido' : 'Custo da montagem (débito)', brl(Math.abs(r.custo) * q), cred ? 'pos' : 'neg'],
       ['UT (por ' + lastData.unid + ')', brl(r.ut * q), ''],
@@ -4333,7 +4387,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       return '<div class="metric-box"><span class="metric-label">' + b[0] + '</span><span class="metric-value ' + (b[2] || '') + '">' + b[1] + '</span></div>';
     }).join('');
     var L = [
-      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: tp, quantity: q, strike: row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
+      {ticker: r.buy_symbol,  side: 'BUY',  opt_type: tp, quantity: q, strike: r.buy_strike != null ? r.buy_strike : row.strike, entry_price: r.buy_px,  expiration_date: lastData.exp_c},
       {ticker: r.sell_symbol, side: 'SELL', opt_type: tp, quantity: q, strike: row.strike, entry_price: r.sell_px, expiration_date: lastData.exp_v}
     ];
     var nome = 'THL ' + tp + ' ' + lastData.ticker + ' K' + row.strike;

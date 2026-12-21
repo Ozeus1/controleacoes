@@ -16184,7 +16184,9 @@ def api_fyt_thl_cal(ticker):
     lado a lado para CALL e PUT em cada strike. UT (Unidade Temporal) = custo líquido ÷ tempo: por dia útil na
     THL padrão (compra até +11 meses) e por mês de rolagem possível na Perene (+12 meses ou mais).
     Parâmetros: exp_v=0..1 · off_c=1..20 (meses do vencimento da comprada depois da vendida) · max_ut (vazio = todas) ·
-    k_min/k_max (faixa de strikes) · tipo=normal|dual|put|dupla.
+    k_min/k_max (faixa de strikes) · k_viz=0..3 (strike da comprada: 0 = igual ao da vendida; N = aceita também até os N strikes
+    listados mais próximos acima/abaixo — a igual, se existir, tem prioridade — para achar pares quando as séries não coincidem) ·
+    tipo=normal|dual|put|dupla.
     Dual: a THL de CALL (vende a curta, compra a longa) + venda de PUTs no vencimento CURTO e no MESMO strike, em 10% da
     quantidade de CALLs vendidas. Valores por CALL: custo_dual = custo da THL − 0,10 × prêmio da PUT.
     Put: calendário de PUT 2×1 — vende 2× a PUT do vencimento CURTO e compra 1× (o lote) a PUT de MESMO strike do
@@ -16218,6 +16220,7 @@ def api_fyt_thl_cal(ticker):
 
     exp_v_i = _iarg('exp_v', 0, 0, 1)
     off_c = _iarg('off_c', 1, 1, 24)
+    viz = _iarg('k_viz', 1, 0, 3)
     tipo = (request.args.get('tipo') or '').strip().lower()
     tipo = tipo if tipo in ('dual', 'put', 'dupla') else 'normal'
     dual = tipo == 'dual'
@@ -16322,28 +16325,37 @@ def api_fyt_thl_cal(ticker):
     market_open = (_now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento())
 
     def _side(tab):
+        import bisect
         cs, ls = tab.get(exp_v, {}), tab.get(exp_c, {})
+        lk = sorted(ls)
         out = {}
-        for k in set(cs) & set(ls):
+        for k in cs:
             if not (k_min <= k <= k_max):
                 continue
-            es, el = _box4_eff(cs[k], market_open), _box4_eff(ls[k], market_open)
-            if market_open and not (es['boca'] and el['boca']):
+            es = _box4_eff(cs[k], market_open)
+            if (market_open and not es['boca']) or not es['bid']:
                 continue
-            if not es['bid'] or not el['ask']:
-                continue
-            custo = round(el['ask'] - es['bid'], 2)               # > 0 débito · < 0 crédito
-            ut = round(custo / divisor, 4)
-            if max_ut is not None and ut > max_ut + 1e-9 and tipo == 'normal':   # Dual/Put: filtra pela UT final (abaixo)
-                continue
-            c_s, c_l = cs[k]['close'], ls[k]['close']
-            out[k] = {
-                'buy_symbol': ls[k]['symbol'], 'sell_symbol': cs[k]['symbol'],
-                'buy_px': round(el['ask'], 2), 'sell_px': round(es['bid'], 2),
-                'custo': custo, 'ut': ut,
-                'ultimo': round(c_l - c_s, 2) if (c_l >= 0.05 and c_s >= 0.05) else None,
-                'src': 'ultimo' if 'ultimo' in (es['src'], el['src']) else 'book',
-            }
+            # strike da comprada: o igual (se negociável) e, com k_viz > 0, os k_viz strikes listados mais próximos de cada lado
+            i = bisect.bisect_left(lk, k)
+            hi = i + viz + (1 if (i < len(lk) and lk[i] == k) else 0)
+            for kl in sorted(lk[max(0, i - viz):hi], key=lambda x: (abs(x - k), x)):
+                el = _box4_eff(ls[kl], market_open)
+                if (market_open and not el['boca']) or not el['ask']:
+                    continue
+                custo = round(el['ask'] - es['bid'], 2)               # > 0 débito · < 0 crédito
+                ut = round(custo / divisor, 4)
+                if max_ut is not None and ut > max_ut + 1e-9 and tipo == 'normal':   # Dual/Put: filtra pela UT final (abaixo)
+                    continue
+                c_s, c_l = cs[k]['close'], ls[kl]['close']
+                out[k] = {
+                    'buy_symbol': ls[kl]['symbol'], 'sell_symbol': cs[k]['symbol'],
+                    'buy_strike': kl, 'sell_strike': k,
+                    'buy_px': round(el['ask'], 2), 'sell_px': round(es['bid'], 2),
+                    'custo': custo, 'ut': ut,
+                    'ultimo': round(c_l - c_s, 2) if (c_l >= 0.05 and c_s >= 0.05) else None,
+                    'src': 'ultimo' if 'ultimo' in (es['src'], el['src']) else 'book',
+                }
+                break
         return out
 
     cside, pside = _side(calls), _side(puts)
@@ -16380,7 +16392,7 @@ def api_fyt_thl_cal(ticker):
             if max_ut is not None and ut_r > max_ut + 1e-9:
                 del pside[k]
                 continue
-            c_s, c_l = puts[exp_v][k]['close'], puts[exp_c][k]['close']
+            c_s, c_l = puts[exp_v][k]['close'], puts[exp_c][x['buy_strike']]['close']
             x.update({
                 'custo_thl': x['custo'], 'ut_thl': x['ut'], 'custo': custo_r, 'ut': ut_r,
                 'ultimo': round(c_l - PUT_X * c_s, 4) if (c_l >= 0.05 and c_s >= 0.05) else None,
@@ -16422,7 +16434,7 @@ def api_fyt_thl_cal(ticker):
         'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'market_open': market_open,
         'expirations': exps_out, 'exp_v': exp_v, 'exp_c': exp_c,
         'dc_v': max((dv - today).days, 1), 'dc_c': max((dcc - today).days, 1),
-        'du': du, 'meses': meses, 'perene': perene, 'unid': unid,
+        'du': du, 'meses': meses, 'perene': perene, 'unid': unid, 'k_viz': viz,
         'tipo': tipo, 'put_ratio': PUT_RATIO if dual else None, 'put_x': PUT_X if tipo == 'put' else None,
         'rows': rows, 'total': len(rows), 'source': 'brapi' if usar_brapi else 'oplab',
     })

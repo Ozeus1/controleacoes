@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Ranking Volatilidade — Calls × Puts{% endblock %}
+
+{% block content %}
+<style>
+  #cp-table { font-size:.86rem; min-width:1100px; }
+  #cp-table th, #cp-table td { text-align:right; white-space:nowrap; padding:.32rem .5rem; vertical-align:middle; }
+  #cp-table th { cursor:pointer; user-select:none; }
+  #cp-table th.grp { text-align:center; cursor:default; font-size:.8rem; letter-spacing:.02em; }
+  #cp-table td.tk, #cp-table th.tk { text-align:left; }
+  #cp-table td.sep, #cp-table th.sep { border-left:2px solid var(--border-color) !important; }
+  /* table-striped/hover pintam uma sombra interna por cima do fundo da célula: some com ela nas células de calor */
+  #cp-table td.heat { font-weight:600; color:#fff; box-shadow:none !important; --bs-table-accent-bg:transparent; }
+  #cp-table .dim { color:var(--text-secondary); }
+  .cp-tk { display:inline-block; padding:.08rem .45rem; border:1px solid rgba(52,211,153,.45); border-radius:5px;
+           color:#34d399; font-family:ui-monospace,monospace; font-weight:700; font-size:.8rem; }
+  .cp-legenda span { display:inline-block; width:22px; height:11px; border-radius:2px; vertical-align:middle; }
+</style>
+
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.4rem">
+  <h2 style="margin:0">〽️ Ranking de Volatilidade — Calls × Puts</h2>
+</div>
+<p style="color:var(--text-secondary);font-size:.85rem;margin-bottom:.75rem;line-height:1.5">
+  Mesmo formato da lista do Opções.Net: IV Rank, Percentil e Vol. Implícita das <strong>calls</strong> e das <strong>puts</strong> separadas,
+  com os números do <strong>último pregão fechado</strong>. VI de cada lado = 2 strikes mais próximos do dinheiro do 1º vencimento mensal
+  com 7+ pregões, recalculada pelo prêmio de fechamento; rank e percentil sobre os últimos 252 pregões dessa mesma série (picos isolados fora).
+  A volatilidade histórica (EWMA) e o volume financeiro vêm da ficha do papel na OpLab. Os dados são gravados pela rotina diária (a partir das 06h30).
+</p>
+
+<!-- Seleção da lista (as mesmas abas do Ranking) + a aba nova -->
+<div style="display:flex;gap:.5rem;margin-bottom:.85rem;flex-wrap:wrap;">
+  {% for l in listas %}
+  <a href="{{ url_for('ranking_volatilidade', lista=l.key|lower) }}" onclick="localStorage.setItem('rv-lista','{{ l.key|lower }}')"
+     class="btn btn-sm" style="background:var(--hover-bg);color:var(--text-secondary);">{{ '💧 ' if l.key == 'LIQ' else ('🌐 ' if l.key == 'GERAL' else '📋 ') }}{{ l.nome }}</a>
+  {% endfor %}
+  <a href="{{ url_for('ranking_vol_calls_puts') }}" class="btn btn-sm" style="background:#3b82f6;color:#fff;font-weight:700;"
+     title="Calls e puts separadas (estilo Opções.Net), papéis da lista Com liquidez">📊 Calls × Puts</a>
+</div>
+
+<div style="display:flex;gap:.9rem;align-items:center;margin-bottom:.75rem;flex-wrap:wrap">
+  <input id="cp-filter" type="text" placeholder="Filtrar ticker…" oninput="cpFiltra()"
+         style="padding:.35rem .7rem;background:var(--input-bg,#0f172a);border:1px solid var(--border-color);
+                color:var(--text-primary);border-radius:6px;width:180px;font-size:.85rem">
+  <span style="font-size:.8rem;color:var(--text-secondary)">
+    {{ linhas|length }} papéis da lista Com liquidez
+    {% if job %} · rotina de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ job.status }}{% if job.terminado %} às {{ job.terminado.strftime('%H:%M') }}{% endif %}{% endif %}
+  </span>
+  <span class="cp-legenda" style="font-size:.76rem;color:var(--text-secondary)">
+    percentil/rank: <span style="background:rgba(59,130,246,.75)"></span> baixo
+    <span style="background:transparent;border:1px solid var(--border-color)"></span> médio
+    <span style="background:rgba(239,68,68,.75)"></span> alto
+  </span>
+</div>
+
+{% if sem_dados %}
+<div style="margin-bottom:.75rem;padding:.5rem .75rem;border-radius:6px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.3);font-size:.82rem;color:#fbbf24">
+  ⏳ Sem série ainda ({{ sem_dados|length }}): {{ sem_dados|join(', ') }}. Entram na próxima rotina diária (a carga inicial de 1 ano leva 10–50 s por papel).
+</div>
+{% endif %}
+
+{% macro heat(v, cls='') -%}
+  {%- if v is none -%}<td class="dim {{ cls }}">—</td>
+  {%- else -%}
+    {%- set a = ((v - 50)|abs / 50 * 0.75) -%}
+    <td class="heat {{ cls }}" data-v="{{ v }}" style="background-color:{{ 'rgba(239,68,68,%.2f)'|format(a) if v >= 50 else 'rgba(59,130,246,%.2f)'|format(a) }} !important">{{ '%.1f'|format(v) }}</td>
+  {%- endif -%}
+{%- endmacro %}
+{% macro num(v, cls='') -%}
+  {%- if v is none -%}<td class="dim {{ cls }}">—</td>{%- else -%}<td class="{{ cls }}" data-v="{{ v }}">{{ '%.1f'|format(v) }}</td>{%- endif -%}
+{%- endmacro %}
+
+<div class="card" style="overflow-x:auto">
+  <table id="cp-table" class="table table-dark table-striped table-bordered table-hover no-datatable">
+    <thead>
+      <tr>
+        <th class="grp tk" colspan="4" style="text-align:left"></th>
+        <th class="grp sep" colspan="3">CALLs</th>
+        <th class="grp sep" rowspan="2" onclick="cpOrdena(7)" title="Diferença entre a VI das calls e a das puts (pontos)">Dif.<br>Calls×Puts</th>
+        <th class="grp sep" colspan="3">PUTs</th>
+        <th class="grp sep" colspan="3">Vol. histórica EWMA</th>
+        <th class="grp sep" rowspan="2" onclick="cpOrdena(14)">Volume<br>financeiro</th>
+      </tr>
+      <tr>
+        <th class="tk" onclick="cpOrdena(0)">Ativo</th>
+        <th onclick="cpOrdena(1)">Var. %</th>
+        <th onclick="cpOrdena(2)">Últ.</th>
+        <th onclick="cpOrdena(3)" title="Último pregão gravado na série">Pregão</th>
+        <th class="sep" onclick="cpOrdena(4)">IV Rank</th>
+        <th onclick="cpOrdena(5)">Perc.</th>
+        <th onclick="cpOrdena(6)">Vol. Impl.</th>
+        <th class="sep" onclick="cpOrdena(8)">IV Rank</th>
+        <th onclick="cpOrdena(9)">Perc.</th>
+        <th onclick="cpOrdena(10)">Vol. Impl.</th>
+        <th class="sep" onclick="cpOrdena(11)">HV Rank</th>
+        <th onclick="cpOrdena(12)">Perc.</th>
+        <th onclick="cpOrdena(13)">Vol. Hist.</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for l in linhas %}
+      {% set c = l.call %}{% set p = l.put %}
+      <tr data-tk="{{ l.ticker }}">
+        <td class="tk" data-v="{{ l.ticker }}"><span class="cp-tk" title="{{ l.pregoes }} pregões na série{% if l.venc %} · venc. usado {{ l.venc[8:10] }}/{{ l.venc[5:7] }}/{{ l.venc[0:4] }}{% endif %}">{{ l.ticker }}</span></td>
+        {% if l.var_pct is none %}<td class="dim">—</td>{% else %}
+        <td data-v="{{ l.var_pct }}" style="color:{{ '#34d399' if l.var_pct > 0 else ('#f87171' if l.var_pct < 0 else 'inherit') }}">{{ '%+.2f'|format(l.var_pct) }}</td>{% endif %}
+        {% if l.close is none %}<td class="dim">—</td>{% else %}<td data-v="{{ l.close }}">{{ '%.2f'|format(l.close)|replace('.', ',') }}</td>{% endif %}
+        <td data-v="{{ l.pregao or '' }}">{% if l.pregao %}{{ l.pregao[8:10] }}/{{ l.pregao[5:7] }}{% else %}<span class="dim">—</span>{% endif %}</td>
+        {% if c %}{{ heat(c.iv_rank, 'sep') }}{{ heat(c.percentil) }}{{ num(c.iv_atual) }}
+        {% else %}<td class="sep dim">—</td><td class="dim">—</td><td class="dim">—</td>{% endif %}
+        {% if l.diff is none %}<td class="sep dim">—</td>{% else %}
+        <td class="sep" data-v="{{ l.diff }}" style="{{ 'color:#fbbf24;font-weight:700;' if l.diff >= 5 else '' }}"
+            title="{{ 'Puts mais caras que as calls' if (c and p and p.iv_atual > c.iv_atual) else 'Calls mais caras que as puts' }}">{{ '%.1f'|format(l.diff) }}</td>{% endif %}
+        {% if p %}{{ heat(p.iv_rank, 'sep') }}{{ heat(p.percentil) }}{{ num(p.iv_atual) }}
+        {% else %}<td class="sep dim">—</td><td class="dim">—</td><td class="dim">—</td>{% endif %}
+        {{ heat(l.ewma_rank, 'sep') }}{{ heat(l.ewma_perc) }}{{ num(l.ewma) }}
+        {% if l.vol_fin is none %}<td class="sep dim">—</td>{% else %}
+        <td class="sep" data-v="{{ l.vol_fin }}">{{ '{:,.0f}'.format(l.vol_fin).replace(',', '.') }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function(){
+  var tb = document.querySelector('#cp-table tbody');
+  var estado = {col: 0, asc: true};
+  window.cpOrdena = function(col){
+    estado.asc = (estado.col === col) ? !estado.asc : (col === 0);
+    estado.col = col;
+    var linhas = Array.prototype.slice.call(tb.rows);
+    linhas.sort(function(a, b){
+      var va = a.cells[col] && a.cells[col].getAttribute('data-v'), vb = b.cells[col] && b.cells[col].getAttribute('data-v');
+      var na = (va === null || va === ''), nb = (vb === null || vb === '');
+      if(na || nb) return na === nb ? 0 : (na ? 1 : -1);          // vazios sempre no fim
+      var fa = parseFloat(va), fb = parseFloat(vb), r;
+      r = (!isNaN(fa) && !isNaN(fb) && col !== 3) ? fa - fb : String(va).localeCompare(String(vb));
+      return estado.asc ? r : -r;
+    });
+    linhas.forEach(function(tr){ tb.appendChild(tr); });
+  };
+  window.cpFiltra = function(){
+    var q = document.getElementById('cp-filter').value.trim().toUpperCase();
+    Array.prototype.forEach.call(tb.rows, function(tr){
+      tr.style.display = (!q || tr.getAttribute('data-tk').indexOf(q) >= 0) ? '' : 'none';
+    });
+  };
+})();
+</script>
+{% endblock %}

@@ -33413,9 +33413,53 @@ def _vol_hist_stats(serie):
 # VolDiaria — VI diária por papel (calls e puts separadas), estilo Opções.Net
 # ─────────────────────────────────────────────────────────────────────────────
 VOL_DIARIA_ALGO = 'd1'
-# Papéis da fase de teste. Depois de conferidos contra o Opções.Net, a rotina
-# passa a cobrir os papéis das listas do Ranking.
+# Papéis da fase de teste (conferidos contra o Opções.Net em 23/12/26). Continuam
+# na rotina junto com a lista "Com liquidez" do Ranking de todos os usuários.
 VOL_DIARIA_TESTE = ('BOVA11', 'PETR4', 'VALE3', 'CMIG4', 'BRAV3')
+
+
+def _vol_diaria_tickers():
+    """Papéis cobertos pela rotina: a lista "Com liquidez" do Ranking de todos os
+    usuários + os papéis de teste. Os que já têm série vêm primeiro (atualização
+    rápida); os novos (carga de 1 ano, 10–50 s cada) ficam para o fim."""
+    from models import VolDiaria
+    tks = set(VOL_DIARIA_TESTE)
+    try:
+        for (uid,) in db.session.query(RankingVol.user_id).distinct().all():
+            for r in _tl_query(uid, 'LIQ').all():
+                t = (r.ticker or '').strip().upper()
+                if t and t.isalnum():
+                    tks.add(t)
+    except Exception:
+        db.session.rollback()
+    com_serie = {t for (t,) in db.session.query(VolDiaria.ticker).distinct().all()}
+    return sorted(tks & com_serie) + sorted(tks - com_serie)
+
+
+def _vol_diaria_ficha(ticker, token):
+    """Lê a ficha do papel na OpLab (EWMA + rank/percentil de 1 ano, volume
+    financeiro, fechamento, variação) e grava em VolDiariaFicha."""
+    from models import VolDiariaFicha
+    d = _oplab_get_json(f'/market/instruments/{ticker}', token, timeout=15)
+    d = (d[0] if d else {}) if isinstance(d, list) else (d or {})
+
+    def _n(*ks):
+        for k in ks:
+            try:
+                v = float(d.get(k))
+                if v == v:
+                    return v
+            except (TypeError, ValueError):
+                pass
+        return None
+    row = db.session.get(VolDiariaFicha, ticker) or VolDiariaFicha(ticker=ticker)
+    px, var = _oplab_extract_price(d)
+    row.close, row.var_pct = px, var
+    row.ewma, row.ewma_rank, row.ewma_perc = _n('ewma_current'), _n('ewma_1y_rank'), _n('ewma_1y_percentile')
+    row.vol_fin = _n('financial_volume')
+    row.atualizado = datetime.now()
+    db.session.add(row)
+    db.session.commit()
 
 
 def _b3_feriados(ano, _cache={}):
@@ -33616,12 +33660,18 @@ def _vol_diaria_job(dia_iso, tickers=None):
             token = _vol_diaria_token()
             if not token:
                 raise RuntimeError('nenhum usuário com token OpLab')
-            for tk in (tickers or VOL_DIARIA_TESTE):
+            for tk in (tickers or _vol_diaria_tickers()):
                 try:
-                    res.append(_vol_diaria_atualiza(tk, token))
+                    r = _vol_diaria_atualiza(tk, token)
                 except Exception as e:
                     db.session.rollback()
-                    res.append({'ticker': tk, 'erro': str(e)[:200]})
+                    r = {'ticker': tk, 'erro': str(e)[:200]}
+                try:
+                    _vol_diaria_ficha(tk, token)
+                except Exception as e:
+                    db.session.rollback()
+                    r['erro_ficha'] = str(e)[:120]
+                res.append(r)
         except Exception as e:
             erro = str(e)[:300]
         try:
@@ -33654,6 +33704,50 @@ def _vol_diaria_sweep(now):
         db.session.rollback()       # outro worker pegou o dia
         return
     threading.Thread(target=_vol_diaria_job, args=(dia,), daemon=True).start()
+
+
+def _vol_diaria_tabela(tickers):
+    """Linhas da aba Calls × Puts: IV Rank / Percentil / VI de calls e puts (sobre
+    os últimos 252 pregões da VolDiaria, picos isolados fora), diferença entre
+    os lados e a ficha do papel (EWMA, volume financeiro, fechamento)."""
+    from models import VolDiaria, VolDiariaFicha
+    if not tickers:
+        return []
+    corte = (now_brt().date() - timedelta(days=400)).isoformat()
+    por_tk = {}
+    for r in (VolDiaria.query.filter(VolDiaria.ticker.in_(tickers), VolDiaria.dia >= corte)
+              .order_by(VolDiaria.ticker, VolDiaria.dia).all()):
+        por_tk.setdefault(r.ticker, []).append(r)
+    fichas = {x.ticker: x for x in VolDiariaFicha.query.filter(VolDiariaFicha.ticker.in_(tickers)).all()}
+    linhas = []
+    for tk in tickers:
+        rows = por_tk.get(tk, [])[-252:]
+        fx = fichas.get(tk)
+        ln = {'ticker': tk, 'pregao': rows[-1].dia if rows else None, 'venc': rows[-1].venc if rows else None,
+              'close': fx.close if fx else (rows[-1].spot if rows else None), 'var_pct': fx.var_pct if fx else None,
+              'ewma': fx.ewma if fx else None, 'ewma_rank': fx.ewma_rank if fx else None,
+              'ewma_perc': fx.ewma_perc if fx else None, 'vol_fin': fx.vol_fin if fx else None,
+              'call': None, 'put': None, 'diff': None, 'pregoes': len(rows)}
+        for lado in ('call', 'put'):
+            ln[lado] = _vol_hist_stats(_vol_hist_limpa([{'d': r.dia, 'iv': getattr(r, 'iv_' + lado)} for r in rows]))
+        if ln['call'] and ln['put']:
+            ln['diff'] = round(abs(ln['call']['iv_atual'] - ln['put']['iv_atual']), 1)
+        linhas.append(ln)
+    return linhas
+
+
+@app.route('/ranking-volatilidade/calls-puts')
+@login_required
+def ranking_vol_calls_puts():
+    """Aba Calls × Puts do Ranking de Volatilidade (estilo Opções.Net), com os
+    papéis da lista "Com liquidez". Dados do fechamento, gravados pela rotina diária."""
+    from models import VolDiariaJob
+    tickers = sorted({(r.ticker or '').strip().upper() for r in _tl_query(current_user.id, 'LIQ').all()
+                      if (r.ticker or '').strip()})
+    linhas = _vol_diaria_tabela(tickers)
+    job = VolDiariaJob.query.order_by(VolDiariaJob.dia.desc()).first()
+    return render_template('ranking_vol_cp.html', linhas=linhas, listas=_ticker_lists_meta(current_user.id),
+                           job=job, sem_dados=[l['ticker'] for l in linhas if not l['pregao']])
 
 
 @app.route('/api/vol_diaria/<ticker>')

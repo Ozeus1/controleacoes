@@ -788,3 +788,18 @@ class VolDiariaJob(db.Model):
     terminado = db.Column(db.DateTime, nullable=True)
     status    = db.Column(db.String(12), nullable=True)           # rodando | ok | erro
     detalhe   = db.Column(db.Text, nullable=True)                 # JSON: resultado por papel
+
+
+class VolDiariaFicha(db.Model):
+    """Ficha do papel (/market/instruments da OpLab) lida pela rotina da VolDiaria:
+    volatilidade histórica EWMA com rank/percentil de 1 ano, volume financeiro,
+    fechamento e variação do pregão. Uma linha por papel (a última leitura)."""
+    __tablename__ = 'vol_diaria_ficha'
+    ticker     = db.Column(db.String(20), primary_key=True)
+    close      = db.Column(db.Float, nullable=True)
+    var_pct    = db.Column(db.Float, nullable=True)
+    ewma       = db.Column(db.Float, nullable=True)     # % a.a.
+    ewma_rank  = db.Column(db.Float, nullable=True)     # 0-100 (1 ano)
+    ewma_perc  = db.Column(db.Float, nullable=True)     # 0-100 (1 ano)
+    vol_fin    = db.Column(db.Float, nullable=True)     # volume financeiro do pregão (R$)
+    atualizado = db.Column(db.DateTime, nullable=True)

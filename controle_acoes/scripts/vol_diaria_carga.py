@@ -6,7 +6,7 @@ para cada papel, grava/atualiza a série e mostra os últimos pregões e o
 IV Rank / Percentil de calls, puts e ATM.
 
 Não imprime o token. Uso (na VPS, na raiz do repositório, onde fica o venv/):
-    ./venv/bin/python controle_acoes/scripts/vol_diaria_carga.py                 # papéis de teste
+    ./venv/bin/python controle_acoes/scripts/vol_diaria_carga.py                 # lista "Com liquidez" + teste
     ./venv/bin/python controle_acoes/scripts/vol_diaria_carga.py CMIG4 BRAV3     # só estes
     ./venv/bin/python controle_acoes/scripts/vol_diaria_carga.py --refazer       # recarrega 1 ano
 """
@@ -33,9 +33,10 @@ def _lado(nome, st):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     refazer = '--refazer' in sys.argv
-    tks = [t.upper() for t in args] or list(A.VOL_DIARIA_TESTE)
     with A.app.app_context():
         A.db.create_all()                    # garante as tabelas novas
+        tks = [t.upper() for t in args] or A._vol_diaria_tickers()
+        print(f'{len(tks)} papéis: {" ".join(tks)}')
         token = A._vol_diaria_token()
         if not token:
             print('Nenhum usuário com token OpLab.')
@@ -50,6 +51,11 @@ def main():
                 continue
             print(f"  carga desde {r['de']}: {r['linhas']} linhas do histórico -> {r['pregoes']} pregões "
                   f"({r['novos']} novos), último {r['ultimo']}, {r['segundos']} s")
+            try:
+                A._vol_diaria_ficha(tk, token)
+            except Exception as e:           # noqa: BLE001
+                A.db.session.rollback()
+                print(f'  ficha: ERRO {e}')
             rows = (VolDiaria.query.filter_by(ticker=tk).order_by(VolDiaria.dia.desc()).limit(6).all())[::-1]
             print(f"  {'pregão':10} {'spot':>8} {'venc.':10} {'pr.':>3} {'calls':>6} {'puts':>6} {'ATM':>6} {'dif':>5}")
             for x in rows:

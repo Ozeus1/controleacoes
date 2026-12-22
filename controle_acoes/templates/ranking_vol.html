@@ -182,6 +182,8 @@
      class="btn btn-sm" style="{{ 'background:#3b82f6;color:#fff;font-weight:700;' if lista == l.key|lower
         else 'background:var(--hover-bg);color:var(--text-secondary);' }}">{{ '💧 ' if l.key == 'LIQ' else ('🌐 ' if l.key == 'GERAL' else '📋 ') }}{{ l.nome }}</a>
   {% endfor %}
+  <a href="{{ url_for('ranking_vol_calls_puts') }}" class="btn btn-sm" title="Calls e puts separadas (estilo Opções.Net), papéis da lista Com liquidez"
+     style="background:var(--hover-bg);color:var(--text-secondary);">📊 Calls × Puts</a>
   <a href="{{ url_for('config') }}#tl-section" class="btn btn-sm" title="Editar nomes, ativos e quais listas aparecem nas listas suspensas"
      style="background:transparent;color:var(--text-secondary);border:1px dashed var(--border-color);">✏️ Editar listas</a>
 </div>

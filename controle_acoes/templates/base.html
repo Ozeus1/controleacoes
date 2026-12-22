@@ -154,7 +154,14 @@
                 aba('🏠 ' + rotulo(document, location.pathname), ativa === null, function() { ativar(null); }, null);
                 tabs.forEach(function(t) { aba(t.titulo, ativa === t, function() { ativar(t); }, function() { fechar(t); }); });
             }
+            var rolagemPrincipal = 0;                    // altura da página principal quando se saiu dela (voltar mostra o mesmo ponto)
             function ativar(t) {
+                var ant = ativa;
+                // guarda a altura de rolagem da aba que está sendo deixada (principal ou sub-aba)
+                if (ant !== t) {
+                    if (ant === null) rolagemPrincipal = window.pageYOffset || 0;
+                    else { try { ant.rolagem = ant.frame.contentWindow.pageYOffset || 0; } catch (e) {} }
+                }
                 ativa = t;
                 var main = document.getElementById('app-main');
                 if (main) main.style.display = t ? 'none' : '';
@@ -163,8 +170,12 @@
                 tabs.forEach(function(k) { if (k.frame) k.frame.classList.toggle('sel', k === t); });
                 render();
                 salvar();
-                window.scrollTo(0, 0);
-                if (t) { ajusta(); avisaResize(t.frame.contentWindow); } else avisaResize(window);   // gráficos escondidos remedem o tamanho
+                if (t === null && ant !== null) window.scrollTo(0, rolagemPrincipal);        // volta para onde estava (último botão clicado)
+                else if (t !== null) window.scrollTo(0, 0);
+                if (t) {
+                    ajusta(); avisaResize(t.frame.contentWindow);
+                    if (ant !== t && t.rolagem) { try { t.frame.contentWindow.scrollTo(0, t.rolagem); } catch (e) {} }
+                } else avisaResize(window);   // gráficos escondidos remedem o tamanho
             }
             function fechar(arg) {
                 var t = null;
@@ -209,12 +220,22 @@
                 var h = a.getAttribute('href');
                 if (!h || h.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(h) || !interna(a.href)) return;
                 if (/\/logout\b/.test(a.pathname)) { try { sessionStorage.removeItem(CHAVE); } catch (e) {} return; }
-                if (!ativa) return;                                   // 1ª aba ativa: o conteúdo dela é substituído (navegação normal)
+                var u = new URL(a.href), chave = u.pathname + u.search;
+                // a página do link já está aberta em alguma aba? (sem query no link, basta o caminho coincidir)
+                function bate(c) { c = c || ''; var i = c.indexOf('?'), p = i < 0 ? c : c.slice(0, i); return u.search ? c === chave : p === u.pathname; }
+                var aberta = null;
+                tabs.forEach(function(k) { if (!aberta && (bate(k.chave) || bate(k.atual))) aberta = k; });
+                var naPrincipal = bate(location.pathname + location.search);
+                function fechaMenus() { document.querySelectorAll('.nav-dropdown.open, #profile-dropdown.open, #main-nav.open').forEach(function(d) { d.classList.remove('open'); }); }
+                if (!ativa) {                                         // 1ª aba ativa: o conteúdo dela é substituído (navegação normal)...
+                    if (!aberta || naPrincipal) return;               // ...a não ser que a página já esteja numa sub-aba: vai para ela
+                    ev.preventDefault(); fechaMenus(); ativar(aberta); return;
+                }
                 ev.preventDefault();
-                var u = new URL(a.href), chave = u.pathname + u.search, existe = tabs.some(function(k) { return k.chave === chave; });
-                if (tabs.length >= MAX && !existe) { ativa = null; salvar(); location.assign(a.href); return; }
-                // A página não recarrega: fecha os submenus (e o Perfil/menu do celular) que o clique deixou abertos.
-                document.querySelectorAll('.nav-dropdown.open, #profile-dropdown.open, #main-nav.open').forEach(function(d) { d.classList.remove('open'); });
+                fechaMenus();                                         // a página não recarrega: fecha os submenus que o clique deixou abertos
+                if (naPrincipal) { ativar(null); return; }            // é a página da 1ª aba: volta para ela (no mesmo ponto)
+                if (aberta) { ativar(aberta); return; }               // já aberta em outra sub-aba: só direciona, sem abrir outra
+                if (tabs.length >= MAX) { ativa = null; salvar(); location.assign(a.href); return; }
                 abrir(a.href);
             });
             document.addEventListener('DOMContentLoaded', restaura);

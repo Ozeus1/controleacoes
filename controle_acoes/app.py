@@ -30396,35 +30396,114 @@ def _oplab_extract_iv(d):
     vmax = _pick('iv_1y_max', 'ewma_1y_max', 'iv_6m_max', 'ewma_6m_max', 'iv_max', 'ivMax')
     return ivr, ivp, vol, vmin, vmax
 
-def _oplab_iv_confere(ticker, token, ivr, ivp, vol, vmin, vmax, bruto=None):
-    """Confere a VI "atual" de /market/instruments e, se ela estiver incoerente,
-    usa a de /market/stocks e recalcula o IV Rank.
+_RE_SEMANAL = re.compile(r'W\d$')
 
-    Visto em 22/12/26 (véspera do vencimento da semanal W4): a ficha do instrumento
-    devolveu CMIG4 com VI 45,9% e IV Rank 100 — mas o site da OpLab mostrava Atual
-    22,72% e IV Rank 21,40, com o MESMO percentil (25,79) e a mesma mín/máx
-    (16,40/45,93). PETR4: 46,8%/85,7 contra 35,10%/52,64 no site, percentil 9,52 igual.
-    Ou seja, só a leitura do momento (e o rank que deriva dela) vinha distorcida.
-    Sinal de incoerência: IV Rank e Percentil muito distantes, ou VI encostada na
-    máxima/mínima do ano. Nesses casos busca /market/stocks (cache de 10 min, só
-    para os papéis suspeitos) e, se a VI de lá for outra, recalcula o rank pela
-    mesma fórmula da OpLab: (atual − mín) / (máx − mín) — que reproduz o 21,40 do site.
+
+def _vi_atm_cadeia(ticker, token, spot=None, selic_pct=None):
+    """VI (%) no dinheiro calculada pela própria cadeia da OpLab (a lista de séries
+    não traz a VI): Black-Scholes nos 2 strikes mais próximos do spot, call e put,
+    do 1º vencimento MENSAL com 7+ dias úteis; T = dias úteis/252, r = Selic.
+    Prêmio: fechamento da série se ela negociou na sessão, senão o meio do book
+    (spread até 30%); série sem negócio e sem book fica de fora — o fechamento
+    antigo dela (spot de outro dia) é justamente o que gera VI absurda.
+    Descarta valores fora de 0,6×–1,6× a mediana e exige 2+ séries válidas
+    (senão tenta o mensal seguinte). Conferido em 22/12/26 contra o site:
+    CMIG4 22,3 (site 22,72). Retorna (vi, vencimento) ou (None, None)."""
+    try:
+        cadeia = _oplab_chain_cached(ticker, token) or []
+    except Exception:
+        return None, None
+    def _f(v):
+        try:
+            x = float(v)
+            return x if x == x else None
+        except (TypeError, ValueError):
+            return None
+    if not spot:
+        sp = sorted(x for x in (_f(o.get('spot_price')) for o in cadeia) if x and x > 0)
+        spot = sp[len(sp) // 2] if sp else None
+    if not spot:
+        return None, None
+    if selic_pct is None:
+        try:
+            selic_pct = _selic()
+        except Exception:
+            selic_pct = 14.5
+    r = (selic_pct or 14.5) / 100.0
+    por_venc = {}
+    for o in cadeia:
+        venc = str(o.get('due_date') or '')[:10]
+        tipo = str(o.get('category') or o.get('type') or '').upper()[:1]
+        du = _f(o.get('days_to_maturity'))
+        if venc and tipo in ('C', 'P') and _f(o.get('strike')) and du and du >= 7 \
+                and not _RE_SEMANAL.search(str(o.get('symbol') or '').upper()):
+            por_venc.setdefault(venc, []).append(o)
+    for venc in sorted(por_venc)[:3]:
+        series = por_venc[venc]
+        strikes = sorted({_f(o.get('strike')) for o in series}, key=lambda k: abs(k - spot))[:2]
+        vis = []
+        for o in series:
+            k = _f(o.get('strike'))
+            if k not in strikes:
+                continue
+            call = str(o.get('category') or o.get('type')).upper().startswith('C')
+            intr = max(0.0, (spot - k) if call else (k - spot))
+            fech, bid, ask = _f(o.get('close')), _f(o.get('bid')), _f(o.get('ask'))
+            premio = None
+            if (_f(o.get('volume')) or 0) > 0 and fech and fech > 0:
+                premio = fech
+            elif bid and ask and ask >= bid > 0 and (ask - bid) / ((ask + bid) / 2) <= 0.30:
+                premio = (bid + ask) / 2
+            if not premio or premio <= intr + 0.005:
+                continue
+            v = _implied_vol(spot, k, _f(o.get('days_to_maturity')) / 252.0, r, premio, call) * 100
+            if 3 < v < 300:
+                vis.append(v)
+        if len(vis) >= 2:
+            vis.sort()
+            med = vis[len(vis) // 2] if len(vis) % 2 else (vis[len(vis) // 2 - 1] + vis[len(vis) // 2]) / 2
+            bons = [v for v in vis if med * 0.6 <= v <= med * 1.6]
+            if len(bons) >= 2:
+                return round(sum(bons) / len(bons), 1), venc
+    return None, None
+
+
+def _oplab_iv_confere(ticker, token, ivr, ivp, vol, vmin, vmax, bruto=None, selic_pct=None):
+    """Confere a VI "atual" de /market/instruments e, se ela estiver incoerente,
+    troca pela VI no dinheiro calculada pela cadeia (_vi_atm_cadeia) e recalcula
+    o IV Rank pela fórmula da OpLab: (atual − mín) / (máx − mín).
+
+    Diagnóstico de 22/12/26 (scripts/diag_iv_atual.py): a leitura do momento
+    (iv_current — e o iv_1y_max/iv_1y_rank, que sobem junto com ela) às vezes vem
+    distorcida, enquanto o percentil continua coerente. SLCE3: atual = máxima =
+    38,48 e rank 100, mas percentil 46,83 (impossível: na máxima do ano o
+    percentil seria ~100); pela cadeia a VI ATM dava ~27. CMIG4 tinha vindo
+    46,8/100 com percentil 25,8 (site e cadeia: ~22,7). /market/stocks devolve a
+    mesma ficha, então não serve de conferência.
+    Sinal de incoerência: VI encostada na máxima com percentil < 80, IV Rank e
+    Percentil a 40+ pontos, ou VI na mínima com percentil alto.
     Retorna (ivr, vol, corrigiu)."""
     try:
         suspeita = False
-        if ivr is not None and ivp is not None and abs(ivr - ivp) >= 40:
+        if vol and vmax and vol >= vmax * 0.98 and (ivp is None or ivp < 80):
             suspeita = True
-        if vol and vmax and vol >= vmax * 0.98:
+        if ivr is not None and ivp is not None and abs(ivr - ivp) >= 40:
             suspeita = True
         if vol and vmin and vol <= vmin * 1.02 and (ivp or 0) >= 40:
             suspeita = True
         if not (suspeita and token and vol):
             return ivr, vol, False
-        v = _oplab_iv_ativo(ticker, token)
-        if not v or v <= 0:
-            return ivr, vol, False
-        v = v * 100 if v <= 1.0 else v
-        if abs(v - vol) / vol <= 0.08:
+        spot = None
+        if isinstance(bruto, dict):
+            for k in ('close', 'last', 'price'):
+                try:
+                    spot = float(bruto.get(k) or 0) or None
+                except (TypeError, ValueError):
+                    spot = None
+                if spot:
+                    break
+        v, venc = _vi_atm_cadeia(ticker, token, spot=spot, selic_pct=selic_pct)
+        if not v or abs(v - vol) / vol <= 0.08:
             return ivr, vol, False
         novo_rank = ivr
         lo, hi = vmin, vmax
@@ -30437,9 +30516,9 @@ def _oplab_iv_confere(ticker, token, ivr, ivp, vol, vmin, vmax, bruto=None):
                 pass
         if lo is not None and hi is not None and hi > lo:
             novo_rank = round(min(max((v - lo) / (hi - lo) * 100, 0.0), 100.0), 1)
-        app.logger.info('IV %s: instruments %.1f%% (rank %s) incoerente -> stocks %.1f%% (rank %s)',
-                        ticker, vol, ivr, v, novo_rank)
-        return novo_rank, round(v, 1), True
+        app.logger.info('IV %s: OpLab %.1f%% (rank %s, perc %s) incoerente -> cadeia %s %.1f%% (rank %s)',
+                        ticker, vol, ivr, ivp, venc, v, novo_rank)
+        return novo_rank, v, True
     except Exception:
         return ivr, vol, False
 
@@ -30497,6 +30576,10 @@ def _api_ranking_vol_update_impl():
     today_str = now.strftime('%d/%m')
 
     _extract_iv = _oplab_extract_iv          # extratores no nível do módulo (usados também em /api/ativo-vol)
+    try:
+        _selic_pct = float(Settings.get_value('selic_rate', user_id=uid, default='14.5'))
+    except (TypeError, ValueError):
+        _selic_pct = 14.5
     _extract_price = _oplab_extract_price
 
     from services import _brapi_quotes, _yf_fast_info
@@ -30541,7 +30624,8 @@ def _api_ranking_vol_update_impl():
             if px is not None:
                 oplab_prices[ticker] = {'price': px, 'change': var if var is not None else 0.0}
             ivr_, ivp_, vol_, vmin_, vmax_ = _extract_iv(d)
-            ivr_, vol_, _c = _oplab_iv_confere(ticker, token, ivr_, ivp_, vol_, vmin_, vmax_, bruto=d)
+            ivr_, vol_, _c = _oplab_iv_confere(ticker, token, ivr_, ivp_, vol_, vmin_, vmax_, bruto=d,
+                                             selic_pct=_selic_pct)
             return ticker, (ivr_, ivp_, vol_, vmin_, vmax_, None)
         except OplabApiError as e:
             return ticker, (None, None, None, None, None, str(e))

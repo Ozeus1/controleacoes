@@ -364,7 +364,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('se-ativo-graf'), {
@@ -1153,7 +1153,7 @@ window.jbExportarPnt = function (btn) {
     // sem o pnt_boca.js (cache antigo): cópia simples da linha
     var net = 0;
     legs.forEach(function (l) { net += (l.side === 'SELL' ? 1 : -1) * l.qty * l.premium; });
-    var spread = -net / (legs[0].qty || 1);   // + paga (débito) · − recebe (crédito)
+    var spread = -net / (function (qs) { var m = 0; for (var i = 0; i < qs.length; i++) { var a = Math.round(qs[i]), b = m; while (b) { var t = a % b; a = b; b = t; } m = a; } return m || 1; })(legs.map(function (l) { return l.qty; }));   // + paga (débito) · − recebe (crédito)
     var linha = legs.map(function (l) { return l.ticker.toUpperCase(); })
         .concat(legs.map(function (l) { return l.side === 'BUY' ? 'C' : 'V'; }))
         .concat(legs.map(function (l) { return l.qty; }))

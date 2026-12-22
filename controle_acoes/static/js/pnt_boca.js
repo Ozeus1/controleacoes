@@ -2,7 +2,9 @@
  * PntBoca — modal "enviar para o Pnt": busca a boca (bid/ask) das pernas, calcula a boca de execução imediata,
  * sugere um valor que NÃO cruza o book (o Pnt só aceita ofertas melhores que o book; uma oferta que executaria
  * na hora é recusada) e copia a linha no formato do Pnt:
- *     TICKERS(TAB) C/V(TAB) QUANTIDADES(TAB) BOCA        — boca: + paga (débito) · − recebe (crédito), por unidade da 1ª perna
+ *     TICKERS(TAB) C/V(TAB) QUANTIDADES(TAB) BOCA        — boca: + paga (débito) · − recebe (crédito), por unidade da proporção
+ *     (MultiLeg 'Dif pond' do Pnt: o coeficiente é o saldo ÷ o MDC das quantidades; 200/300/300/200 → unidade 100, proporção 2:3:3:2.
+ *     Dividir pela 1ª perna (200) dava metade do valor de mercado e o Pnt recusava a ordem: 'too aggressive for market Coef.')
  *
  * Uso:  PntBoca.abrir({
  *   titulo, tituloOperacao, tituloInfo, infoHtml(ctx)|string,
@@ -35,7 +37,20 @@
     function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]; }); }
     function pos(v) { v = parseFloat(v); return v > 0 ? v : null; }
 
-    function qty1() { return S.legs[0] ? S.legs[0].qty : 1; }
+    function unidade(qs) {          // MDC das quantidades: a unidade em que o Pnt pondera as pernas
+        var m = 0;
+        for (var i = 0; i < qs.length; i++) {
+            var a = Math.round(qs[i]);
+            if (!(a > 0) || Math.abs(a - qs[i]) > 1e-9) return qs[0] || 1;
+            var b = m; while (b) { var t = a % b; a = b; b = t; } m = a;
+        }
+        return m || 1;
+    }
+    function qty1() { return unidade(S.legs.map(function (l) { return l.qty; })); }
+    function rotUnid() {            // '100 → proporção 2:3:3:2' (ou só '200' com quantidades iguais)
+        var u = qty1(), p = S.legs.map(function (l) { return Math.round(l.qty / u); });
+        return u + (p.some(function (x) { return x !== 1; }) ? ' → proporção ' + p.join(':') : '');
+    }
     function cashDe(precos) { return S.legs.reduce(function (a, l, i) { return a + (l.acao === 'SELL' ? 1 : -1) * l.qty * precos[i]; }, 0); }
     function coefDe(precos) { return precos.some(function (p) { return p == null; }) ? null : -cashDe(precos) / qty1(); }   // Pnt: + paga · − recebe
     function bk(l) { return (S.books && S.books[l.ticker]) || {}; }
@@ -206,7 +221,7 @@
         }
 
         // 3) boca e preço a enviar
-        h += '<div style="margin-bottom:.35rem;font-weight:700;">3) Boca para enviar ao Pnt <span style="font-weight:400;color:var(--text-secondary);">(+ paga · − recebe, por unidade da 1ª perna: ' + qty1() + ')</span></div>';
+        h += '<div style="margin-bottom:.35rem;font-weight:700;">3) Boca para enviar ao Pnt <span style="font-weight:400;color:var(--text-secondary);">(+ paga · − recebe, por unidade: ' + rotUnid() + ')</span></div>';
         h += '<div style="display:flex;gap:.9rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.5rem;">';
         h += '<div><div style="font-size:.74rem;color:var(--text-secondary);">Boca atual (execução imediata)</div><div style="font-size:1.05rem;font-weight:700;">' +
              (B != null ? coefTxt(B) + ' <span style="font-size:.74rem;font-weight:400;">' + (B > 0 ? '(pagaria ' + brl(B * qty1()) + ' agora)' : B < 0 ? '(receberia ' + brl(-B * qty1()) + ' agora)' : '') + '</span>' : '—') + '</div></div>';
@@ -252,7 +267,7 @@
         h += '</tr><tr id="pb-env" style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .4rem;"><strong>No preço que vou enviar</strong></td>';
         cols.forEach(function (c, i) { h += '<td style="text-align:right;padding:.3rem .4rem;" data-pbc="' + i + '"></td>'; });
         h += '</tr></tbody></table></div>';
-        if (o.notaResumo) h += '<div style="font-size:.72rem;color:var(--text-secondary);margin-top:.35rem;">' + esc(o.notaResumo) + ' O fluxo da ordem é a boca × a quantidade da 1ª perna (' + qty1() + ').</div>';
+        if (o.notaResumo) h += '<div style="font-size:.72rem;color:var(--text-secondary);margin-top:.35rem;">' + esc(o.notaResumo) + ' O fluxo da ordem é a boca × a unidade (' + qty1() + ', o MDC das quantidades).</div>';
 
         // 5) linha do Pnt
         h += '<div style="margin:.8rem 0 .35rem;font-weight:700;">5) Linha para o Pnt</div><pre id="pb-linha" style="margin:0;background:var(--bg-color,#0f172a);border:1px solid var(--border-color);border-radius:6px;padding:.55rem .7rem;overflow-x:auto;font-size:.82rem;"></pre>';
@@ -414,5 +429,5 @@
         });
     }
 
-    global.PntBoca = { abrir: abrir, fechar: fechar, montagem: montagem, lerBRL: lerBRL };
+    global.PntBoca = { abrir: abrir, fechar: fechar, montagem: montagem, lerBRL: lerBRL, unidade: unidade };
 })(window);

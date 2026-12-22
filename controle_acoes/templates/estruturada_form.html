@@ -374,7 +374,7 @@ function recalc() {
 }
 
 // ── Exportar Pnt: copia tickers, C/V (lado da operação), quantidades e o
-// spread da montagem (saldo ÷ quantidade da 1ª perna) para a área de
+// spread da montagem (saldo ÷ MDC das quantidades) para a área de
 // transferência, no formato usado para colar em planilha/plataforma de
 // pregão: <tickers separados por TAB> <C/V por TAB> <quantidades por TAB>
 // <spread por ação, 1 único valor no final>.
@@ -399,9 +399,9 @@ function exportarPnt() {
     });
 
     // Spread por ação: saldo total da montagem (com sinal: + paga, − recebe) dividido
-    // pela quantidade da 1ª perna — mesma referência mostrada no preview
-    // "Saldo da montagem" (R$ totais) mas normalizada por lote/ação.
-    var qtyRef = qtys[0] || 1;
+    // pelo MDC das quantidades: o Pnt pondera as pernas pela proporção
+    // (200/300 → unidade 100, 2:3); com quantidades iguais é a própria quantidade.
+    var qtyRef = (function (qs) { var m = 0; for (var i = 0; i < qs.length; i++) { var a = Math.round(qs[i]), b = m; while (b) { var t = a % b; a = b; b = t; } m = a; } return m || 1; })(qtys);
     var spreadPorAcao = -net / qtyRef;   // + paga (débito) · − recebe (crédito)
 
     var linha = tickers.concat(sides).concat(qtys)

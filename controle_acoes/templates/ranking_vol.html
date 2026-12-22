@@ -219,8 +219,8 @@
         <th onclick="rvSort('var_pct')"     style="cursor:pointer;user-select:none;white-space:nowrap">Var. % <span class="rv-arrow" data-col="var_pct"></span></th>
         <th onclick="rvSort('last_price')"  style="cursor:pointer;user-select:none;white-space:nowrap">Últ. <span class="rv-arrow" data-col="last_price"></span></th>
         <th style="white-space:nowrap">Data / Hora</th>
-        <th onclick="rvSort('iv_rank')"     style="cursor:pointer;user-select:none;white-space:nowrap">IV Rank <span class="rv-arrow" data-col="iv_rank"></span></th>
-        <th onclick="rvSort('iv_percentil')" style="cursor:pointer;user-select:none;white-space:nowrap">Perc. <span class="rv-arrow" data-col="iv_percentil"></span></th>
+        <th onclick="rvSort('iv_rank')"     style="cursor:pointer;user-select:none;white-space:nowrap" title="IV Rank e Percentil da OpLab: a VI de agora comparada com a série anual da PRÓPRIA OpLab, que não é publicada. O gráfico 〽️ compara a mesma VI com a curva que ele mostra (1º vencimento mensal, ATM) — a VI bate, mas o histórico de comparação é outro, então rank e percentil podem diferir. Para decidir, prefira os do gráfico: dá para conferir na curva.">IV Rank <span class="rv-arrow" data-col="iv_rank"></span></th>
+        <th onclick="rvSort('iv_percentil')" style="cursor:pointer;user-select:none;white-space:nowrap" title="IV Rank e Percentil da OpLab: a VI de agora comparada com a série anual da PRÓPRIA OpLab, que não é publicada. O gráfico 〽️ compara a mesma VI com a curva que ele mostra (1º vencimento mensal, ATM) — a VI bate, mas o histórico de comparação é outro, então rank e percentil podem diferir. Para decidir, prefira os do gráfico: dá para conferir na curva.">Perc. <span class="rv-arrow" data-col="iv_percentil"></span></th>
         <th onclick="rvSort('vol_impl')"    style="cursor:pointer;user-select:none;white-space:nowrap">Vol. Impl. <span class="rv-arrow" data-col="vol_impl"></span></th>
         <th onclick="rvSort('vol_min')"     style="cursor:pointer;user-select:none;white-space:nowrap">Vol. Mín. <span class="rv-arrow" data-col="vol_min"></span></th>
         <th onclick="rvSort('vol_max')"     style="cursor:pointer;user-select:none;white-space:nowrap">Vol. Máx. <span class="rv-arrow" data-col="vol_max"></span></th>
@@ -1226,6 +1226,7 @@
     box.style.display='';
     box.innerHTML =
       '<div style="display:flex;gap:1.2rem;flex-wrap:wrap;align-items:baseline;">'
+      + '<span style="color:#ef4444;font-size:.78rem;font-weight:600;" title="Calculado sobre a curva vermelha abaixo: mesmo critério em todos os pregões, inclusive hoje.">● Gráfico</span>'
       + '<span><strong style="color:' + cor + ';font-size:1.15rem;">' + p.toFixed(0) + '%</strong>'
       + ' <span style="color:var(--text-secondary)">percentil</span></span>'
       + '<span><strong>' + s.iv_rank.toFixed(0) + '%</strong>'
@@ -1259,10 +1260,26 @@
         + (oplab.iv_rank > oplab.iv_percentil
             ? 'a VI do momento provavelmente veio de opção ATM sem negócio recente (prêmio velho contra um spot que andou) e o rank está inflado; o percentil e o histórico refletem o fechamento.'
             : 'o máximo do ano da OpLab provavelmente é um pico isolado, que achata o rank; o percentil é a leitura mais confiável.'));
-    if(oplab.vol_max!=null && s.iv_max > 0 && Math.abs(oplab.vol_max - s.iv_max) / s.iv_max > 0.3)
+    var difStats = (oplab.iv_percentil!=null && Math.abs(oplab.iv_percentil - s.percentil) >= 20)
+                || (oplab.iv_rank!=null && Math.abs(oplab.iv_rank - s.iv_rank) >= 20);
+    if(!difStats && oplab.vol_max!=null && s.iv_max > 0 && Math.abs(oplab.vol_max - s.iv_max) / s.iv_max > 0.3)
       avisos.push('Máxima do ano diferente (lista ' + f1(oplab.vol_max) + '% × histórico ' + f1(s.iv_max) + '%): cada fonte trata picos de um jeito, e isso muda o IV Rank.');
     if(avisos.length)
       h += '<div style="margin-top:.3rem;color:#fbbf24;font-size:.8rem;">⚠️ ' + avisos.join('<br>⚠️ ') + '</div>';
+    // Rank/percentil diferentes com a MESMA VI: não é o último fechamento, é o histórico de comparação.
+    if(difStats){
+      var acima = 100 - s.percentil;
+      h += '<div style="margin-top:.4rem;padding:.45rem .6rem;border-radius:6px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);font-size:.8rem;color:var(--text-secondary);line-height:1.45;">'
+        + 'ℹ️ <strong style="color:var(--text-primary)">Qual usar?</strong> '
+        + (base > 0 && Math.abs(oplab.vol_impl - base) / base <= 0.15
+            ? 'A VI de hoje é praticamente a mesma nas duas fontes (gráfico ' + f1(s.iv_atual) + '% × lista ' + f1(oplab.vol_impl) + '%) — a diferença no IV Rank e no percentil vem do <em>histórico</em> com que cada uma compara: '
+            : 'Além da VI de hoje (gráfico ' + f1(s.iv_atual) + '% × lista ' + f1(oplab.vol_impl) + '%), muda o <em>histórico</em> com que cada fonte compara: ')
+        + 'a lista usa a série anual da própria OpLab (mín ' + f1(oplab.vol_min) + '% · máx ' + f1(oplab.vol_max) + '%), que não é publicada; '
+        + 'o gráfico usa a curva abaixo (mín ' + f1(s.iv_min) + '% · máx ' + f1(s.iv_max) + '%), com o mesmo critério em todos os pregões. '
+        + '<strong style="color:var(--text-primary)">Para decidir, use o do gráfico</strong>: dá para conferir na curva — a VI esteve acima da de hoje em '
+        + acima.toFixed(0) + '% dos pregões.'
+        + '</div>';
+    }
     return h;
   }
 

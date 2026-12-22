@@ -33788,12 +33788,22 @@ def _vol_diaria_tabela(tickers):
         hoje_p = pr[-1] if (pr and pr[-1].dia == pregao) else None
         ew = [{'d': p.dia, 'iv': p.ewma} for p in pr[-252:]]
         st_ew = _vol_hist_stats(ew) if hoje_p and hoje_p.ewma is not None else None
+        # O candle do Yahoo vem ajustado por proventos pagos DEPOIS do pregão (PETR4
+        # 21/12/26: 40,38 em vez de 41,57). O fechamento sem ajuste é o spot da
+        # própria série da OpLab; o volume financeiro é reescalado pelo mesmo fator.
+        # Fator fora de 0,8–1,25 é desdobramento/grupamento: aí o Yahoo também ajusta
+        # a quantidade e preço × volume já está certo.
+        spot = rows[-1].spot if rows else None
+        close = spot or (hoje_p.close if hoje_p else None)
+        vol_fin = hoje_p.vol_fin if hoje_p else None
+        if vol_fin and spot and hoje_p.close and 0.8 < spot / hoje_p.close < 1.25:
+            vol_fin = vol_fin * spot / hoje_p.close
         ln = {'ticker': tk, 'pregao': pregao, 'venc': rows[-1].venc if rows else None,
-              'close': hoje_p.close if hoje_p else (rows[-1].spot if rows else None),
+              'close': close,
               'var_pct': hoje_p.var_pct if hoje_p else None,
               'ewma': hoje_p.ewma if hoje_p else None,
               'ewma_rank': st_ew['iv_rank'] if st_ew else None, 'ewma_perc': st_ew['percentil'] if st_ew else None,
-              'vol_fin': hoje_p.vol_fin if hoje_p else None,
+              'vol_fin': vol_fin,
               'call': None, 'put': None, 'diff': None, 'pregoes': len(rows)}
         for lado in ('call', 'put'):
             ln[lado] = _vol_hist_stats(_vol_hist_limpa([{'d': r.dia, 'iv': getattr(r, 'iv_' + lado)} for r in rows]))

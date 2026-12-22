@@ -31,14 +31,17 @@
   .cp-graf-series { font-size:.76rem; text-align:center; margin:.1rem 0 .2rem; }
   #cp-graf-area { flex:1 1 auto; min-height:380px; position:relative; }
   .cp-graf-msg { font-size:.76rem; color:#fbbf24; min-height:1em; }
+  .cp-btn-graf { display:none; }
   @media (min-width:1400px) {
-    .cp-wrap { display:flex; gap:.75rem; align-items:flex-start; }
-    /* a lista fica na largura natural da tabela (até 60%); o gráfico pega o resto */
-    .cp-lista { flex:0 1 auto; max-width:60%; min-width:0; }
-    #cp-table { min-width:0; font-size:.78rem; }
-    #cp-table th, #cp-table td { padding:.26rem .34rem; }
+    .cp-btn-graf { display:inline-block; }
+    /* metade da tela para a tabela, metade para o gráfico; com o gráfico oculto
+       (.sem-graf) a tabela volta à largura toda */
+    .cp-wrap:not(.sem-graf) { display:flex; gap:.75rem; align-items:flex-start; }
+    .cp-wrap:not(.sem-graf) .cp-lista { flex:0 0 calc(50% - .375rem); max-width:calc(50% - .375rem); min-width:0; }
+    .cp-wrap:not(.sem-graf) #cp-table { min-width:0; font-size:.78rem; }
+    .cp-wrap:not(.sem-graf) #cp-table th, .cp-wrap:not(.sem-graf) #cp-table td { padding:.26rem .34rem; }
     /* altura = parte visível da tela (ajustada no scroll pelo JS): cabe inteiro já no carregamento */
-    #cp-graf { display:flex; flex:1 1 0; min-width:480px; position:sticky; top:12px; height:calc(100vh - 24px); }
+    .cp-wrap:not(.sem-graf) #cp-graf { display:flex; flex:0 0 calc(50% - .375rem); min-width:0; position:sticky; top:12px; height:calc(100vh - 24px); }
   }
   @media (max-width:1399.98px) {
     #cp-graf.aberto { display:flex; position:fixed; inset:0; z-index:1080; border-radius:0; }
@@ -77,6 +80,9 @@
     {{ linhas|length }} papéis da lista Com liquidez
     {% if job %} · rotina de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ job.status }}{% if job.terminado %} às {{ job.terminado.strftime('%H:%M') }}{% endif %}{% endif %}
   </span>
+  <button type="button" id="cp-btn-graf" class="btn btn-sm cp-btn-graf" onclick="cpAlternaGraf()"
+          style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
+          title="Mostrar ou ocultar o gráfico ao lado da tabela">📉 Ocultar gráfico</button>
   <span class="cp-legenda" style="font-size:.76rem;color:var(--text-secondary)">
     percentil/rank: <span style="background:rgba(59,130,246,.75)"></span> baixo
     <span style="background:transparent;border:1px solid var(--border-color)"></span> médio
@@ -101,7 +107,9 @@
   {%- if v is none -%}<td class="dim {{ cls }}">—</td>{%- else -%}<td class="{{ cls }}" data-v="{{ v }}">{{ '%.1f'|format(v) }}</td>{%- endif -%}
 {%- endmacro %}
 
-<div class="cp-wrap">
+<div class="cp-wrap" id="cp-wrap">
+<script>/* gráfico oculto por escolha salva: aplica antes de desenhar (sem piscar) */
+  try { if (localStorage.getItem('cp-graf-oculto') === '1') document.getElementById('cp-wrap').classList.add('sem-graf'); } catch (e) {}</script>
 <div class="cp-lista">
 <div class="card" style="overflow-x:auto">
   <table id="cp-table" class="table table-dark table-striped table-bordered table-hover no-datatable">
@@ -177,7 +185,10 @@
       msgEl = document.getElementById('cp-graf-msg');
   var G = {chart: null, s: {}, dados: [], tk: null, req: 0, lib: false};
 
+  var wrap = document.getElementById('cp-wrap'), btnGraf = document.getElementById('cp-btn-graf');
   function largo(){ return window.matchMedia('(min-width:1400px)').matches; }
+  function oculto(){ return wrap.classList.contains('sem-graf'); }
+  function rotuloBtn(){ btnGraf.textContent = oculto() ? '📈 Mostrar gráfico' : '📉 Ocultar gráfico'; }
   function msg(t){ msgEl.textContent = t || ''; }
   function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); }
   function br(v, cas){
@@ -273,6 +284,7 @@
     if (tr) tr.classList.add('cp-sel');
     G.tk = tk;
     if (!largo()) { painel.classList.add('aberto'); document.body.style.overflow = 'hidden'; }
+    else if (oculto()) return;                        // só a tabela: o clique apenas marca a linha
     leg.innerHTML = '<b>' + esc(tk) + '</b> <span class="sep">carregando…</span>';
     msg('');
     var req = ++G.req;
@@ -291,6 +303,16 @@
   window.cpFechaGraf = function(){
     painel.classList.remove('aberto');
     document.body.style.overflow = '';
+  };
+  // Tela larga: mostra/oculta o gráfico ao lado (a escolha fica salva no navegador)
+  window.cpAlternaGraf = function(){
+    wrap.classList.toggle('sem-graf');
+    try { localStorage.setItem('cp-graf-oculto', oculto() ? '1' : '0'); } catch (e) {}
+    rotuloBtn();
+    if (oculto()) return;
+    ajustaAltura();
+    var sel = tb.querySelector('tr.cp-sel') || tb.rows[0];
+    if (sel) cpGrafico(sel.getAttribute('data-tk'), sel);
   };
 
   tb.addEventListener('click', function(e){
@@ -313,7 +335,7 @@
   // Tela larga: o painel ocupa do seu topo até o pé da tela (antes de rolar, o
   // cabeçalho da página está em cima; depois, ele gruda no topo e cresce).
   function ajustaAltura(){
-    if (!largo()) { painel.style.height = ''; return; }
+    if (!largo() || oculto()) { painel.style.height = ''; return; }
     var topo = painel.getBoundingClientRect().top;
     painel.style.height = Math.max(window.innerHeight - Math.max(topo, 12) - 12, 420) + 'px';
   }
@@ -325,8 +347,10 @@
   }
   window.addEventListener('scroll', agendaAltura, {passive: true});
   window.addEventListener('resize', agendaAltura);
+  rotuloBtn();
   ajustaAltura();
   // Tela larga: abre já com o primeiro papel da lista, como no Opções.Net
+  // (com o gráfico oculto, só marca a linha)
   if (largo() && tb.rows.length) cpGrafico(tb.rows[0].getAttribute('data-tk'), tb.rows[0]);
 })();
 </script>

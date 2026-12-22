@@ -514,9 +514,9 @@
                 </div>
 
                 {# ── Opções (dropdown com Estudos e Simulação) ── #}
-                <div class="nav-dropdown {{ 'active' if request.endpoint in ['opcoes','estudos','simulacao_opcoes','simulador','simflex','payoff_live','simulador_estudo','rolagem_opcoes','busca_rolagem_automatica','rolagem_fyt','rtd_planilha','venda_puts','collar_edit','ranking_volatilidade','simulador_liquidez','busca_operacoes','busca_operacoes_avancadas','manejo_opcoes','manejo_grafico','manejo_put','venda_put_alternativas','booking','complexos','lancamento_coberto','venda_put_longa','fyt','mapa_opcoes','market_gamma','bgt_bands','curva_volatilidade','simulador_bs','put_call_ratio','trader_futuros','ajuda_operacoes'] else '' }}">
+                <div class="nav-dropdown {{ 'active' if request.endpoint in ['opcoes','estudos','simulacao_opcoes','simulador','simflex','payoff_live','simulador_estudo','rolagem_opcoes','busca_rolagem_automatica','rolagem_fyt','rtd_planilha','venda_puts','collar_edit','ranking_volatilidade','ranking_vol_calls_puts','simulador_liquidez','busca_operacoes','busca_operacoes_avancadas','manejo_opcoes','manejo_grafico','manejo_put','venda_put_alternativas','booking','complexos','lancamento_coberto','venda_put_longa','fyt','mapa_opcoes','market_gamma','bgt_bands','curva_volatilidade','simulador_bs','put_call_ratio','trader_futuros','ajuda_operacoes'] else '' }}">
                     <a href="{{ url_for('opcoes') }}"
-                       class="nav-dropdown-toggle {{ 'active' if request.endpoint in ['opcoes','estudos','simulacao_opcoes','simulador','simflex','payoff_live','simulador_estudo','rolagem_opcoes','busca_rolagem_automatica','rolagem_fyt','rtd_planilha','venda_puts','collar_edit','ranking_volatilidade','simulador_liquidez','busca_operacoes','busca_operacoes_avancadas','manejo_opcoes','manejo_grafico','manejo_put','venda_put_alternativas','booking','complexos','lancamento_coberto','venda_put_longa','fyt','mapa_opcoes','market_gamma','bgt_bands','curva_volatilidade','simulador_bs','put_call_ratio','trader_futuros','ajuda_operacoes'] else '' }}"
+                       class="nav-dropdown-toggle {{ 'active' if request.endpoint in ['opcoes','estudos','simulacao_opcoes','simulador','simflex','payoff_live','simulador_estudo','rolagem_opcoes','busca_rolagem_automatica','rolagem_fyt','rtd_planilha','venda_puts','collar_edit','ranking_volatilidade','ranking_vol_calls_puts','simulador_liquidez','busca_operacoes','busca_operacoes_avancadas','manejo_opcoes','manejo_grafico','manejo_put','venda_put_alternativas','booking','complexos','lancamento_coberto','venda_put_longa','fyt','mapa_opcoes','market_gamma','bgt_bands','curva_volatilidade','simulador_bs','put_call_ratio','trader_futuros','ajuda_operacoes'] else '' }}"
                        onclick="toggleNavDrop(this,event)">
                         Opções <span class="nav-caret">▾</span>
                     </a>
@@ -584,8 +584,21 @@
                                    class="{{ 'active' if request.endpoint == 'manejo_put' else '' }}">🛟 Put</a>
                             </div>
                         </div>
-                        <a href="{{ url_for('ranking_volatilidade') }}"
-                           class="{{ 'active' if request.endpoint == 'ranking_volatilidade' and not request.args.get('busca_liquidez') else '' }}">📊 Ranking de Volatilidade</a>
+                        {# Ranking de Volatilidade: item pai com submenu Geral (ranking_volatilidade, fora o modo Busca) / Call e Put (ranking_vol_calls_puts) #}
+                        {% set _rk_geral = request.endpoint == 'ranking_volatilidade' and not request.args.get('busca_liquidez') %}
+                        {% set _rk_ativo = _rk_geral or request.endpoint == 'ranking_vol_calls_puts' %}
+                        <div class="nav-dropdown nav-subdropdown {{ 'active' if _rk_ativo else '' }}">
+                            <a href="#" class="nav-dropdown-toggle {{ 'active' if _rk_ativo else '' }}"
+                               onclick="toggleNavDrop(this,event)">
+                                📊 Ranking de Volatilidade <span class="nav-caret nav-caret-sub">▸</span>
+                            </a>
+                            <div class="nav-dropdown-menu nav-submenu">
+                                <a href="{{ url_for('ranking_volatilidade') }}"
+                                   class="{{ 'active' if _rk_geral else '' }}">📊 Ranking de Vol Geral</a>
+                                <a href="{{ url_for('ranking_vol_calls_puts') }}"
+                                   class="{{ 'active' if request.endpoint == 'ranking_vol_calls_puts' else '' }}">⚖️ Call e Put</a>
+                            </div>
+                        </div>
                         {# Busca: item pai agrupando Liquidez / Opções / Estruturas / Longas / Trade (FYT) #}
                         <div class="nav-dropdown nav-subdropdown {{ 'active' if request.endpoint in ['busca_opcao','busca_operacoes','busca_operacoes_avancadas','lancamento_coberto','venda_put_longa','venda_put_alternativas','booking','complexos','fyt'] or (request.endpoint == 'ranking_volatilidade' and request.args.get('busca_liquidez')) else '' }}">
                             <a href="#" class="nav-dropdown-toggle {{ 'active' if request.endpoint in ['busca_opcao','busca_operacoes','busca_operacoes_avancadas','lancamento_coberto','venda_put_longa','venda_put_alternativas','booking','complexos','fyt'] or (request.endpoint == 'ranking_volatilidade' and request.args.get('busca_liquidez')) else '' }}"

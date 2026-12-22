@@ -16,8 +16,10 @@ table.pl-grid thead th{background-color:var(--card-bg,#111827);}
 .pl-wrap table.pl-legs input[data-f=ticker]{width:88px!important;}
 .pl-wrap table.pl-legs input[type=checkbox]{width:auto!important;}
 .pl-wrap table.pl-legs input[data-f=qty]{width:72px!important;}
-.pl-wrap table.pl-mini{width:100%;border-collapse:collapse;font-size:.72rem;}
-.pl-wrap table.pl-mini td{padding:.15rem .3rem!important;border:none!important;background:transparent!important;}
+.pl-wrap table.pl-mini{width:auto;min-width:0!important;border-collapse:collapse;font-size:.74rem;}
+.pl-wrap table.pl-mini td{padding:.15rem .5rem .15rem .3rem!important;border:none!important;background:transparent!important;}
+.pl-wrap table.pl-mini td:first-child{text-align:left;}
+#pl-bar-res .table-scroll{overflow-x:auto;}
 #pl-bar-res table.pl-mini tr:first-child td{cursor:pointer;user-select:none;white-space:nowrap;}
 #pl-bar-res table.pl-mini tr:first-child td:hover{color:var(--text-primary);}
 #pl-bar-res table.pl-mini input[type=checkbox]{margin:0 .25rem 0 0;vertical-align:middle;width:auto;}
@@ -218,9 +220,10 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
 
     <!-- Payoff -->
     <div class="pl-card pl-c-pay">
-      <div class="pl-h">▭ Payoff da estrutura <span id="pl-leg-lbl" style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;"></span></div>
+      <div class="pl-h">▭ Payoff da estrutura <span id="pl-leg-lbl" style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;"></span>
+        <button class="pl-btn" id="pl-prod" style="text-transform:none;letter-spacing:0;" title="Grava a estrutura montada nas tabelas de acompanhamento da página Opções (posição efetivamente lançada na bolsa): 1 opção → tabela da opção; trava de 2 pernas → Travas; demais → Operações Estruturadas. A simulação também é salva/atualizada.">🚀 Salvar em Produção</button></div>
       <div class="pl-chart"><canvas id="pl-chart"></canvas></div>
-      <div style="font-size:.66rem;color:var(--text-secondary);margin-top:.2rem;">Roda do mouse = zoom no eixo de preço · arraste = mover · duplo clique = resetar</div>
+      <div style="font-size:.68rem;color:var(--text-secondary);margin-top:.2rem;">Roda do mouse: sobre o eixo X = zoom no preço · sobre o eixo Y = zoom no resultado · no meio do gráfico = zoom nos dois · arraste = mover · duplo clique = resetar</div>
     </div>
 
     <!-- Controles -->
@@ -374,6 +377,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
         $('pl-loading').style.display = 'none';
         if (!res.ok || res.j.error) { $('pl-error').textContent = '⚠️ ' + (res.j.error || 'Erro ao carregar a cadeia.'); $('pl-error').style.display = 'block'; return; }
         var trocou = t !== S.ticker;
+        if (trocou) { S.view = null; S.viewY = null; }          // zoom volta ao padrão só quando o ativo muda (não a cada atualização)
         S.ticker = t; S.d = res.j; S.spot = res.j.spot || 0;
         bySym = {};
         (S.d.expirations || []).forEach(function(e) { (e.rows || []).forEach(function(r) {
@@ -672,19 +676,26 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var td = +sl.value, dt = new Date(hoje0().getTime() + td * 86400000);
     $('pl-hoje-lbl').textContent = 'DTE ' + (dte - td) + ' (' + dBR(dt.toISOString().slice(0, 10)).slice(0, 5) + ')';
     var ks = ls.filter(function(l) { return l.type !== 'STOCK'; }).map(function(l) { return l.strike; }).concat([S.spot]);
-    var lo = Math.min.apply(null, ks) * 0.84, hi = Math.max.apply(null, ks) * 1.16, NP = 220;
-    if (S.drag && chart) { lo = chart.scales.x.min; hi = chart.scales.x.max; }
-    var xs = [], venc = [], atual = [], gs = {};
-    Object.keys(GCOR).forEach(function(k) { gs[k] = []; });
-    for (var i = 0; i <= NP; i++) {
-      var x = lo + (hi - lo) * i / NP; xs.push(x);
-      if (ls.length) {
-        venc.push(valor(ls, x, dte)); atual.push(valor(ls, x, td));
-        Object.keys(GCOR).forEach(function(k) { if (S.g[k]) gs[k].push(gregaTot(ls, x, td, k)); });
+    var lo0 = Math.min.apply(null, ks) * 0.84, hi0 = Math.max.apply(null, ks) * 1.16, NP = 220;
+    // faixa visível: a do zoom/arraste do usuário (as curvas são recalculadas nela, para nunca ficar linha cortada na lateral)
+    var vx = S.view || (S.drag && chart ? {min: chart.scales.x.min, max: chart.scales.x.max} : null);
+    var lo = vx ? vx.min : lo0, hi = vx ? vx.max : hi0;
+    function curva(a, b, comGregas) {
+      var r = {xs: [], venc: [], atual: [], gs: {}};
+      Object.keys(GCOR).forEach(function(k) { r.gs[k] = []; });
+      for (var i = 0; i <= NP; i++) {
+        var x = a + (b - a) * i / NP; r.xs.push(x);
+        if (ls.length) {
+          r.venc.push(valor(ls, x, dte)); r.atual.push(valor(ls, x, td));
+          if (comGregas) Object.keys(GCOR).forEach(function(k) { if (S.g[k]) r.gs[k].push(gregaTot(ls, x, td, k)); });
+        }
       }
+      return r;
     }
-    // métricas
-    metricas(ls, xs, venc, dte);
+    var cv0 = curva(lo, hi, true), xs = cv0.xs, venc = cv0.venc, atual = cv0.atual, gs = cv0.gs;
+    // métricas (break-even, POP, lucro/perda máx.) sempre na faixa padrão, independente do zoom
+    var base = vx ? curva(lo0, hi0, false) : cv0;
+    metricas(ls, base.xs, base.venc, dte);
     niveisAtivo();
     // dataset
     var lab = xs.map(function(x) { return x; });
@@ -697,30 +708,41 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var nomes = {delta: 'Delta', gamma: 'Gamma', theta: 'Theta', vega: 'Vega', rho: 'Rho'};
     Object.keys(GCOR).forEach(function(k) { if (S.g[k] && gs[k].length) ds.push({label: nomes[k], data: gs[k], borderColor: GCOR[k], borderWidth: 1.5, pointRadius: 0, yAxisID: 'g_' + k}); });
     var scales = {
-      x: {type: 'linear', min: lo, max: hi, ticks: {color: '#94a3b8', font: {size: 10}, callback: function(v) { return S.escala === 'pct' ? fmt((v / S.spot - 1) * 100, 1) + '%' : fmt(v, 2); }}, grid: {color: 'rgba(148,163,184,.08)'}},
-      y: {position: 'left', ticks: {color: '#94a3b8', font: {size: 10}, callback: function(v) { return brlK(v); }}, grid: {color: 'rgba(148,163,184,.08)'}, title: {display: true, text: 'Resultado (R$)', color: '#94a3b8'}}
+      x: {type: 'linear', min: lo, max: hi, ticks: {color: '#cbd5e1', font: {size: 12}, callback: function(v) { return S.escala === 'pct' ? fmt((v / S.spot - 1) * 100, 1) + '%' : fmt(v, 2); }}, grid: {color: 'rgba(148,163,184,.08)'}},
+      y: {position: 'left', ticks: {color: '#cbd5e1', font: {size: 12}, callback: function(v) { return brlK(v); }}, grid: {color: 'rgba(148,163,184,.08)'}, title: {display: true, text: 'Resultado (R$)', color: '#cbd5e1', font: {size: 12}}}
     };
     // resultado praticamente constante (ex.: compra e venda da mesma série): eixo com folga, sem ampliar ruído de arredondamento
     var tudo = venc.concat(atual); if (tudo.length) { var y0 = Math.min.apply(null, tudo), y1 = Math.max.apply(null, tudo);
       if (y1 - y0 < 2) { scales.y.min = Math.floor(y0 - 10); scales.y.max = Math.ceil(y1 + 10); } }
-    Object.keys(GCOR).forEach(function(k) { if (S.g[k]) scales['g_' + k] = {position: 'right', grid: {display: false}, ticks: {color: GCOR[k], font: {size: 9}, maxTicksLimit: 6, callback: function(v) { return fmt(v, Math.abs(v) < 10 ? 2 : 0); }}, title: {display: true, text: nomes[k], color: GCOR[k], font: {size: 10}}}; });
+    if (S.viewY) { scales.y.min = S.viewY.min; scales.y.max = S.viewY.max; }          // zoom/arraste vertical do usuário
+    Object.keys(GCOR).forEach(function(k) { if (S.g[k]) scales['g_' + k] = {position: 'right', grid: {display: false}, ticks: {color: GCOR[k], font: {size: 11}, maxTicksLimit: 6, callback: function(v) { return fmt(v, Math.abs(v) < 10 ? 2 : 0); }}, title: {display: true, text: nomes[k], color: GCOR[k], font: {size: 12}}}; });
     var data = {datasets: ds.map(function(d) { d.data = d.data.map(function(y, i) { return {x: xs[i], y: y}; }); return d; })};
     if (chart) { chart.data = data; chart.options.scales = scales; chart.update('none'); return; }
     chart = new Chart($('pl-chart').getContext('2d'), {type: 'line', data: data, plugins: [linhasPlugin],
       options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
-        plugins: {legend: {labels: {color: '#cbd5e1', boxWidth: 12, font: {size: 11}}},
-          tooltip: {callbacks: {title: function(it) { var x = it[0].parsed.x; return 'Preço ' + fmt(x) + ' (' + fmt((x / S.spot - 1) * 100, 1) + '%)'; },
+        plugins: {legend: {labels: {color: '#e2e8f0', boxWidth: 14, font: {size: 13}}},
+          tooltip: {titleFont: {size: 13}, bodyFont: {size: 13}, padding: 9, callbacks: {title: function(it) { var x = it[0].parsed.x; return 'Preço ' + fmt(x) + ' (' + fmt((x / S.spot - 1) * 100, 1) + '%)'; },
             label: function(c) { return c.dataset.label + ': ' + (c.dataset.yAxisID === 'y' ? brl(c.parsed.y) : fmt(c.parsed.y, 4)); }}}},
         scales: scales}});
-    // zoom/pan simples no eixo X
-    var cv = $('pl-chart'), arr = null;
-    cv.addEventListener('wheel', function(ev) { ev.preventDefault(); var sx = chart.scales.x, c = sx.getValueForPixel(ev.offsetX), f = ev.deltaY > 0 ? 1.15 : 0.87;
-      sx.options.min = c - (c - sx.min) * f; sx.options.max = c + (sx.max - c) * f; chart.options.scales.x.min = sx.options.min; chart.options.scales.x.max = sx.options.max; chart.update('none'); }, {passive: false});
+    // zoom/arraste: roda sobre o eixo X = zoom no preço; sobre o eixo Y = zoom no resultado; no meio do gráfico = os dois.
+    // As curvas são recalculadas na faixa visível (S.view / S.viewY), então nada fica cortado ao afastar
+    var cv = $('pl-chart'), arr = null, rafId = 0;
+    function agenda() { if (rafId) return; rafId = requestAnimationFrame(function() { rafId = 0; desenhar(); }); }
+    cv.addEventListener('wheel', function(ev) {
+      ev.preventDefault();
+      var ca = chart.chartArea, sx = chart.scales.x, sy = chart.scales.y, f = ev.deltaY > 0 ? 1.15 : 0.87;
+      var noX = ev.offsetY > ca.bottom, noY = ev.offsetX < ca.left || ev.offsetX > ca.right;
+      var zx = !noY, zy = !noX;                                   // eixo X: só preço; eixo Y: só resultado; meio: ambos
+      if (zx) { var c = sx.getValueForPixel(Math.max(ca.left, Math.min(ca.right, ev.offsetX))), a = c - (c - sx.min) * f, b = c + (sx.max - c) * f;
+        if (a < 0.01) { b += 0.01 - a; a = 0.01; } S.view = {min: a, max: b}; }
+      if (zy) { var cy = sy.getValueForPixel(Math.max(ca.top, Math.min(ca.bottom, ev.offsetY)));
+        S.viewY = {min: cy - (cy - sy.min) * f, max: cy + (sy.max - cy) * f}; }
+      agenda(); }, {passive: false});
     function legHit(ev) { return S.legBoxes.filter(function(b) { return ev.offsetX >= b.x0 && ev.offsetX <= b.x1 && ev.offsetY >= b.y0 && ev.offsetY <= b.y1; })[0]; }
     cv.addEventListener('mousedown', function(ev) {
       var h = legHit(ev);
       if (h) { var l0 = S.legs[h.i]; S.drag = {i: h.i, t0: l0 && l0.ticker, k0: l0 && l0.strike}; cv.style.cursor = 'ew-resize'; return; }
-      arr = {x: ev.offsetX, min: chart.scales.x.min, max: chart.scales.x.max};
+      arr = {x: ev.offsetX, y: ev.offsetY, min: chart.scales.x.min, max: chart.scales.x.max, ymin: chart.scales.y.min, ymax: chart.scales.y.max};
     });
     window.addEventListener('mouseup', function() {
       arr = null;
@@ -734,9 +756,11 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
         return;
       }
       if (!arr) { cv.style.cursor = legHit(ev) ? 'ew-resize' : ''; return; }
-      var sx = chart.scales.x, dx = (ev.offsetX - arr.x) * (arr.max - arr.min) / sx.width;
-      chart.options.scales.x.min = arr.min - dx; chart.options.scales.x.max = arr.max - dx; chart.update('none'); });
-    cv.addEventListener('dblclick', function() { desenhar(); });
+      var sx = chart.scales.x, sy = chart.scales.y, dx = (ev.offsetX - arr.x) * (arr.max - arr.min) / sx.width;
+      S.view = {min: arr.min - dx, max: arr.max - dx};
+      if (S.viewY) { var dy = (ev.offsetY - arr.y) * (arr.ymax - arr.ymin) / sy.height; S.viewY = {min: arr.ymin + dy, max: arr.ymax + dy}; }   // vertical só se já houver zoom no Y
+      agenda(); });
+    cv.addEventListener('dblclick', function() { S.view = null; S.viewY = null; desenhar(); });
   }
   // Break-even e barreiras (marcadores + scanner) também no gráfico do ativo, como linhas horizontais,
   // seguindo os botões "Break-even" e "Barreiras" dos pontos notáveis
@@ -759,8 +783,8 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     function vline(v, cor, txt, dash, emBaixo) {
       if (v == null || v < sx.min || v > sx.max) return; var px = sx.getPixelForValue(v);
       g.save(); g.strokeStyle = cor; g.lineWidth = 1; g.setLineDash(dash ? [4, 3] : []); g.beginPath(); g.moveTo(px, ya.top); g.lineTo(px, ya.bottom); g.stroke(); g.setLineDash([]);
-      if (txt) { g.font = '10px sans-serif'; var w = g.measureText(txt).width + 8, y = emBaixo ? ya.bottom - 16 : ya.top + 2;
-        g.fillStyle = cor; g.fillRect(Math.min(px - w / 2, ya.right - w), y, w, 14); g.fillStyle = '#0f172a'; g.fillText(txt, Math.min(px - w / 2, ya.right - w) + 4, y + 10); }
+      if (txt) { g.font = '12px sans-serif'; var w = g.measureText(txt).width + 10, y = emBaixo ? ya.bottom - 20 : ya.top + 2;
+        g.fillStyle = cor; g.fillRect(Math.min(px - w / 2, ya.right - w), y, w, 17); g.fillStyle = '#0f172a'; g.fillText(txt, Math.min(px - w / 2, ya.right - w) + 5, y + 13); }
       g.restore();
     }
     // ±1σ / ±2σ (botão alterna 1 → 2 → desligado): faixa sombreada + linhas tracejadas nos limites
@@ -770,8 +794,8 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       [[lim[0], '−'], [lim[1], '+']].forEach(function(e) {
         vline(e[0], 'rgba(96,165,250,.7)', null, true);
         if (e[0] < sx.min || e[0] > sx.max) return;
-        g.save(); g.font = '10px sans-serif'; g.fillStyle = 'rgba(147,197,253,.95)'; g.textAlign = e[1] === '−' ? 'right' : 'left';
-        g.fillText(e[1] + rot + ' ' + fmt(e[0]), sx.getPixelForValue(e[0]) + (e[1] === '−' ? -3 : 3), ya.top + (rot === '1σ' ? 40 : 54)); g.restore();
+        g.save(); g.font = '12px sans-serif'; g.fillStyle = 'rgba(147,197,253,.95)'; g.textAlign = e[1] === '−' ? 'right' : 'left';
+        g.fillText(e[1] + rot + ' ' + fmt(e[0]), sx.getPixelForValue(e[0]) + (e[1] === '−' ? -3 : 3), ya.top + (rot === '1σ' ? 46 : 62)); g.restore();
       });
     }
     if (S.g.sigma >= 2 && ch.__sig2) faixaSigma(ch.__sig2, '.05', '2σ');
@@ -786,15 +810,15 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       if (l.type === 'STOCK' || !l.on || l.strike < sx.min || l.strike > sx.max) return;
       var px = sx.getPixelForValue(l.strike), cor = l.side === 'BUY' ? '#34d399' : '#f87171';
       var txt = (l.side === 'BUY' ? '+' : '−') + l.qty + (l.type === 'CALL' ? 'C ' : 'P ') + fmt(l.strike) + ' · ' + fmt(l.price);
-      var kk = Math.round(px / 40), lv = nivel[kk] = (nivel[kk] || 0) + 1;
-      g.save(); g.font = 'bold 10px sans-serif';
-      var w = g.measureText(txt).width + 10, x0 = Math.max(ya.left, Math.min(px - w / 2, ya.right - w)), y0 = ya.bottom - 34 - (lv - 1) * 18;
+      var kk = Math.round(px / 50), lv = nivel[kk] = (nivel[kk] || 0) + 1;
+      g.save(); g.font = 'bold 12px sans-serif';
+      var w = g.measureText(txt).width + 12, x0 = Math.max(ya.left, Math.min(px - w / 2, ya.right - w)), y0 = ya.bottom - 40 - (lv - 1) * 21;
       g.strokeStyle = cor; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(px, ya.top); g.lineTo(px, y0); g.stroke(); g.setLineDash([]);
-      g.fillStyle = (S.drag && S.drag.i === i) ? cor : 'rgba(15,23,42,.92)'; g.fillRect(x0, y0, w, 15);
-      g.strokeStyle = cor; g.strokeRect(x0, y0, w, 15);
-      g.fillStyle = (S.drag && S.drag.i === i) ? '#0f172a' : cor; g.fillText(txt, x0 + 5, y0 + 11);
+      g.fillStyle = (S.drag && S.drag.i === i) ? cor : 'rgba(15,23,42,.92)'; g.fillRect(x0, y0, w, 18);
+      g.strokeStyle = cor; g.strokeRect(x0, y0, w, 18);
+      g.fillStyle = (S.drag && S.drag.i === i) ? '#0f172a' : cor; g.fillText(txt, x0 + 6, y0 + 13);
       g.restore();
-      S.legBoxes.push({i: i, x0: x0, x1: x0 + w, y0: y0, y1: y0 + 15});
+      S.legBoxes.push({i: i, x0: x0, x1: x0 + w, y0: y0, y1: y0 + 18});
     });
   }};
 
@@ -921,6 +945,26 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       perdaMax: M.mn != null && !M.ilimP ? Math.max(0, -M.mn) : null,
       txtLucro: M.mx != null ? (M.ilimG ? 'Ilimitado' : brl(M.mx)) : '', txtPerda: M.mn != null ? (M.ilimP ? 'Ilimitada' : brl(Math.max(0, -M.mn))) : ''
     });
+  });
+  // Salvar em Produção: grava a simulação e cria a posição real nas tabelas de acompanhamento da página Opções
+  // (mesmo caminho do botão da Cadeia de Opções / Estruturas). Só as pernas ligadas vão para a produção.
+  $('pl-prod').addEventListener('click', function() {
+    var ls = S.legs.filter(function(l) { return l.on; });
+    if (!ls.length) { alert('Monte a estrutura (clique no BID/ASK da grade) antes de salvar em produção.'); return; }
+    var nome = S.simNome || ('Estrutura ' + S.ticker + ' ' + dBR(new Date().toISOString().slice(0, 10)).slice(0, 5));
+    if (!confirm('Salvar esta operação nas tabelas de acompanhamento (página Opções)?\n\nUse quando a operação foi efetivamente lançada na bolsa. As ' + ls.length + ' perna(s) marcadas serão gravadas com os preços e quantidades atuais da tabela de pernas. A simulação também será salva/atualizada.')) return;
+    var btn = $('pl-prod'), txt0 = btn.textContent; btn.disabled = true; btn.textContent = '⏳ Gravando…';
+    var body = {name: nome, underlying: S.ticker, producao: true, extra: coletaExtra(),
+      legs: ls.map(function(l) { return {type: l.type, side: l.side, qty: l.qty, strike: l.strike, premium: l.price, ticker: l.ticker, exp: l.exp, iv: l.iv ? l.iv * 100 : 0}; })};
+    if (S.simId) body.id = S.simId;
+    fetch('/api/simulacao/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+      .then(function(r) { return r.json(); }).then(function(j) {
+        if (j.error) { alert(j.error); return; }
+        S.simId = j.id; S.simNome = j.name; $('pl-nome-estr').textContent = j.name; $('pl-estado').textContent = '· salva'; carregarOps();
+        if (j.producao_error) { alert('Simulação salva, mas não foi para produção: ' + j.producao_error); return; }
+        alert('✅ Gravada em produção — ' + (j.destino || 'Opções'));
+      }).catch(function(e) { alert('Falha ao gravar: ' + e); })
+      .then(function() { btn.disabled = false; btn.textContent = txt0; });
   });
   $('pl-salvar').addEventListener('click', salvar);
   $('pl-op-add').addEventListener('click', salvar);

@@ -30420,6 +30420,18 @@ def _vi_atm_cadeia(ticker, token, spot=None, selic_pct=None):
         except (TypeError, ValueError):
             return None
     if not spot:
+        # Preço da ação pela ficha do instrumento (o mesmo da lista). O spot_price
+        # das séries da cadeia não serve: em 22/12/26 o ponto de hoje do gráfico,
+        # calculado com ele, deu PETR4 41,7 (lista 29,8) e CMIG4 29,0 — e no CMIG4
+        # as séries de janeiro caíram no filtro de valor intrínseco, empurrando o
+        # cálculo para fevereiro. Ele fica só como último recurso.
+        try:
+            d = _oplab_get_json(f'/market/instruments/{ticker}', token, timeout=10)
+            d = (d[0] if d else {}) if isinstance(d, list) else d
+            spot = _oplab_extract_price(d or {})[0]
+        except Exception:
+            spot = None
+    if not spot:
         sp = sorted(x for x in (_f(o.get('spot_price')) for o in cadeia) if x and x > 0)
         spot = sp[len(sp) // 2] if sp else None
     if not spot:
@@ -33336,7 +33348,7 @@ def _vol_hist_hoje(ticker, serie, token):
             return None
         if serie and serie[-1].get('d', '') >= hoje:
             return None
-        v, venc = _vi_atm_cadeia(ticker, token)
+        v, venc = _vi_atm_cadeia(ticker, token)     # spot = fechamento da ficha (o mesmo da lista)
         if not v:
             return None
         return {'d': hoje, 'iv': v, 'hv': None, 'venc': venc, 'hoje': True}

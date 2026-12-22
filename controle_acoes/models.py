@@ -753,3 +753,38 @@ class Mt5Quote(db.Model):
     tick_time  = db.Column(db.BigInteger, nullable=True)   # horário do tick (servidor da corretora, epoch)
     updated_at = db.Column(db.DateTime, default=datetime.now)   # quando o app gravou (Brasília)
     __table_args__ = (db.UniqueConstraint('user_id', 'symbol', name='uq_mt5_quote'),)
+
+
+class VolDiaria(db.Model):
+    """VI diária por papel, no estilo da lista do Opções.Net: calls e puts ATM
+    separadas, do 1º vencimento MENSAL com 7+ pregões, VI recalculada pelo prêmio
+    de fechamento (Black-Scholes, pregões B3/252, Selic do mês). Um registro por
+    papel por pregão, gravado pela rotina noturna (_vol_diaria_job). É a base do
+    IV Rank / Percentil por lado — calculados sobre esta série, conferível no gráfico."""
+    __tablename__ = 'vol_diaria'
+    id         = db.Column(db.Integer, primary_key=True)
+    ticker     = db.Column(db.String(20), nullable=False, index=True)
+    dia        = db.Column(db.String(10), nullable=False)        # pregão: YYYY-MM-DD
+    iv_call    = db.Column(db.Float, nullable=True)              # % a.a. — média das calls dos 2 strikes ATM
+    iv_put     = db.Column(db.Float, nullable=True)              # % a.a. — média das puts dos 2 strikes ATM
+    iv_atm     = db.Column(db.Float, nullable=True)              # (call + put) / 2, ou o lado que houver
+    venc       = db.Column(db.String(10), nullable=True)         # vencimento usado: YYYY-MM-DD
+    du         = db.Column(db.Integer, nullable=True)            # pregões até o vencimento
+    spot       = db.Column(db.Float, nullable=True)              # fechamento do papel no dia
+    n_call     = db.Column(db.Integer, nullable=True)            # séries usadas em cada lado
+    n_put      = db.Column(db.Integer, nullable=True)
+    algo       = db.Column(db.String(8), nullable=True)          # versão do cálculo (recalcula tudo se mudar)
+    atualizado = db.Column(db.DateTime, nullable=True)
+    __table_args__ = (db.UniqueConstraint('ticker', 'dia', name='uq_vol_diaria_ticker_dia'),)
+
+
+class VolDiariaJob(db.Model):
+    """Uma linha por dia de execução da rotina noturna da VolDiaria. A chave
+    primária (dia) é a trava entre os workers do gunicorn: só quem consegue
+    inserir a linha do dia roda a carga."""
+    __tablename__ = 'vol_diaria_job'
+    dia       = db.Column(db.String(10), primary_key=True)        # YYYY-MM-DD
+    iniciado  = db.Column(db.DateTime, nullable=True)
+    terminado = db.Column(db.DateTime, nullable=True)
+    status    = db.Column(db.String(12), nullable=True)           # rodando | ok | erro
+    detalhe   = db.Column(db.Text, nullable=True)                 # JSON: resultado por papel

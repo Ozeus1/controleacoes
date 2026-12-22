@@ -33124,6 +33124,36 @@ def api_vol_historica(ticker):
     return jsonify({'ticker': t, 'hv': hv, 'janela': 25})
 
 
+def _oplab_hist_opcoes(ticker, token, inicio, fim):
+    """Linhas brutas de /market/historical/options/{ticker}/{de}/{ate} (uma por
+    opção por dia: symbol, type, strike, due_date, premium, spot.price, volatility...).
+
+    Busca em blocos de ~30 dias em vez de um intervalo único: num intervalo longo
+    a API trunca — a série chegava a parar semanas antes de hoje. Cada bloco é
+    pequeno o bastante para vir completo, e os blocos rodam em paralelo."""
+    from datetime import timedelta as _td
+    from concurrent.futures import ThreadPoolExecutor
+    blocos, cursor = [], inicio
+    while cursor <= fim:
+        fim_bloco = min(cursor + _td(days=30), fim)
+        blocos.append((cursor.isoformat(), fim_bloco.isoformat()))
+        cursor = fim_bloco + _td(days=1)
+
+    def _bloco(par):
+        a, b = par
+        try:
+            d = _oplab_get_json(f'/market/historical/options/{ticker}/{a}/{b}', token, timeout=45)
+            return d if isinstance(d, list) else []
+        except OplabApiError:
+            return []
+
+    raw = []
+    with ThreadPoolExecutor(max_workers=4) as _ex:
+        for parte in _ex.map(_bloco, blocos):
+            raw.extend(parte)
+    return raw
+
+
 def _vol_hist_series(ticker, token, meses=12):
     """Série diária de volatilidade implícita (ATM) e histórica de um papel.
 
@@ -33141,30 +33171,7 @@ def _vol_hist_series(ticker, token, meses=12):
     hoje = _date.today()
     inicio = hoje - _td(days=int(meses * 30.5))
 
-    # Busca em blocos de ~30 dias em vez de um intervalo único: a resposta traz
-    # uma linha por opção por dia e, num intervalo longo, a API trunca — a série
-    # chegava a parar semanas antes de hoje. Cada bloco é pequeno o bastante
-    # para vir completo, e os blocos rodam em paralelo para não ficar lento.
-    blocos = []
-    cursor = inicio
-    while cursor < hoje:
-        fim_bloco = min(cursor + _td(days=30), hoje)
-        blocos.append((cursor.isoformat(), fim_bloco.isoformat()))
-        cursor = fim_bloco + _td(days=1)
-
-    def _bloco(par):
-        a, b = par
-        try:
-            d = _oplab_get_json(f'/market/historical/options/{ticker}/{a}/{b}',
-                                token, timeout=45)
-            return d if isinstance(d, list) else []
-        except OplabApiError:
-            return []
-
-    raw = []
-    with ThreadPoolExecutor(max_workers=4) as _ex:
-        for parte in _ex.map(_bloco, blocos):
-            raw.extend(parte)
+    raw = _oplab_hist_opcoes(ticker, token, inicio, hoje)
     if not raw:
         return []
 
@@ -33400,6 +33407,281 @@ def _vol_hist_stats(serie):
         'iv_rank':   round(rank, 1),
         'dias':      len(ivs),
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# VolDiaria — VI diária por papel (calls e puts separadas), estilo Opções.Net
+# ─────────────────────────────────────────────────────────────────────────────
+VOL_DIARIA_ALGO = 'd1'
+# Papéis da fase de teste. Depois de conferidos contra o Opções.Net, a rotina
+# passa a cobrir os papéis das listas do Ranking.
+VOL_DIARIA_TESTE = ('BOVA11', 'PETR4', 'VALE3', 'CMIG4', 'BRAV3')
+
+
+def _b3_feriados(ano, _cache={}):
+    """Dias sem pregão na B3 no ano: feriados nacionais, Carnaval (seg e ter),
+    Sexta-feira Santa, Corpus Christi, 24/12 e 31/12 (20/11 desde 2024)."""
+    if ano in _cache:
+        return _cache[ano]
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e = b // 4, b % 4
+    f_ = (b + 8) // 25
+    g_ = (b - f_ + 1) // 3
+    h = (19 * a + b - d - g_ + 15) % 30
+    i, k = c // 4, c % 4
+    l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451
+    mes = (h + l_ - 7 * m + 114) // 31
+    pascoa = date(ano, mes, ((h + l_ - 7 * m + 114) % 31) + 1)
+    fs = {pascoa - timedelta(days=48), pascoa - timedelta(days=47),
+          pascoa - timedelta(days=2), pascoa + timedelta(days=60)}
+    fixos = [(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (12, 24), (12, 25), (12, 31)]
+    if ano >= 2024:
+        fixos.append((11, 20))
+    fs.update(date(ano, mm, dd) for mm, dd in fixos)
+    _cache[ano] = frozenset(fs)
+    return _cache[ano]
+
+
+def _b3_du(d0, d1):
+    """Pregões da B3 em (d0, d1] — a mesma contagem do days_to_maturity da cadeia
+    ao vivo (22/12/26 → 15/01/27 = 14). O days_to_maturity do HISTÓRICO não serve:
+    conta Natal e Ano Novo como dias úteis (dava 18 em 21/12/26 para o mesmo venc.)."""
+    n, d = 0, d0
+    while d < d1:
+        d += timedelta(days=1)
+        if d.weekday() < 5 and d not in _b3_feriados(d.year):
+            n += 1
+    return n
+
+
+def _selic_anual_por_mes():
+    """{'YYYY-MM': taxa ao ano (fração)} a partir da tabela SelicMensal (% ao mês)."""
+    out = {}
+    try:
+        for s in SelicMensal.query.all():
+            if s.taxa:
+                out[s.mes_ano] = (1 + s.taxa / 100.0) ** 12 - 1
+    except Exception:
+        pass
+    return out
+
+
+def _vol_diaria_dias(raw, selic_mes):
+    """Agrega as linhas brutas do histórico em um registro por pregão.
+
+    Critério (o mesmo do gráfico e do cálculo ao vivo): 1º vencimento MENSAL com
+    7+ pregões até o vencimento, os 2 strikes mais próximos do fechamento do
+    papel; a VI de cada série é recalculada pelo prêmio de fechamento (o campo
+    `volatility` da OpLab tem um desvio grande entre calls e puts — CMIG4 em
+    21/12/26: calls ~23%, puts ~13% no mesmo strike). Calls e puts ficam
+    separadas. Série com prêmio abaixo do valor intrínseco fica de fora. Sem
+    call nem put válida no 1º mensal, tenta o seguinte."""
+    import statistics as _st
+    por_dia = {}
+    for r in raw:
+        if not isinstance(r, dict):
+            continue
+        sym = str(r.get('symbol') or '').upper()
+        if _RE_SEMANAL.search(sym):
+            continue
+        dia = str(r.get('time') or '')[:10]
+        venc = str(r.get('due_date') or '')[:10]
+        tipo = str(r.get('type') or r.get('category') or '').upper()[:1]
+        try:
+            k = float(r.get('strike'))
+            s = float((r.get('spot') or {}).get('price'))
+            p = float(r.get('premium'))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if not (dia and venc and tipo in ('C', 'P') and k > 0 and s > 0 and p > 0):
+            continue
+        por_dia.setdefault(dia, []).append((venc, tipo == 'C', k, s, p))
+    meses = sorted(selic_mes)
+    out = []
+    for dia in sorted(por_dia):
+        regs = por_dia[dia]
+        try:
+            d0 = date.fromisoformat(dia)
+        except ValueError:
+            continue
+        r_ano = selic_mes.get(dia[:7])
+        if r_ano is None:
+            ant = [mm for mm in meses if mm <= dia[:7]]
+            r_ano = selic_mes[ant[-1]] if ant else 0.145
+        dus = {}
+        for v in {x[0] for x in regs}:
+            try:
+                dus[v] = _b3_du(d0, date.fromisoformat(v))
+            except ValueError:
+                pass
+        for venc in sorted(v for v, n in dus.items() if n >= 7)[:2]:
+            serie = [x for x in regs if x[0] == venc]
+            spot = _st.median(x[3] for x in serie)
+            strikes = sorted({x[2] for x in serie}, key=lambda kk: abs(kk - spot))[:2]
+            T = dus[venc] / 252.0
+            calls, puts = [], []
+            for _v, call, k, s, p in serie:
+                if k not in strikes:
+                    continue
+                if p <= max(0.0, (s - k) if call else (k - s)) + 0.005:
+                    continue
+                iv = _implied_vol(s, k, T, r_ano, p, call) * 100
+                if 3 < iv < 300:
+                    (calls if call else puts).append(iv)
+            if not (calls or puts):
+                continue
+            ic = sum(calls) / len(calls) if calls else None
+            ip = sum(puts) / len(puts) if puts else None
+            atm = (ic + ip) / 2 if (ic and ip) else (ic or ip)
+            out.append({'d': dia, 'iv_call': round(ic, 2) if ic else None, 'iv_put': round(ip, 2) if ip else None,
+                        'iv_atm': round(atm, 2), 'venc': venc, 'du': dus[venc], 'spot': round(spot, 4),
+                        'n_call': len(calls), 'n_put': len(puts)})
+            break
+    return out
+
+
+def _vol_diaria_atualiza(ticker, token, meses=12, forcar=False):
+    """Grava/atualiza a VolDiaria de um papel. Sem registros (ou com a versão do
+    cálculo mudada, ou forcar=True): carga de `meses` meses. Senão, incremental
+    desde 7 dias antes do último pregão gravado (refaz os últimos dias, para pegar
+    correções da OpLab). Retorna um resumo da carga."""
+    from models import VolDiaria
+    ticker = ticker.upper().strip()
+    hoje = now_brt().date()
+    ult = (VolDiaria.query.filter_by(ticker=ticker).order_by(VolDiaria.dia.desc()).first())
+    if ult and ult.algo != VOL_DIARIA_ALGO:
+        forcar = True
+    if ult and not forcar:
+        inicio = date.fromisoformat(ult.dia) - timedelta(days=7)
+    else:
+        inicio = hoje - timedelta(days=int(meses * 30.5))
+    t0 = time.time()
+    raw = _oplab_hist_opcoes(ticker, token, inicio, hoje)
+    dias = _vol_diaria_dias(raw, _selic_anual_por_mes())
+    existentes = {v.dia: v for v in VolDiaria.query.filter(VolDiaria.ticker == ticker,
+                                                             VolDiaria.dia >= inicio.isoformat()).all()}
+    novos = 0
+    agora = datetime.now()
+    for p in dias:
+        row = existentes.get(p['d'])
+        if row is None:
+            row = VolDiaria(ticker=ticker, dia=p['d'])
+            db.session.add(row)
+            novos += 1
+        for campo in ('iv_call', 'iv_put', 'iv_atm', 'venc', 'du', 'spot', 'n_call', 'n_put'):
+            setattr(row, campo, p[campo])
+        row.algo, row.atualizado = VOL_DIARIA_ALGO, agora
+    if forcar:      # versão antiga ou recarga: o que não foi recalculado sai
+        refeitos = {p['d'] for p in dias}
+        for dia, row in existentes.items():
+            if dia not in refeitos:
+                db.session.delete(row)
+    db.session.commit()
+    return {'ticker': ticker, 'de': inicio.isoformat(), 'linhas': len(raw), 'pregoes': len(dias),
+            'novos': novos, 'ultimo': dias[-1]['d'] if dias else (ult.dia if ult else None),
+            'segundos': round(time.time() - t0, 1)}
+
+
+def _vol_diaria_resumo(ticker, pregoes=252):
+    """IV Rank / Percentil por lado (calls, puts e ATM) sobre a VolDiaria do papel,
+    com os picos isolados fora das estatísticas (mesmo filtro do gráfico)."""
+    from models import VolDiaria
+    rows = (VolDiaria.query.filter_by(ticker=ticker.upper())
+            .order_by(VolDiaria.dia.desc()).limit(pregoes).all())[::-1]
+    out = {'ticker': ticker.upper(), 'pregoes': len(rows), 'ultimo': rows[-1].dia if rows else None,
+           'venc': rows[-1].venc if rows else None, 'spot': rows[-1].spot if rows else None}
+    for lado in ('call', 'put', 'atm'):
+        serie = [{'d': r.dia, 'iv': getattr(r, 'iv_' + lado)} for r in rows]
+        out[lado] = _vol_hist_stats(_vol_hist_limpa(serie))
+    c, p = out.get('call'), out.get('put')
+    out['diff'] = round(abs(c['iv_atual'] - p['iv_atual']), 1) if (c and p) else None
+    return out
+
+
+def _vol_diaria_token():
+    for u in User.query.order_by(User.id).all():
+        tk = Settings.get_value('oplab_token', user_id=u.id)
+        if tk:
+            return tk
+    return None
+
+
+def _vol_diaria_job(dia_iso, tickers=None):
+    """Carga da VolDiaria (thread própria: a carga inicial de 1 ano leva minutos)."""
+    from models import VolDiariaJob
+    with app.app_context():
+        res, erro = [], None
+        try:
+            token = _vol_diaria_token()
+            if not token:
+                raise RuntimeError('nenhum usuário com token OpLab')
+            for tk in (tickers or VOL_DIARIA_TESTE):
+                try:
+                    res.append(_vol_diaria_atualiza(tk, token))
+                except Exception as e:
+                    db.session.rollback()
+                    res.append({'ticker': tk, 'erro': str(e)[:200]})
+        except Exception as e:
+            erro = str(e)[:300]
+        try:
+            job = db.session.get(VolDiariaJob, dia_iso)
+            if job:
+                job.terminado = datetime.now()
+                job.status = 'erro' if erro else 'ok'
+                job.detalhe = json.dumps({'erro': erro, 'tickers': res}, ensure_ascii=False)
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+        app.logger.info('VolDiaria %s: %s', dia_iso, erro or res)
+
+
+def _vol_diaria_sweep(now):
+    """Roda 1×/dia a partir das 06h30 (inclusive fim de semana — é barato): o
+    histórico da OpLab só publica o pregão depois do fechamento (em 22/12/26 às
+    18h ainda terminava em 21/12), então de manhã o pregão anterior já está lá.
+    A linha do dia em VolDiariaJob é a trava entre os 3 workers do gunicorn."""
+    if (now.hour, now.minute) < (6, 30):
+        return
+    from models import VolDiariaJob
+    dia = now.date().isoformat()
+    if db.session.get(VolDiariaJob, dia):
+        return
+    try:
+        db.session.add(VolDiariaJob(dia=dia, iniciado=datetime.now(), status='rodando'))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()       # outro worker pegou o dia
+        return
+    threading.Thread(target=_vol_diaria_job, args=(dia,), daemon=True).start()
+
+
+@app.route('/api/vol_diaria/<ticker>')
+@login_required
+def api_vol_diaria(ticker):
+    """Série diária (calls/puts/ATM) e IV Rank / Percentil por lado de um papel."""
+    from models import VolDiaria
+    ticker = ticker.upper().strip()
+    if not ticker.isalnum():
+        return jsonify({'error': 'ticker inválido'}), 400
+    rows = (VolDiaria.query.filter_by(ticker=ticker).order_by(VolDiaria.dia.desc()).limit(300).all())[::-1]
+    return jsonify({'resumo': _vol_diaria_resumo(ticker),
+                    'serie': [{'d': r.dia, 'call': r.iv_call, 'put': r.iv_put, 'atm': r.iv_atm,
+                               'venc': r.venc, 'du': r.du, 'spot': r.spot} for r in rows]})
+
+
+@app.route('/api/vol_diaria_status')
+@login_required
+def api_vol_diaria_status():
+    """Últimas execuções da rotina noturna e o último pregão gravado de cada papel."""
+    from models import VolDiaria, VolDiariaJob
+    jobs = VolDiariaJob.query.order_by(VolDiariaJob.dia.desc()).limit(10).all()
+    ult = dict(db.session.query(VolDiaria.ticker, db.func.max(VolDiaria.dia)).group_by(VolDiaria.ticker).all())
+    return jsonify({'jobs': [{'dia': j.dia, 'status': j.status,
+                              'iniciado': j.iniciado.isoformat() if j.iniciado else None,
+                              'terminado': j.terminado.isoformat() if j.terminado else None,
+                              'detalhe': json.loads(j.detalhe) if j.detalhe else None} for j in jobs],
+                    'ultimo_pregao': ult})
 
 
 @app.route('/api/vol_hist/<ticker>')
@@ -34812,6 +35094,10 @@ def _oplab_scheduler_loop():
             try:
                 now = now_brt()
                 _daily_snapshot_sweep(now)
+                try:
+                    _vol_diaria_sweep(now)
+                except Exception:
+                    db.session.rollback()
                 # Modo MT5 na VPS: renova ações, ETFs e opções pelo Radar no intervalo escolhido (2/3/5 min),
                 # sem depender de ter uma tela aberta — e a OpLab automática não sobrescreve esses preços.
                 mt5_users = set()

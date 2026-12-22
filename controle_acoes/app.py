@@ -10021,6 +10021,7 @@ def _iv_regime(ticker, uid, token=None):
             if isinstance(d, list):
                 d = d[0] if d else {}
             ivr, ivp, vol, _a, _b = _oplab_extract_iv(dict(d or {}))
+            ivr, vol, _c = _oplab_iv_confere(t, tk, ivr, ivp, vol, _a, _b, bruto=d)
         except Exception:
             pass
     fonte = 'oplab'
@@ -30321,6 +30322,8 @@ def api_ativo_vol(ticker):
             px, var = _oplab_extract_price(d)
             out['last'], out['var_pct'] = (round(px, 2) if px else None), (round(var, 2) if var is not None else None)
             (out['iv_rank'], out['iv_percentil'], out['vol_impl'], out['vol_min'], out['vol_max']) = _oplab_extract_iv(d)
+            out['iv_rank'], out['vol_impl'], _c = _oplab_iv_confere(ticker, token, out['iv_rank'], out['iv_percentil'],
+                                                                   out['vol_impl'], out['vol_min'], out['vol_max'], bruto=d)
         except Exception as e:
             out['erro'] = str(e)
     else:
@@ -30392,6 +30395,54 @@ def _oplab_extract_iv(d):
     vmin = _pick('iv_1y_min', 'ewma_1y_min', 'iv_6m_min', 'ewma_6m_min', 'iv_min', 'ivMin')
     vmax = _pick('iv_1y_max', 'ewma_1y_max', 'iv_6m_max', 'ewma_6m_max', 'iv_max', 'ivMax')
     return ivr, ivp, vol, vmin, vmax
+
+def _oplab_iv_confere(ticker, token, ivr, ivp, vol, vmin, vmax, bruto=None):
+    """Confere a VI "atual" de /market/instruments e, se ela estiver incoerente,
+    usa a de /market/stocks e recalcula o IV Rank.
+
+    Visto em 22/12/26 (véspera do vencimento da semanal W4): a ficha do instrumento
+    devolveu CMIG4 com VI 45,9% e IV Rank 100 — mas o site da OpLab mostrava Atual
+    22,72% e IV Rank 21,40, com o MESMO percentil (25,79) e a mesma mín/máx
+    (16,40/45,93). PETR4: 46,8%/85,7 contra 35,10%/52,64 no site, percentil 9,52 igual.
+    Ou seja, só a leitura do momento (e o rank que deriva dela) vinha distorcida.
+    Sinal de incoerência: IV Rank e Percentil muito distantes, ou VI encostada na
+    máxima/mínima do ano. Nesses casos busca /market/stocks (cache de 10 min, só
+    para os papéis suspeitos) e, se a VI de lá for outra, recalcula o rank pela
+    mesma fórmula da OpLab: (atual − mín) / (máx − mín) — que reproduz o 21,40 do site.
+    Retorna (ivr, vol, corrigiu)."""
+    try:
+        suspeita = False
+        if ivr is not None and ivp is not None and abs(ivr - ivp) >= 40:
+            suspeita = True
+        if vol and vmax and vol >= vmax * 0.98:
+            suspeita = True
+        if vol and vmin and vol <= vmin * 1.02 and (ivp or 0) >= 40:
+            suspeita = True
+        if not (suspeita and token and vol):
+            return ivr, vol, False
+        v = _oplab_iv_ativo(ticker, token)
+        if not v or v <= 0:
+            return ivr, vol, False
+        v = v * 100 if v <= 1.0 else v
+        if abs(v - vol) / vol <= 0.08:
+            return ivr, vol, False
+        novo_rank = ivr
+        lo, hi = vmin, vmax
+        if isinstance(bruto, dict):            # mín/máx sem o arredondamento de 1 casa (rank igual ao do site)
+            try:
+                b0, b1 = float(bruto.get('iv_1y_min') or 0), float(bruto.get('iv_1y_max') or 0)
+                if b0 > 0 and b1 > b0:
+                    lo, hi = (b0 * 100, b1 * 100) if b1 <= 1.0 else (b0, b1)
+            except (TypeError, ValueError):
+                pass
+        if lo is not None and hi is not None and hi > lo:
+            novo_rank = round(min(max((v - lo) / (hi - lo) * 100, 0.0), 100.0), 1)
+        app.logger.info('IV %s: instruments %.1f%% (rank %s) incoerente -> stocks %.1f%% (rank %s)',
+                        ticker, vol, ivr, v, novo_rank)
+        return novo_rank, round(v, 1), True
+    except Exception:
+        return ivr, vol, False
+
 
 def _oplab_extract_price(d):
     """Preço e variação % do mesmo payload de /market/instruments/{symbol}.
@@ -30489,7 +30540,9 @@ def _api_ranking_vol_update_impl():
             px, var = _extract_price(d)
             if px is not None:
                 oplab_prices[ticker] = {'price': px, 'change': var if var is not None else 0.0}
-            return ticker, (*_extract_iv(d), None)
+            ivr_, ivp_, vol_, vmin_, vmax_ = _extract_iv(d)
+            ivr_, vol_, _c = _oplab_iv_confere(ticker, token, ivr_, ivp_, vol_, vmin_, vmax_, bruto=d)
+            return ticker, (ivr_, ivp_, vol_, vmin_, vmax_, None)
         except OplabApiError as e:
             return ticker, (None, None, None, None, None, str(e))
         except Exception as e:
@@ -33123,6 +33176,61 @@ def _vol_hist_series(ticker, token, meses=12):
     return serie
 
 
+def _vol_hist_limpa(serie):
+    """Descarta picos isolados da VI (um ou dois pregões fora da curva).
+
+    Opção ATM sem negócio no dia (prêmio velho contra um spot que andou) gera
+    VI absurda num pregão só — o CMIG4 chegou a 123,7% num dia com a curva em
+    ~25%. Sem filtrar, esse ponto vira o "máximo do ano" e achata o IV Rank do
+    modal (2% contra 100 na lista). Critério: o valor se afasta 60% da mediana
+    dos 5 pregões de cada lado e mais de 10 p.p. Regimes de VI alta que duram
+    semanas não caem (a mediana vizinha também sobe). Os 2 últimos pregões não
+    são filtrados (sem vizinhos à direita, um salto real pareceria pico).
+    O valor original fica em 'pico' para o gráfico mostrar o que saiu."""
+    import statistics as _st
+    ivs = [p.get('iv') for p in serie]
+    n = len(ivs)
+    out = []
+    for i, p in enumerate(serie):
+        q = dict(p)
+        v = ivs[i]
+        if v is not None and i < n - 2:
+            esq = [ivs[j] for j in range(max(0, i - 5), i) if ivs[j] is not None]
+            dir_ = [ivs[j] for j in range(i + 1, min(n, i + 6)) if ivs[j] is not None]
+            if len(esq) >= 2 and len(dir_) >= 2:
+                m = _st.median(esq + dir_)
+                if m > 0 and ((v > m * 1.6 and v - m > 10) or (v < m / 1.6 and m - v > 10)):
+                    q['pico'] = v
+                    q['iv'] = None
+        out.append(q)
+    return out
+
+
+def _vol_hist_oplab(ticker):
+    """Valores da lista do Ranking (OpLab, leitura do momento) para comparar no modal."""
+    try:
+        rv = (RankingVol.query.filter_by(user_id=current_user.id, ticker=ticker)
+              .order_by(RankingVol.updated_at.desc()).first())
+    except Exception:
+        rv = None
+    if not rv:
+        return None
+    return {'vol_impl': rv.vol_impl, 'iv_rank': rv.iv_rank, 'iv_percentil': rv.iv_percentil,
+            'vol_min': rv.vol_min, 'vol_max': rv.vol_max,
+            'quando': ((rv.last_date or '') + (' ' + rv.updated_at.strftime('%H:%M') if rv.updated_at else '')).strip()}
+
+
+def _vol_hist_resposta(ticker, serie, **extra):
+    """JSON do modal: série com picos isolados descartados, estatísticas sobre a
+    série limpa e os números da lista (OpLab) para comparação."""
+    limpa = _vol_hist_limpa(serie)
+    out = {'ticker': ticker, 'series': limpa, 'stats': _vol_hist_stats(limpa),
+           'picos': sum(1 for p in limpa if p.get('pico') is not None),
+           'oplab': _vol_hist_oplab(ticker)}
+    out.update(extra)
+    return jsonify(out)
+
+
 def _vol_hist_stats(serie):
     """Onde a VI de hoje está em relação ao próprio histórico do papel.
 
@@ -33179,8 +33287,7 @@ def api_vol_hist(ticker):
     row = VolHistCache.query.get(ticker)
     if row and row.last_date == hoje and not request.args.get('refresh'):
         _s = _json.loads(_gzip.decompress(row.series_gz))
-        return jsonify({'ticker': ticker, 'cached': True, 'series': _s,
-                        'stats': _vol_hist_stats(_s)})
+        return _vol_hist_resposta(ticker, _s, cached=True)
 
     token = Settings.get_value('oplab_token', user_id=current_user.id)
     if not token:
@@ -33192,8 +33299,7 @@ def api_vol_hist(ticker):
         # Cache velho é melhor que erro na tela
         if row:
             _s = _json.loads(_gzip.decompress(row.series_gz))
-            return jsonify({'ticker': ticker, 'cached': True, 'stale': True,
-                            'series': _s, 'stats': _vol_hist_stats(_s)})
+            return _vol_hist_resposta(ticker, _s, cached=True, stale=True)
         return jsonify({'error': f'OpLab: {e}'}), 502
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -33213,8 +33319,7 @@ def api_vol_hist(ticker):
     except Exception:
         db.session.rollback()
 
-    return jsonify({'ticker': ticker, 'cached': False, 'series': serie,
-                    'stats': _vol_hist_stats(serie)})
+    return _vol_hist_resposta(ticker, serie, cached=False)
 
 
 @app.route('/api/chart_data/<ticker>')

@@ -48,7 +48,7 @@
     ctx.font = fonte;
     var padX = 6, padY = 3;
     var w = ctx.measureText(texto).width + padX * 2;
-    var h = 15;
+    var h = opts.altura || 15;
     var bx = x - w / 2, by = y - h / 2;
     // não deixa a pílula sair da área do canvas
     if (opts.limites) {
@@ -233,26 +233,58 @@
    * o comportamento de quem já usava o zoom) e adiciona o eixo Y como um
    * modificador — sem precisar de um segundo controle na tela.
    */
-  function ligaZoom(canvas, view, redesenha) {
+  function ligaZoom(canvas, view, redesenha, opts) {
     if (canvas._payoffZoomCtrl) return canvas._payoffZoomCtrl;
+    opts = opts || {};
     if (view.zoomY == null) view.zoomY = 1;
     if (view.panY  == null) view.panY  = 0;
-    var arrastando = false, arrastandoY = false, moveu = false, ultimoX = 0, ultimoY = 0;
+    // Modo "por eixo" (opts.area = função que devolve {left,right,top,bottom} da área de plotagem
+    // em px CSS): roda sobre o eixo X = zoom do preço; sobre o eixo Y = zoom do resultado; no meio
+    // do gráfico = os dois; o zoom ancora no ponto sob o mouse e pode afastar (opts.zoomMin < 1).
+    // Sem opts.area o comportamento é o de sempre (roda = X, Shift+roda = Y, zoom pelo centro).
+    var porEixo = typeof opts.area === 'function';
+    var zMin = opts.zoomMin || 1, zMax = 30;
+    var arrastando = false, arrastandoY = false, moveu = false, ultimoX = 0, ultimoY = 0, arrastoXY = false;
+
+    function limita(z) { z = Math.min(Math.max(z, zMin), zMax); return Math.abs(z - 1) < 1e-6 ? 1 : z; }
+    function zona(e, rect) {
+      var a = opts.area(), ox = e.clientX - rect.left, oy = e.clientY - rect.top;
+      if (oy > a.bottom) return 'x';
+      if (ox < a.left) return 'y';
+      return 'xy';
+    }
+    function frac(v, a, b) { return b > a ? Math.min(Math.max((v - a) / (b - a), 0), 1) : 0.5; }
+    // novo zoom mantendo o ponto sob o mouse (fx = fração 0..1 dentro da janela visível)
+    function ancora(zoomAnt, panAnt, zoomNovo, fx) {
+      var w = 1 / zoomAnt, c = 0.5 + panAnt, u = c - w / 2 + fx * w, w2 = 1 / zoomNovo;
+      return (u - fx * w2 + w2 / 2) - 0.5;
+    }
 
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
       var fator = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-      if (e.shiftKey) {
-        view.zoomY = Math.min(Math.max(view.zoomY * fator, 1), 30);
-      } else {
-        view.zoom = Math.min(Math.max(view.zoom * fator, 1), 30);
+      if (!porEixo) {
+        if (e.shiftKey) view.zoomY = limita(view.zoomY * fator);
+        else view.zoom = limita(view.zoom * fator);
+        redesenha();
+        return;
+      }
+      var rect = canvas.getBoundingClientRect(), a = opts.area(), z = e.shiftKey ? 'y' : zona(e, rect);
+      if (z.indexOf('x') >= 0) {
+        var zx = limita(view.zoom * fator), fx = frac(e.clientX - rect.left, a.left, a.right);
+        view.pan = ancora(view.zoom, view.pan, zx, fx); view.zoom = zx;
+      }
+      if (z.indexOf('y') >= 0) {
+        var zy = limita(view.zoomY * fator), fy = 1 - frac(e.clientY - rect.top, a.top, a.bottom);   // Y cresce para cima
+        view.panY = ancora(view.zoomY, view.panY, zy, fy); view.zoomY = zy;
       }
       redesenha();
     }, { passive: false });
 
     canvas.addEventListener('mousedown', function (e) {
       if (e.shiftKey) { arrastandoY = true; ultimoY = e.clientY; }
-      else { arrastando = true; ultimoX = e.clientX; }
+      else { arrastando = true; ultimoX = e.clientX; ultimoY = e.clientY; }
+      arrastoXY = porEixo && !e.shiftKey && (view.zoomY !== 1 || view.panY !== 0);   // com zoom no Y, arrastar move também na vertical
       moveu = false;
       canvas.style.cursor = 'grabbing';
     });
@@ -266,20 +298,30 @@
     // adicionado depois): assim o pan sempre ganha prioridade e o tooltip
     // de cada tela só roda quando NÃO se está arrastando o gráfico.
     canvas.addEventListener('mousemove', function (e) {
-      if (!arrastando && !arrastandoY) return;
+      if (!arrastando && !arrastandoY) {
+        if (porEixo) {                                  // dica de cursor: o eixo sob o mouse é o que o zoom muda
+          var z0 = zona(e, canvas.getBoundingClientRect());
+          canvas.style.cursor = z0 === 'x' ? 'ew-resize' : (z0 === 'y' ? 'ns-resize' : 'grab');
+        }
+        return;
+      }
       moveu = true;
       var rect = canvas.getBoundingClientRect();
+      var a = porEixo ? opts.area() : null;
+      var larg = porEixo ? Math.max(a.right - a.left, 1) : rect.width;
+      var alt  = porEixo ? Math.max(a.bottom - a.top, 1) : rect.height;
       if (arrastandoY) {
         var dy = e.clientY - ultimoY;
         ultimoY = e.clientY;
         // eixo Y da tela cresce pra baixo; inverte pra "arrastar pra cima" subir o range
-        view.panY += (dy / rect.height) / view.zoomY;
+        view.panY += (dy / alt) / view.zoomY;
       } else {
         var dx = e.clientX - ultimoX;
         ultimoX = e.clientX;
-        // desloca em fração do intervalo visível, dividido pela largura do
-        // canvas em CSS px (não canvas.width, que já vem em px de device)
-        view.pan -= (dx / rect.width) / view.zoom;
+        // desloca em fração do intervalo visível, dividido pela largura da
+        // área em px CSS (não canvas.width, que já vem em px de device)
+        view.pan -= (dx / larg) / view.zoom;
+        if (arrastoXY) { view.panY += ((e.clientY - ultimoY) / alt) / view.zoomY; ultimoY = e.clientY; }
       }
       redesenha();
     }, true);

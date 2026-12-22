@@ -1026,7 +1026,7 @@
              font-size:.82rem; pointer-events:none; white-space:nowrap; z-index:10;"></div>
     </div>
     <p style="margin:.3rem 0 0; font-size:.72rem; color:var(--text-secondary);">
-        Roda do mouse: zoom no eixo X (preço) · arraste: mover no X · Shift+roda: zoom no eixo Y (R$) · Shift+arraste: mover no Y · duplo clique: resetar
+        Roda do mouse: sobre o eixo X (embaixo) = zoom no preço · sobre o eixo Y (à esquerda) = zoom no resultado (R$) · no meio do gráfico = zoom nos dois · arraste: mover · duplo clique: resetar
     </p>
 
     {# ── Gráfico do ativo embutido (o mesmo gráfico do "ver gráfico"/Payoff), aberto sob demanda ── #}
@@ -1107,7 +1107,7 @@ document.addEventListener('fullscreenchange', function () {
     window.dispatchEvent(new Event('resize'));
 });
 </script>
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
 <script>
 (function () {
     var r = Math.log(1 + SELIC_RATE / 100); // taxa contínua a.a.
@@ -1253,7 +1253,7 @@ document.addEventListener('fullscreenchange', function () {
     }
 
     // ── Canvas ───────────────────────────────────────────────────────────────
-    var PAD = { top:24, right:20, bottom:50, left:90 };
+    var PAD = { top:28, right:26, bottom:86, left:104 };
 
     // ── Faixa de S ───────────────────────────────────────────────────────────
     var strikes = legs.map(function(l){ return l.strike; }).filter(Boolean);
@@ -1462,6 +1462,13 @@ document.addEventListener('fullscreenchange', function () {
 
         var cW = W - PAD.left - PAD.right;
         var cH = H - PAD.top  - PAD.bottom;
+        // curvas recalculadas na faixa VISÍVEL: afastar o zoom não deixa a lateral sem linha
+        var Sv = [], Pv = [], stepV = (Smax - Smin) / N;
+        for (var iv = 0; iv <= N; iv++) { var Sx = Smin + iv * stepV; Sv.push(Sx); Pv.push(payoffAt(Sx)); }
+        function curvaC(S_, P_, xp, yp, cor, larg) {      // curva recortada na área de plotagem
+            ctx.save(); ctx.beginPath(); ctx.rect(PAD.left, PAD.top, cW, cH); ctx.clip();
+            PayoffStyle.curva(ctx, S_, P_, xp, yp, cor, larg); ctx.restore();
+        }
 
         // ── Escala ───────────────────────────────────────────────────────────
         var yMaxBase = Math.max(Math.abs(maxGain), Math.abs(maxLoss)) * 1.12 || 100;
@@ -1479,11 +1486,12 @@ document.addEventListener('fullscreenchange', function () {
 
         // ── Linhas de strike ─────────────────────────────────────────────────
         strikes.forEach(function(K) {
+            if (K < Smin || K > Smax) return;
             var xk = xPx(K);
             PayoffStyle.marco(ctx, geo, xk, PayoffStyle.CORES.strike, [4,4]);
             PayoffStyle.pilula(ctx, 'K ' + K.toLocaleString('pt-BR', {minimumFractionDigits:2}),
                 xk, PAD.top - 9, 'rgba(30,41,59,.92)', 'rgba(203,213,225,.95)',
-                { borda:'rgba(148,163,184,.35)', limites:{ min:PAD.left, max:W-PAD.right } });
+                { borda:'rgba(148,163,184,.35)', fonte:'bold 12px sans-serif', altura:19, limites:{ min:PAD.left, max:W-PAD.right } });
         });
 
         // Faixa de realce entre o preço atual e o breakeven mais próximo
@@ -1494,8 +1502,8 @@ document.addEventListener('fullscreenchange', function () {
         }
 
         // ── Áreas de lucro/prejuízo e curva do vencimento ──────────────────────
-        PayoffStyle.areas(ctx, geo, Sarr, Parr, xPx, yPx, y0);
-        PayoffStyle.curva(ctx, Sarr, Parr, xPx, yPx);
+        PayoffStyle.areas(ctx, geo, Sv, Pv, xPx, yPx, y0);
+        curvaC(Sv, Pv, xPx, yPx);
 
         // ── Curvas teóricas (payoff real / delta / theta) na data do slider ──
         // Mesma lib e mesmo padrão do Simulador — legs aqui usa entry/current
@@ -1508,9 +1516,9 @@ document.addEventListener('fullscreenchange', function () {
         });
         _ctrl.sincroniza(_legsTeoricas);
         if (_ctrl.ativo()) {
-            var _ser = PayoffStyle.serieTeorica(Sarr, _legsTeoricas, _ctrl.dataSel(), SELIC_RATE);
+            var _ser = PayoffStyle.serieTeorica(Sv, _legsTeoricas, _ctrl.dataSel(), SELIC_RATE);
             if (_ctrl.cRe.checked)
-                PayoffStyle.curva(ctx, Sarr, _ser.valor, xPx, yPx, PayoffStyle.CORES.real, 2);
+                curvaC(Sv, _ser.valor, xPx, yPx, PayoffStyle.CORES.real, 2);
             // delta e theta vivem noutra escala: eixo próprio à direita
             var _q2 = [];
             if (_ctrl.cDe.checked) _q2 = _q2.concat(_ser.delta);
@@ -1523,47 +1531,48 @@ document.addEventListener('fullscreenchange', function () {
                 var _cor = _ctrl.cDe.checked ? PayoffStyle.CORES.delta : PayoffStyle.CORES.theta;
                 var _y2 = PayoffStyle.eixoDireito(ctx, geo, _v2a - _fg, _v2b + _fg, _rot, _cor);
                 if (_ctrl.cDe.checked)
-                    PayoffStyle.curva(ctx, Sarr, _ser.delta, xPx, _y2, PayoffStyle.CORES.delta, 1.6);
+                    curvaC(Sv, _ser.delta, xPx, _y2, PayoffStyle.CORES.delta, 1.6);
                 if (_ctrl.cTh.checked)
-                    PayoffStyle.curva(ctx, Sarr, _ser.theta, xPx, _y2, PayoffStyle.CORES.theta, 1.6);
+                    curvaC(Sv, _ser.theta, xPx, _y2, PayoffStyle.CORES.theta, 1.6);
             }
         }
 
         // ── Linhas de breakeven (por cima da curva) ────────────────────────────
         breakevens.forEach(function(be) {
+            if (be < Smin || be > Smax) return;
             var xb = xPx(be);
             PayoffStyle.marco(ctx, geo, xb, 'rgba(148,163,184,.75)', [5,4]);
             PayoffStyle.pilula(ctx, 'Break Even: ' + be.toLocaleString('pt-BR', {minimumFractionDigits:2}),
-                xb, H - PAD.bottom + 13, 'rgba(71,85,105,.95)', '#f1f5f9',
-                { limites:{ min:PAD.left, max:W-PAD.right } });
+                xb, H - PAD.bottom + 58, 'rgba(71,85,105,.95)', '#f1f5f9',
+                { fonte:'bold 12px sans-serif', altura:19, limites:{ min:PAD.left, max:W-PAD.right } });
         });
 
         // ── Eixo X (labels de preço) ─────────────────────────────────────────
-        ctx.fillStyle = 'rgba(148,163,184,0.9)';
-        ctx.font = '11px sans-serif';
+        ctx.fillStyle = 'rgba(203,213,225,0.95)';
+        ctx.font = '13px sans-serif';
         ctx.textAlign = 'center';
         var nX = 8;
         for (var xi = 0; xi <= nX; xi++) {
             var sv = Smin + xi * (Smax - Smin) / nX;
             var xp = xPx(sv);
             ctx.fillText(sv.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}),
-                         xp, H - PAD.bottom + 28);
+                         xp, H - PAD.bottom + 22);
         }
         ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(148,163,184,0.7)';
-        ctx.font = '11px sans-serif';
-        ctx.fillText('Preço do Ativo no Vencimento (R$)', PAD.left + cW/2, H - 4);
+        ctx.fillStyle = 'rgba(148,163,184,0.85)';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('Preço do Ativo no Vencimento (R$)', PAD.left + cW/2, H - 6);
 
         // ── Eixo Y (labels de resultado) ─────────────────────────────────────
         ctx.textAlign = 'right';
-        ctx.fillStyle = 'rgba(148,163,184,0.9)';
-        ctx.font = '11px sans-serif';
+        ctx.fillStyle = 'rgba(203,213,225,0.95)';
+        ctx.font = '13px sans-serif';
         var nY = 6;   // mesma quantidade de faixas usada por PayoffStyle.grade()
         for (var yi = 0; yi <= nY; yi++) {
             var yv = yMin + yi * (yMax - yMin) / nY;
             var yp = yPx(yv);
             var sign = yv >= 0 ? '' : '-';
-            ctx.fillText(sign + fmtBRL(yv), PAD.left - 6, yp + 4);
+            ctx.fillText(sign + fmtBRL(yv), PAD.left - 8, yp + 5);
         }
 
         // ── Borda ─────────────────────────────────────────────────────────────
@@ -1586,14 +1595,14 @@ document.addEventListener('fullscreenchange', function () {
 
             // Fundo do badge
             var labelFull = 'S=' + spotVal + chStr;
-            ctx.font = 'bold 11px sans-serif';
-            var tw = ctx.measureText(labelFull).width + 10;
+            ctx.font = 'bold 13px sans-serif';
+            var tw = ctx.measureText(labelFull).width + 12;
             var lx = Math.max(PAD.left + tw/2 + 2, Math.min(xs, W - PAD.right - tw/2 - 2));
-            var ly = H - PAD.bottom + 26;
+            var ly = H - PAD.bottom + 41;
             ctx.fillStyle = 'rgba(30,41,59,0.82)';
             ctx.beginPath();
-            ctx.roundRect ? ctx.roundRect(lx - tw/2, ly - 12, tw, 16, 3)
-                          : ctx.rect(lx - tw/2, ly - 12, tw, 16);
+            ctx.roundRect ? ctx.roundRect(lx - tw/2, ly - 14, tw, 19, 3)
+                          : ctx.rect(lx - tw/2, ly - 14, tw, 19);
             ctx.fill();
 
             // Texto: valor em azul
@@ -1622,19 +1631,19 @@ document.addEventListener('fullscreenchange', function () {
 
             // Valor do P&L no ponto (pequeno badge ao lado do ponto)
             var pLabel   = (pSpot >= 0 ? '+' : '') + fmtBRL(pSpot);
-            ctx.font = 'bold 10px sans-serif';
+            ctx.font = 'bold 12px sans-serif';
             var pw   = ctx.measureText(pLabel).width + 8;
             var px   = xs + 8;
             var py   = yPx(pSpot);
             if (px + pw > W - PAD.right) px = xs - pw - 8;
             ctx.fillStyle = 'rgba(30,41,59,0.82)';
             ctx.beginPath();
-            ctx.roundRect ? ctx.roundRect(px - 2, py - 9, pw + 2, 14, 3)
-                          : ctx.rect(px - 2, py - 9, pw + 2, 14);
+            ctx.roundRect ? ctx.roundRect(px - 2, py - 11, pw + 2, 18, 3)
+                          : ctx.rect(px - 2, py - 11, pw + 2, 18);
             ctx.fill();
             ctx.fillStyle = dotColor;
             ctx.textAlign = 'left';
-            ctx.fillText(pLabel, px + 2, py + 2);
+            ctx.fillText(pLabel, px + 2, py + 3);
         }
     }
 
@@ -1681,7 +1690,10 @@ document.addEventListener('fullscreenchange', function () {
     // ── Init ─────────────────────────────────────────────────────────────────
     var zoomCtrl = { estaArrastando: function () { return false; } };
     try {
-        zoomCtrl = PayoffStyle.ligaZoom(canvas, canvas._payoffView, draw) || zoomCtrl;
+        zoomCtrl = PayoffStyle.ligaZoom(canvas, canvas._payoffView, draw, {
+            zoomMin: 0.3,
+            area: function () { return { left: PAD.left, right: canvas.width - PAD.right, top: PAD.top, bottom: canvas.height - PAD.bottom }; }
+        }) || zoomCtrl;
     } catch (eZoom) {}
     setSize();
     window.addEventListener('resize', setSize);

@@ -243,7 +243,7 @@
     <div id="mg-chart-tooltip"></div>
   </div>
   <p class="mg-hint" style="margin-top:.4rem;">
-    Roda do mouse para zoom · arraste para mover · duplo clique para resetar.
+    Roda do mouse: sobre o eixo X (embaixo) = zoom no preço · sobre o eixo Y (à esquerda) = zoom no resultado · no meio do gráfico = zoom nos dois · arraste para mover · duplo clique para resetar.
     O gráfico mostra o payoff da estrutura resultante do manejo, no vencimento mais curto.
   </p>
 
@@ -477,7 +477,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
 <script>
 (function () {
 'use strict';
@@ -1402,7 +1402,7 @@ window.mgRecalc = function () {
 };
 
 // ── Gráfico + métricas (idêntico ao Simulador, prefixo mg-) ─────────
-var PAD = { top: 28, right: 16, bottom: 54, left: 96 };
+var PAD = { top: 32, right: 28, bottom: 78, left: 108 };
 
 function desenha(legs) {
     var canvas = document.getElementById('mg-payoff-canvas');
@@ -1418,7 +1418,11 @@ function desenha(legs) {
     try {
         if (PayoffStyle.ligaZoom && !canvas._zoomOn) {
             PayoffStyle.ligaZoom(canvas, canvas._payoffView || (canvas._payoffView = { zoom: 1, pan: 0 }),
-                function () { desenha(lerPernas()); });
+                function () { desenha(lerPernas()); },
+                { zoomMin: 0.3, area: function () {
+                    var r = canvas.getBoundingClientRect();
+                    return { left: PAD.left, right: r.width - PAD.right, top: PAD.top, bottom: r.height - PAD.bottom };
+                } });
             canvas._zoomOn = true;
         }
     } catch (e) {}
@@ -1471,22 +1475,28 @@ function desenha(legs) {
     var maxGain = Math.max.apply(null, Parr);
     var maxLoss = Math.min.apply(null, Parr);
     var ySpan = Math.max(Math.abs(maxGain), Math.abs(maxLoss)) * 1.15 || 100;
-    var yMin = -ySpan, yMax = ySpan;
+    var yZm = PayoffStyle.aplicaZoomY(-ySpan, ySpan, canvas._payoffView);   // zoom/arraste vertical (eixo Y)
+    var yMin = yZm.Ymin, yMax = yZm.Ymax;
     var cW = W - PAD.left - PAD.right, cH = H - PAD.top - PAD.bottom;
     function xPx(S) { return PAD.left + (S - Smin) / (Smax - Smin) * cW; }
     function yPx(P) { return PAD.top + (1 - (P - yMin) / (yMax - yMin)) * cH; }
     var y0 = yPx(0);
     var geo = { W: W, H: H, PAD: PAD, cW: cW, cH: cH };
+    function curvaC(S_, P_, xp, yp, cor, larg) {       // curva recortada na área de plotagem (com zoom no Y ela passaria do quadro)
+        ctx.save(); ctx.beginPath(); ctx.rect(PAD.left, PAD.top, cW, cH); ctx.clip();
+        PayoffStyle.curva(ctx, S_, P_, xp, yp, cor, larg); ctx.restore();
+    }
 
     PayoffStyle.grade(ctx, geo);
     PayoffStyle.eixoZero(ctx, geo, y0);
 
     strikes.forEach(function (K) {
         var xk = xPx(K);
+        if (K < Smin || K > Smax) return;
         PayoffStyle.marco(ctx, geo, xk, PayoffStyle.CORES.strike, [4, 4]);
-        PayoffStyle.pilula(ctx, 'K ' + fmtNum(K), xk, PAD.top - 9,
+        PayoffStyle.pilula(ctx, 'K ' + fmtNum(K), xk, PAD.top - 11,
             'rgba(30,41,59,.92)', 'rgba(203,213,225,.95)',
-            { borda: 'rgba(148,163,184,.35)', limites: { min: PAD.left, max: W - PAD.right } });
+            { borda: 'rgba(148,163,184,.35)', fonte: 'bold 12px sans-serif', altura: 19, limites: { min: PAD.left, max: W - PAD.right } });
     });
 
     var bes = [];
@@ -1505,7 +1515,7 @@ function desenha(legs) {
     }
 
     PayoffStyle.areas(ctx, geo, Sarr, Parr, xPx, yPx, y0);
-    PayoffStyle.curva(ctx, Sarr, Parr, xPx, yPx, PayoffStyle.CORES.venc, 2);
+    curvaC(Sarr, Parr, xPx, yPx, PayoffStyle.CORES.venc, 2);
 
     // Curvas teóricas (payoff real / delta / theta) na data do slider
     var _ctrl = PayoffStyle.controleData(document.getElementById('curvas-ctrl-mg'),
@@ -1514,7 +1524,7 @@ function desenha(legs) {
     if (_ctrl.ativo()) {
         var _ser = PayoffStyle.serieTeorica(Sarr, legs, _ctrl.dataSel(), SELIC_RATE);
         if (_ctrl.cRe.checked)
-            PayoffStyle.curva(ctx, Sarr, _ser.valor, xPx, yPx, PayoffStyle.CORES.real, 2);
+            curvaC(Sarr, _ser.valor, xPx, yPx, PayoffStyle.CORES.real, 2);
         // delta e theta vivem noutra escala: eixo próprio à direita
         var _q2 = [];
         if (_ctrl.cDe.checked) _q2 = _q2.concat(_ser.delta);
@@ -1527,9 +1537,9 @@ function desenha(legs) {
             var _cor = _ctrl.cDe.checked ? PayoffStyle.CORES.delta : PayoffStyle.CORES.theta;
             var _y2 = PayoffStyle.eixoDireito(ctx, geo, _v2a - _fg, _v2b + _fg, _rot, _cor);
             if (_ctrl.cDe.checked)
-                PayoffStyle.curva(ctx, Sarr, _ser.delta, xPx, _y2, PayoffStyle.CORES.delta, 1.6);
+                curvaC(Sarr, _ser.delta, xPx, _y2, PayoffStyle.CORES.delta, 1.6);
             if (_ctrl.cTh.checked)
-                PayoffStyle.curva(ctx, Sarr, _ser.theta, xPx, _y2, PayoffStyle.CORES.theta, 1.6);
+                curvaC(Sarr, _ser.theta, xPx, _y2, PayoffStyle.CORES.theta, 1.6);
         }
     }
 
@@ -1537,28 +1547,28 @@ function desenha(legs) {
     if (stockRef > 0 && stockRef >= Smin && stockRef <= Smax) {
         var xs = xPx(stockRef);
         PayoffStyle.marco(ctx, geo, xs, PayoffStyle.CORES.spot, [2, 3]);
-        PayoffStyle.pilula(ctx, 'S ' + fmtNum(stockRef), xs, H - PAD.bottom + 14,
+        PayoffStyle.pilula(ctx, 'S ' + fmtNum(stockRef), xs, H - PAD.bottom + 46,
             'rgba(37,99,235,.92)', '#fff',
-            { limites: { min: PAD.left, max: W - PAD.right } });
+            { fonte: 'bold 12px sans-serif', altura: 19, limites: { min: PAD.left, max: W - PAD.right } });
     }
     bes.forEach(function (b) {
         if (b < Smin || b > Smax) return;
-        PayoffStyle.pilula(ctx, 'BE ' + fmtNum(b), xPx(b), y0 - 10,
+        PayoffStyle.pilula(ctx, 'BE ' + fmtNum(b), xPx(b), Math.min(Math.max(y0 - 12, PAD.top + 12), H - PAD.bottom - 12),
             'rgba(234,179,8,.92)', '#1e293b',
-            { limites: { min: PAD.left, max: W - PAD.right } });
+            { fonte: 'bold 12px sans-serif', altura: 19, limites: { min: PAD.left, max: W - PAD.right } });
     });
 
-    ctx.fillStyle = 'rgba(148,163,184,0.85)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(203,213,225,0.95)'; ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
     for (var xi = 0; xi <= 8; xi++) {
         var sv = Smin + xi * (Smax - Smin) / 8;
-        ctx.fillText(fmtNum(sv), xPx(sv), H - PAD.bottom + 28);
+        ctx.fillText(fmtNum(sv), xPx(sv), H - PAD.bottom + 22);
     }
-    ctx.fillStyle = 'rgba(148,163,184,0.7)'; ctx.font = '10px sans-serif';
-    ctx.fillText('Preço do Ativo no Vencimento (R$)', PAD.left + cW / 2, H - 4);
-    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(148,163,184,0.85)'; ctx.font = '11px sans-serif';
+    ctx.fillStyle = 'rgba(148,163,184,0.85)'; ctx.font = '12px sans-serif';
+    ctx.fillText('Preço do Ativo no Vencimento (R$)', PAD.left + cW / 2, H - 6);
+    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(203,213,225,0.95)'; ctx.font = '13px sans-serif';
     for (var yi = 0; yi <= 6; yi++) {
         var yv = yMin + yi * (yMax - yMin) / 6;
-        ctx.fillText((yv >= 0 ? '' : '-') + fmtBRL(yv), PAD.left - 6, yPx(yv) + 4);
+        ctx.fillText((yv >= 0 ? '' : '-') + fmtBRL(yv), PAD.left - 8, yPx(yv) + 5);
     }
     PayoffStyle.borda(ctx, geo);
 

@@ -819,4 +819,12 @@ class VolDiariaPreco(db.Model):
     var_pct = db.Column(db.Float, nullable=True)
     vol_fin = db.Column(db.Float, nullable=True)
     ewma    = db.Column(db.Float, nullable=True)          # % a.a.
+    # Candle SEM o ajuste de proventos (o close acima é ajustado, para a EWMA e a
+    # variação não verem o "salto" da data-ex). close / fech = fator de ajuste do dia:
+    # o gráfico ao clicar na linha usa os dois para mostrar o candle ajustado e
+    # reescalado para o último fechamento ser o real (como o Opções.Net).
+    abertura = db.Column(db.Float, nullable=True)
+    maxima   = db.Column(db.Float, nullable=True)
+    minima   = db.Column(db.Float, nullable=True)
+    fech     = db.Column(db.Float, nullable=True)
     __table_args__ = (db.UniqueConstraint('ticker', 'dia', name='uq_vol_diaria_preco'),)

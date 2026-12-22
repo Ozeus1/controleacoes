@@ -548,6 +548,13 @@ def run_migrations():
         except Exception:
             pass  # coluna já existe
 
+    # VolDiariaPreco: candle sem ajuste de proventos (gráfico da aba Calls × Puts)
+    for _col in ('abertura', 'maxima', 'minima', 'fech'):
+        try:
+            cursor.execute(f"ALTER TABLE vol_diaria_preco ADD COLUMN {_col} FLOAT")
+        except Exception:
+            pass  # coluna já existe (ou a tabela ainda não existe: o create_all cria completa)
+
     # Observações livres do acompanhamento (tela de payoff)
     for _table in ("'option'", 'option_spread', 'structured_op'):
         try:
@@ -32871,9 +32878,11 @@ def _brapi_chart_fetch(ticker, user_id, start_date=None):
         })
     return rows
 
-def _yahoo_fetch(yf_ticker, start_date=None):
+def _yahoo_fetch(yf_ticker, start_date=None, com_fator=False):
     """Chama Yahoo Finance v8 diretamente (sem yfinance) — ~0.5 s vs ~1.3 s.
-    Tenta query1 primeiro, fallback para query2 em caso de 400/429."""
+    Tenta query1 primeiro, fallback para query2 em caso de 400/429.
+    OHLC vem ajustado por proventos; com_fator=True acrescenta 'f' (o fator
+    aplicado) em cada candle, para quem precisa do preço sem ajuste (OHLC / f)."""
     import requests as _req
     from datetime import datetime as _dt, timezone as _tz
     params = {'interval': '1d', 'range': '1y'} if not start_date else {
@@ -32936,6 +32945,7 @@ def _yahoo_fetch(yf_ticker, start_date=None):
             l = min(ref, c, o) if _bad(l) else float(l)
         if o is None or h is None or l is None or c is None:
             continue
+        f_aplicado = 1.0
         if i < len(adj) and adj[i] is not None and c:
             try:
                 factor = float(adj[i]) / float(c)
@@ -32944,14 +32954,18 @@ def _yahoo_fetch(yf_ticker, start_date=None):
                     h = float(h) * factor
                     l = float(l) * factor
                     c = float(c) * factor
+                    f_aplicado = factor
             except Exception:
                 pass
-        rows.append({
+        row = {
             't': _dt2.fromtimestamp(epoch, tz=_tz2.utc).strftime('%Y-%m-%d'),
             'o': round(float(o), 4), 'h': round(float(h), 4),
             'l': round(float(l), 4), 'c': round(float(c), 4),
             'v': int(vols[i]) if vols[i] is not None else 0,
-        })
+        }
+        if com_fator:
+            row['f'] = f_aplicado
+        rows.append(row)
 
     # O candle do dia corrente vem sem OHLC no endpoint diário enquanto o
     # pregão não fecha (só o preço ao vivo). Reconstrói o candle de verdade
@@ -33449,13 +33463,17 @@ def _vol_diaria_precos(ticker):
     from models import VolDiariaPreco
     yf_t = ticker + '.SA' if _is_b3_yahoo_ticker(ticker) else ticker
     inicio = (now_brt().date() - timedelta(days=460)).isoformat()
-    candles = [c for c in (_yahoo_fetch(yf_t, start_date=inicio) or []) if c.get('t') and c.get('c')]
+    candles = [c for c in (_yahoo_fetch(yf_t, start_date=inicio, com_fator=True) or []) if c.get('t') and c.get('c')]
     candles.sort(key=lambda c: c['t'])
     if len(candles) < 30:
         return 0
     lam, var = VOL_DIARIA_LAMBDA, None
     linhas = []
     for i, c in enumerate(candles):
+        # Candle sem ajuste de proventos (o que foi negociado no dia): gráfico e
+        # volume financeiro. Variação e EWMA seguem no ajustado (sem o salto da data-ex).
+        f = float(c.get('f') or 1.0) or 1.0
+        bruto = tuple(float(c.get(k) or c['c']) / f for k in ('o', 'h', 'l', 'c'))
         close = float(c['c'])
         vpct = ewma = None
         if i:
@@ -33471,11 +33489,11 @@ def _vol_diaria_precos(ticker):
                     var = lam * var + (1 - lam) * r * r
                 if var is not None:
                     ewma = math.sqrt(var * 252) * 100
-        tipico = (float(c.get('h') or close) + float(c.get('l') or close) + close) / 3
-        linhas.append((c['t'], close, vpct, tipico * float(c.get('v') or 0), ewma))
+        tipico = (bruto[1] + bruto[2] + bruto[3]) / 3
+        linhas.append((c['t'], close, vpct, tipico * float(c.get('v') or 0), ewma, bruto))
     existentes = {r.dia: r for r in VolDiariaPreco.query.filter(VolDiariaPreco.ticker == ticker,
                                                                   VolDiariaPreco.dia >= candles[0]['t']).all()}
-    for dia, close, vpct, vfin, ewma in linhas:
+    for dia, close, vpct, vfin, ewma, bruto in linhas:
         row = existentes.get(dia)
         if row is None:
             row = VolDiariaPreco(ticker=ticker, dia=dia)
@@ -33484,6 +33502,7 @@ def _vol_diaria_precos(ticker):
         row.var_pct = round(vpct, 2) if vpct is not None else None
         row.vol_fin = round(vfin, 0) if vfin else None
         row.ewma = round(ewma, 2) if ewma is not None else None
+        row.abertura, row.maxima, row.minima, row.fech = (round(x, 4) for x in bruto)
     db.session.commit()
     return len(linhas)
 
@@ -33790,13 +33809,14 @@ def _vol_diaria_tabela(tickers):
         st_ew = _vol_hist_stats(ew) if hoje_p and hoje_p.ewma is not None else None
         # O candle do Yahoo vem ajustado por proventos pagos DEPOIS do pregão (PETR4
         # 21/12/26: 40,38 em vez de 41,57). O fechamento sem ajuste é o spot da
-        # própria série da OpLab; o volume financeiro é reescalado pelo mesmo fator.
-        # Fator fora de 0,8–1,25 é desdobramento/grupamento: aí o Yahoo também ajusta
-        # a quantidade e preço × volume já está certo.
+        # própria série da OpLab (ou o candle sem ajuste gravado). Linha gravada antes
+        # do candle sem ajuste (fech vazio): o volume financeiro é reescalado pelo mesmo
+        # fator. Fator fora de 0,8–1,25 é desdobramento/grupamento: aí o Yahoo também
+        # ajusta a quantidade e preço × volume já está certo.
         spot = rows[-1].spot if rows else None
-        close = spot or (hoje_p.close if hoje_p else None)
+        close = spot or (hoje_p and (hoje_p.fech or hoje_p.close)) or None
         vol_fin = hoje_p.vol_fin if hoje_p else None
-        if vol_fin and spot and hoje_p.close and 0.8 < spot / hoje_p.close < 1.25:
+        if vol_fin and spot and not hoje_p.fech and hoje_p.close and 0.8 < spot / hoje_p.close < 1.25:
             vol_fin = vol_fin * spot / hoje_p.close
         ln = {'ticker': tk, 'pregao': pregao, 'venc': rows[-1].venc if rows else None,
               'close': close,
@@ -33839,6 +33859,65 @@ def api_vol_diaria(ticker):
     return jsonify({'resumo': _vol_diaria_resumo(ticker),
                     'serie': [{'d': r.dia, 'call': r.iv_call, 'put': r.iv_put, 'atm': r.iv_atm,
                                'venc': r.venc, 'du': r.du, 'spot': r.spot} for r in rows]})
+
+
+@app.route('/api/vol_diaria_grafico/<ticker>')
+@login_required
+def api_vol_diaria_grafico(ticker):
+    """Série do gráfico ao clicar numa linha da aba Calls × Puts (estilo Opções.Net):
+    por pregão do último ano, candle ajustado por proventos (reescalado para o último
+    fechamento ser o real), variação, volume financeiro (sem ajuste: o negociado no
+    dia), vol. histórica (EWMA) e vol. implícita ATM (calls e puts
+    balanceadas, picos isolados fora). Lê só do banco; se os candles sem ajuste
+    ainda não foram gravados (antes da 1ª rotina com eles), busca no Yahoo na hora."""
+    from models import VolDiaria, VolDiariaPreco
+    ticker = ticker.upper().strip()
+    if not ticker.isalnum():
+        return jsonify({'error': 'ticker inválido'}), 400
+    corte = (now_brt().date() - timedelta(days=372)).isoformat()
+
+    def _precos():
+        return (VolDiariaPreco.query.filter(VolDiariaPreco.ticker == ticker, VolDiariaPreco.dia >= corte)
+                .order_by(VolDiariaPreco.dia).all())
+    vi = (VolDiaria.query.filter(VolDiaria.ticker == ticker, VolDiaria.dia >= corte)
+          .order_by(VolDiaria.dia).all())
+    pr = _precos()
+    if not pr or pr[-1].fech is None:
+        try:
+            _vol_diaria_precos(ticker)
+            pr = _precos()
+        except Exception as e:
+            db.session.rollback()
+            app.logger.warning('vol_diaria_grafico %s: precos: %s', ticker, e)
+    # Termina no último pregão da VI (o mesmo da tabela): um candle de hoje ainda em
+    # formação, gravado por uma busca no meio do pregão, não entra.
+    ult = vi[-1].dia if vi else None
+    if ult:
+        pr = [p for p in pr if p.dia <= ult]
+    iv = {p['d']: p['iv'] for p in _vol_hist_limpa([{'d': r.dia, 'iv': r.iv_atm} for r in vi])
+          if p.get('iv') is not None}
+    # Candles como no Opções.Net: ajustados por proventos (sem degrau na data-ex) e
+    # reescalados para o último fechamento bater com o preço real negociado (PETR4
+    # 27/02/26: 39,33 sem ajuste, 34,89 no ajustado do Yahoo, 35,9 aqui e 36,25 lá;
+    # 21/12: 41,57 nos dois). Fator do dia = ajustado / sem ajuste.
+    def _fator(p):
+        return (p.close / p.fech) if (p.close and p.fech) else None
+    f_ult = next((_fator(p) for p in reversed(pr) if _fator(p)), None) or 1.0
+    dias = []
+    for p in pr:
+        f = _fator(p)
+        if f:
+            k = f / f_ult
+            o, h, l, c = (round(x * k, 4) for x in (p.abertura, p.maxima, p.minima, p.fech))
+        elif p.close:
+            o = h = l = c = round(p.close / f_ult, 4)    # linha antiga, só com o fechamento ajustado
+        else:
+            continue
+        dias.append({'d': p.dia, 'o': o, 'h': h, 'l': l, 'c': c, 'var': p.var_pct,
+                     'vf': p.vol_fin, 'hv': p.ewma, 'iv': iv.get(p.dia)})
+    return jsonify({'ticker': ticker, 'dias': dias,
+                    'venc': vi[-1].venc if vi else None,
+                    'sem_candle': sum(1 for p in pr if p.fech is None)})
 
 
 @app.route('/api/vol_diaria_status')

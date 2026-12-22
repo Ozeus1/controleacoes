@@ -15,6 +15,35 @@
   .cp-tk { display:inline-block; padding:.08rem .45rem; border:1px solid rgba(52,211,153,.45); border-radius:5px;
            color:#34d399; font-family:ui-monospace,monospace; font-weight:700; font-size:.8rem; }
   .cp-legenda span { display:inline-block; width:22px; height:11px; border-radius:2px; vertical-align:middle; }
+
+  /* Gráfico ao clicar na linha (estilo Opções.Net): ao lado da lista em tela larga,
+     por cima da página (com botão de fechar) em tela estreita / celular */
+  #cp-table tbody tr { cursor:pointer; }
+  #cp-table tbody tr.cp-sel > td:not(.heat) { background-color:rgba(250,204,21,.22) !important; box-shadow:none !important; }
+  #cp-table tbody tr.cp-sel > td.tk { box-shadow:inset 3px 0 0 #facc15 !important; }
+  #cp-graf { display:none; flex-direction:column; background:var(--card-bg); border:1px solid var(--border-color);
+             border-radius:8px; padding:.5rem .6rem; }
+  .cp-graf-top { display:flex; gap:.5rem; align-items:flex-start; }
+  .cp-graf-leg { flex:1; font-size:.78rem; line-height:1.5; color:var(--text-primary); min-height:2.4em; }
+  .cp-graf-leg .sep { color:var(--text-secondary); margin:0 .2rem; }
+  .cp-graf-x { display:none; background:var(--hover-bg); color:var(--text-primary); border:1px solid var(--border-color);
+               border-radius:6px; padding:.15rem .6rem; font-size:1rem; line-height:1.2; }
+  .cp-graf-series { font-size:.76rem; text-align:center; margin:.1rem 0 .2rem; }
+  #cp-graf-area { flex:1 1 auto; min-height:380px; position:relative; }
+  .cp-graf-msg { font-size:.76rem; color:#fbbf24; min-height:1em; }
+  @media (min-width:1400px) {
+    .cp-wrap { display:flex; gap:.75rem; align-items:flex-start; }
+    /* a lista fica na largura natural da tabela (até 60%); o gráfico pega o resto */
+    .cp-lista { flex:0 1 auto; max-width:60%; min-width:0; }
+    #cp-table { min-width:0; font-size:.78rem; }
+    #cp-table th, #cp-table td { padding:.26rem .34rem; }
+    /* altura = parte visível da tela (ajustada no scroll pelo JS): cabe inteiro já no carregamento */
+    #cp-graf { display:flex; flex:1 1 0; min-width:480px; position:sticky; top:12px; height:calc(100vh - 24px); }
+  }
+  @media (max-width:1399.98px) {
+    #cp-graf.aberto { display:flex; position:fixed; inset:0; z-index:1080; border-radius:0; }
+    #cp-graf.aberto .cp-graf-x { display:inline-block; }
+  }
 </style>
 
 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.4rem">
@@ -26,6 +55,8 @@
   com 7+ pregões, recalculada pelo prêmio de fechamento; rank e percentil sobre os últimos 252 pregões dessa mesma série (picos isolados fora).
   Preço, variação, volume financeiro e volatilidade histórica (EWMA, λ 0,90; rank/percentil sobre 252 pregões) vêm dos candles diários,
   do mesmo pregão da VI. Os dados são gravados pela rotina diária (a partir das 06h30).
+  <strong>Clique numa linha</strong> para ver o gráfico do último ano: vol. histórica × implícita, candles (ajustados por proventos, com o último fechamento real) e volume
+  (setas ↑/↓ trocam de papel).
 </p>
 
 <!-- Seleção da lista (as mesmas abas do Ranking) + a aba nova -->
@@ -70,6 +101,8 @@
   {%- if v is none -%}<td class="dim {{ cls }}">—</td>{%- else -%}<td class="{{ cls }}" data-v="{{ v }}">{{ '%.1f'|format(v) }}</td>{%- endif -%}
 {%- endmacro %}
 
+<div class="cp-wrap">
+<div class="cp-lista">
 <div class="card" style="overflow-x:auto">
   <table id="cp-table" class="table table-dark table-striped table-bordered table-hover no-datatable">
     <thead>
@@ -121,6 +154,182 @@
     </tbody>
   </table>
 </div>
+</div>
+
+<div id="cp-graf">
+  <div class="cp-graf-top">
+    <div id="cp-graf-leg" class="cp-graf-leg">Clique em uma linha da lista para ver o gráfico.</div>
+    <button type="button" class="cp-graf-x" onclick="cpFechaGraf()" title="Fechar (Esc)">✕</button>
+  </div>
+  <div class="cp-graf-series"><span style="color:#3b82f6">● vol. histórica</span> &nbsp; <span style="color:#ef4444">● vol. implícita</span></div>
+  <div id="cp-graf-area"></div>
+  <div id="cp-graf-msg" class="cp-graf-msg"></div>
+</div>
+</div>
+
+<script>
+(function(){
+  /* Gráfico ao clicar na linha: 3 painéis sincronizados (vol. histórica × implícita,
+     candles sem ajuste de proventos, volume financeiro), régua com os números do dia. */
+  var LWC_URL = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js';
+  var tb = document.querySelector('#cp-table tbody');
+  var painel = document.getElementById('cp-graf'), leg = document.getElementById('cp-graf-leg'),
+      msgEl = document.getElementById('cp-graf-msg');
+  var G = {chart: null, s: {}, dados: [], tk: null, req: 0, lib: false};
+
+  function largo(){ return window.matchMedia('(min-width:1400px)').matches; }
+  function msg(t){ msgEl.textContent = t || ''; }
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); }
+  function br(v, cas){
+    return (v === null || v === undefined) ? '—'
+      : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: cas, maximumFractionDigits: cas});
+  }
+  function fmtVol(v){
+    var a = Math.abs(v);
+    return a >= 1e9 ? br(v / 1e9, 1) + 'B' : a >= 1e6 ? br(v / 1e6, 0) + 'M' : a >= 1e3 ? br(v / 1e3, 0) + 'K' : br(v, 0);
+  }
+  function cssv(nome, padrao){
+    var v = getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+    return v || padrao;
+  }
+  function carregaLib(cb0){
+    // A Lightweight Charts monta os painéis num <table> próprio: criado antes do
+    // document.ready, o base.html o tomaria por tabela da página (DataTables +
+    // wrapper de rolagem) e quebraria o gráfico. Só cria depois do 'load'.
+    var cb = function(){
+      if (document.readyState === 'complete') cb0();
+      else window.addEventListener('load', cb0, {once: true});
+    };
+    if (window.LightweightCharts) return cb();
+    var s = document.createElement('script');
+    s.src = LWC_URL;
+    s.onload = cb;
+    s.onerror = function(){ msg('Não consegui carregar a biblioteca do gráfico (sem internet?).'); };
+    document.head.appendChild(s);
+  }
+
+  function legenda(d){
+    if (!d) return;
+    var cor = d['var'] > 0 ? '#34d399' : (d['var'] < 0 ? '#f87171' : 'inherit');
+    var p = d.d.split('-'), S = '<span class="sep">|</span>';
+    leg.innerHTML = '<b>' + esc(G.tk) + '</b>' + S + p[2] + '/' + p[1] + '/' + p[0]
+      + S + 'Abe: ' + br(d.o, 2) + S + 'Mín: ' + br(d.l, 2) + S + 'Máx: ' + br(d.h, 2)
+      + S + 'Fech: <span style="color:' + cor + '">' + br(d.c, 2) + '</span>'
+      + S + 'Var: <span style="color:' + cor + '">' + (d['var'] == null ? '—' : (d['var'] > 0 ? '+' : '') + br(d['var'], 2) + '%') + '</span>'
+      + S + 'Vol. Hist.: <span style="color:#3b82f6">' + (d.hv == null ? '—' : br(d.hv, 1) + '%') + '</span>'
+      + S + 'Vol. Impl.: <span style="color:#ef4444">' + (d.iv == null ? '—' : br(d.iv, 1) + '%') + '</span>'
+      + S + 'Vol. Financ.: R$ ' + br(d.vf, 0);
+  }
+
+  function criaChart(){
+    var L = window.LightweightCharts, txt = cssv('--text-secondary', '#94a3b8'), linha = cssv('--border-color', '#222c3d');
+    var ch = L.createChart(document.getElementById('cp-graf-area'), {
+      autoSize: true,
+      layout: {background: {type: 'solid', color: 'transparent'}, textColor: txt, fontSize: 11,
+               panes: {separatorColor: linha, separatorHoverColor: linha}},
+      grid: {vertLines: {color: linha}, horzLines: {color: linha}},
+      crosshair: {mode: L.CrosshairMode.Normal},
+      rightPriceScale: {borderColor: linha},
+      timeScale: {borderColor: linha},
+      localization: {locale: 'pt-BR', dateFormat: 'dd/MM/yyyy'}
+    });
+    var pct = {type: 'custom', minMove: 0.1, formatter: function(v){ return br(v, 1) + '%'; }};
+    G.s.hv = ch.addSeries(L.LineSeries, {color: '#3b82f6', lineWidth: 2, priceFormat: pct, priceLineVisible: false}, 0);
+    G.s.iv = ch.addSeries(L.LineSeries, {color: '#ef4444', lineWidth: 2, priceFormat: pct, priceLineVisible: false}, 0);
+    G.s.c = ch.addSeries(L.CandlestickSeries, {upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,
+      wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+      priceFormat: {type: 'custom', minMove: 0.01, formatter: function(v){ return br(v, 2); }}}, 1);
+    G.s.v = ch.addSeries(L.HistogramSeries, {priceLineVisible: false,
+      priceFormat: {type: 'custom', minMove: 1, formatter: fmtVol}}, 2);
+    var pn = ch.panes();
+    if (pn.length === 3 && pn[0].setStretchFactor) {
+      pn[0].setStretchFactor(0.9); pn[1].setStretchFactor(1.4); pn[2].setStretchFactor(0.7);
+    }
+    ch.subscribeCrosshairMove(function(par){
+      var i = (par && par.logical !== undefined && par.logical !== null) ? Math.round(par.logical) : -1;
+      legenda(i >= 0 && i < G.dados.length ? G.dados[i] : G.dados[G.dados.length - 1]);
+    });
+    G.chart = ch;
+  }
+
+  function desenha(j){
+    var ds = j.dias || [];
+    G.dados = ds;
+    G.s.c.setData(ds.map(function(d){ return {time: d.d, open: d.o, high: d.h, low: d.l, close: d.c}; }));
+    G.s.v.setData(ds.map(function(d){
+      return {time: d.d, value: d.vf || 0, color: d.c >= d.o ? 'rgba(38,166,154,.75)' : 'rgba(239,83,80,.75)'};
+    }));
+    G.s.hv.setData(ds.filter(function(d){ return d.hv != null; }).map(function(d){ return {time: d.d, value: d.hv}; }));
+    G.s.iv.setData(ds.filter(function(d){ return d.iv != null; }).map(function(d){ return {time: d.d, value: d.iv}; }));
+    G.chart.timeScale().fitContent();
+    if (ds.length) legenda(ds[ds.length - 1]); else leg.innerHTML = '<b>' + esc(G.tk) + '</b>';
+    msg(!ds.length ? 'Sem preços gravados para ' + G.tk + ' ainda (entram na próxima rotina diária).'
+        : (j.sem_candle ? j.sem_candle + ' pregões só com o fechamento (o candle completo entra na próxima rotina).' : ''));
+  }
+
+  window.cpGrafico = function(tk, tr){
+    if (!tk) return;
+    Array.prototype.forEach.call(tb.querySelectorAll('tr.cp-sel'), function(x){ x.classList.remove('cp-sel'); });
+    if (tr) tr.classList.add('cp-sel');
+    G.tk = tk;
+    if (!largo()) { painel.classList.add('aberto'); document.body.style.overflow = 'hidden'; }
+    leg.innerHTML = '<b>' + esc(tk) + '</b> <span class="sep">carregando…</span>';
+    msg('');
+    var req = ++G.req;
+    carregaLib(function(){
+      if (!G.chart) criaChart();
+      fetch('/api/vol_diaria_grafico/' + encodeURIComponent(tk), {credentials: 'same-origin'})
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if (req !== G.req) return;                  // clicou em outro papel nesse meio-tempo
+          if (j.error) { msg(j.error); return; }
+          desenha(j);
+        })
+        .catch(function(e){ if (req === G.req) msg('Erro ao carregar o gráfico: ' + e); });
+    });
+  };
+  window.cpFechaGraf = function(){
+    painel.classList.remove('aberto');
+    document.body.style.overflow = '';
+  };
+
+  tb.addEventListener('click', function(e){
+    var tr = e.target.closest('tr');
+    if (tr) cpGrafico(tr.getAttribute('data-tk'), tr);
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && painel.classList.contains('aberto')) { cpFechaGraf(); return; }
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    var atual = tb.querySelector('tr.cp-sel');
+    if (!atual) return;
+    var prox = atual;
+    do { prox = e.key === 'ArrowDown' ? prox.nextElementSibling : prox.previousElementSibling; }
+    while (prox && prox.style.display === 'none');
+    if (!prox) return;
+    e.preventDefault();
+    cpGrafico(prox.getAttribute('data-tk'), prox);
+    prox.scrollIntoView({block: 'nearest'});
+  });
+  // Tela larga: o painel ocupa do seu topo até o pé da tela (antes de rolar, o
+  // cabeçalho da página está em cima; depois, ele gruda no topo e cresce).
+  function ajustaAltura(){
+    if (!largo()) { painel.style.height = ''; return; }
+    var topo = painel.getBoundingClientRect().top;
+    painel.style.height = Math.max(window.innerHeight - Math.max(topo, 12) - 12, 420) + 'px';
+  }
+  var rafPend = false;
+  function agendaAltura(){
+    if (rafPend) return;
+    rafPend = true;
+    requestAnimationFrame(function(){ rafPend = false; ajustaAltura(); });
+  }
+  window.addEventListener('scroll', agendaAltura, {passive: true});
+  window.addEventListener('resize', agendaAltura);
+  ajustaAltura();
+  // Tela larga: abre já com o primeiro papel da lista, como no Opções.Net
+  if (largo() && tb.rows.length) cpGrafico(tb.rows[0].getAttribute('data-tk'), tb.rows[0]);
+})();
+</script>
 
 <script>
 (function(){

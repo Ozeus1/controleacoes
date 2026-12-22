@@ -58,6 +58,8 @@ def main():
                 print(f'  ficha: ERRO {e}')
             try:
                 print(f'  preços/EWMA (Yahoo): {A._vol_diaria_precos(tk)} pregões')
+                if A._VOL_DIARIA_COMPLETADOS.get(tk):
+                    print(f'  pregões que faltavam no Yahoo (preenchidos): {A._VOL_DIARIA_COMPLETADOS[tk]}')
             except Exception as e:           # noqa: BLE001
                 A.db.session.rollback()
                 print(f'  preços/EWMA: ERRO {e}')

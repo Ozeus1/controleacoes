@@ -3,6 +3,15 @@
 
 {% block content %}
 <style>
+  /* Etiquetas de IV Rank / Percentil: fundo escuro no tema escuro, tons claros no claro */
+  .rv-pill { display:inline-block; padding:.15rem .5rem; border-radius:4px; font-weight:600; color:#f1f5f9; }
+  .rv-pill-baixo { background:#1e3a5f; }
+  .rv-pill-medio { background:#1a2e1a; }
+  .rv-pill-alto  { background:#7f1d1d; }
+  [data-theme="light"] .rv-pill-baixo { background:#dbeafe; color:#1e3a8a; }
+  [data-theme="light"] .rv-pill-medio { background:#dcfce7; color:#14532d; }
+  [data-theme="light"] .rv-pill-alto  { background:#fee2e2; color:#991b1b; }
+
   #modal-liquidez .liq-panel {
     background: var(--card-bg,#1e293b);
     border: 1px solid var(--border-color);
@@ -251,8 +260,7 @@
         </td>
         <td class="rv-ivr">
           {% if rv.iv_rank is not none %}
-          <span style="display:inline-block;padding:.15rem .5rem;border-radius:4px;font-weight:600;
-            background:{% if rv.iv_rank < 30 %}#1e3a5f{% elif rv.iv_rank > 70 %}#7f1d1d{% else %}#1a2e1a{% endif %}">
+          <span class="rv-pill {% if rv.iv_rank < 30 %}rv-pill-baixo{% elif rv.iv_rank > 70 %}rv-pill-alto{% else %}rv-pill-medio{% endif %}">
             {{ '%.1f'|format(rv.iv_rank) }}
           </span>
           {% if rv.iv_percentil is not none and (rv.iv_rank - rv.iv_percentil)|abs >= 50 %}<span class="rv-diverge" title="IV Rank e Percentil da OpLab divergem muito: um dos dois está fora — ou a VI do momento veio de opção ATM sem negócio recente (prêmio velho contra um spot que andou), ou o máximo/mínimo do ano é um pico isolado. Compare no histórico (〽️)." style="cursor:help;margin-left:.2rem;">⚠️</span>{% endif %}
@@ -260,8 +268,7 @@
         </td>
         <td class="rv-ivp">
           {% if rv.iv_percentil is not none %}
-          <span style="display:inline-block;padding:.15rem .5rem;border-radius:4px;font-weight:600;
-            background:{% if rv.iv_percentil < 30 %}#1e3a5f{% elif rv.iv_percentil > 70 %}#7f1d1d{% else %}#1a2e1a{% endif %}">
+          <span class="rv-pill {% if rv.iv_percentil < 30 %}rv-pill-baixo{% elif rv.iv_percentil > 70 %}rv-pill-alto{% else %}rv-pill-medio{% endif %}">
             {{ '%.1f'|format(rv.iv_percentil) }}
           </span>
           {% else %}—{% endif %}
@@ -622,8 +629,8 @@
         // badges IV
         function badge(val){
           if(val==null) return '—';
-          var v=parseFloat(val), bg=v<30?'#1e3a5f':(v>70?'#7f1d1d':'#1a2e1a');
-          return '<span style="display:inline-block;padding:.15rem .5rem;border-radius:4px;font-weight:600;background:'+bg+'">'+v.toFixed(1)+'</span>';
+          var v=parseFloat(val), cls=v<30?'rv-pill-baixo':(v>70?'rv-pill-alto':'rv-pill-medio');
+          return '<span class="rv-pill '+cls+'">'+v.toFixed(1)+'</span>';
         }
         tr.querySelector('.rv-ivr').innerHTML=badge(row.iv_rank)
           + ((row.iv_rank!=null && row.iv_percentil!=null && Math.abs(parseFloat(row.iv_rank)-parseFloat(row.iv_percentil))>=50)

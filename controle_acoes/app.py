@@ -33456,6 +33456,51 @@ def _vol_diaria_tickers():
 VOL_DIARIA_LAMBDA = 0.90
 
 
+_VOL_DIARIA_COMPLETADOS = {}     # ticker -> {dia: fonte} preenchidos fora do Yahoo na última carga
+
+
+def _vol_diaria_completa(ticker, candles):
+    """Preenche pregões que faltam nos candles do Yahoo (BOVA11 em 12/26: pulava de
+    17/12 para 22/12, e a linha de 21/12 ficava sem variação, EWMA e volume).
+    Pregão de verdade = dia com série de VI na OpLab (evita confundir com feriado).
+    Fonte: BRAPI (candle completo, sem ajuste); sem ela, o fechamento da própria
+    série da OpLab (candle "traço", sem volume). O fator de ajuste do dia preenchido
+    é o do candle do Yahoo seguinte (o fator só muda na data-ex)."""
+    from models import VolDiaria
+    if not candles:
+        return candles, {}
+    tem = {c['t'] for c in candles}
+    spots = dict(VolDiaria.query.with_entities(VolDiaria.dia, VolDiaria.spot)
+                 .filter(VolDiaria.ticker == ticker, VolDiaria.dia >= candles[0]['t']).all())
+    falta = sorted(d for d in spots if d not in tem)
+    if not falta:
+        return candles, {}
+    extra = {}
+    try:
+        uid = next((u.id for u in User.query.order_by(User.id).all()
+                    if Settings.get_value('brapi_token', user_id=u.id)), None)
+        for c in _brapi_chart_fetch(ticker, uid, start_date=falta[0]) or []:
+            if c['t'] in spots and c['t'] not in tem:
+                extra[c['t']] = (dict(c), 'brapi')
+    except Exception as e:
+        app.logger.warning('vol_diaria %s: BRAPI para %s: %s', ticker, falta, e)
+    for d in falta:
+        if d not in extra and spots.get(d):
+            s = float(spots[d])
+            extra[d] = ({'t': d, 'o': s, 'h': s, 'l': s, 'c': s, 'v': 0}, 'oplab')
+    ordem = sorted(candles, key=lambda c: c['t'])
+    novos = []
+    for d, (c, fonte) in extra.items():
+        prox = next((x for x in ordem if x['t'] > d), None)
+        ant = next((x for x in reversed(ordem) if x['t'] < d), None)
+        f = float((prox or ant or {}).get('f') or 1.0)
+        for k in ('o', 'h', 'l', 'c'):
+            c[k] = float(c[k]) * f
+        c['f'] = f
+        novos.append(c)
+    return sorted(candles + novos, key=lambda c: c['t']), {d: fonte for d, (c, fonte) in extra.items()}
+
+
 def _vol_diaria_precos(ticker):
     """Grava em VolDiariaPreco, por pregão, fechamento, variação, volume financeiro
     e EWMA, a partir dos candles diários do Yahoo (~15 meses: 1 ano de EWMA para o
@@ -33467,6 +33512,10 @@ def _vol_diaria_precos(ticker):
     candles.sort(key=lambda c: c['t'])
     if len(candles) < 30:
         return 0
+    candles, completados = _vol_diaria_completa(ticker, candles)
+    _VOL_DIARIA_COMPLETADOS[ticker] = completados
+    if completados:
+        app.logger.info('vol_diaria %s: pregões fora do Yahoo: %s', ticker, completados)
     lam, var = VOL_DIARIA_LAMBDA, None
     linhas = []
     for i, c in enumerate(candles):
@@ -33744,6 +33793,8 @@ def _vol_diaria_job(dia_iso, tickers=None):
                     r['erro_ficha'] = str(e)[:120]
                 try:
                     r['precos'] = _vol_diaria_precos(tk)
+                    if _VOL_DIARIA_COMPLETADOS.get(tk):
+                        r['completados'] = _VOL_DIARIA_COMPLETADOS[tk]
                 except Exception as e:
                     db.session.rollback()
                     r['erro_precos'] = str(e)[:120]

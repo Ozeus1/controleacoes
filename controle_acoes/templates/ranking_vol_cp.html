@@ -47,6 +47,27 @@
     #cp-graf.aberto { display:flex; position:fixed; inset:0; z-index:1080; border-radius:0; }
     #cp-graf.aberto .cp-graf-x { display:inline-block; }
   }
+
+  /* Ajuda (modal "Como ler a tabela") */
+  #cp-ajuda .modal-content { background:var(--card-bg); color:var(--text-primary); border:1px solid var(--border-color); }
+  #cp-ajuda .modal-header, #cp-ajuda .modal-footer { border-color:var(--border-color); }
+  #cp-ajuda .modal-body { font-size:.87rem; line-height:1.6; }
+  #cp-ajuda h6 { color:#60a5fa; font-weight:700; margin:1.3rem 0 .5rem; font-size:.95rem; }
+  #cp-ajuda h6:first-child { margin-top:0; }
+  /* o CSS geral alinha células à direita e sem quebra (tabelas numéricas): aqui é texto */
+  #cp-ajuda table { width:100% !important; min-width:0 !important; border-collapse:collapse; margin:.4rem 0 .6rem; font-size:.84rem; }
+  #cp-ajuda th, #cp-ajuda td { border:1px solid var(--border-color); padding:.35rem .5rem; vertical-align:top;
+                               text-align:left !important; white-space:normal !important; text-transform:none !important; }
+  #cp-ajuda .table-scroll { overflow-x:visible !important; }
+  #cp-ajuda th { background:var(--hover-bg); font-weight:600; }
+  #cp-ajuda ul, #cp-ajuda ol { padding-left:1.25rem; margin-bottom:.5rem; }
+  #cp-ajuda li { margin-bottom:.2rem; }
+  #cp-ajuda .nota { color:var(--text-secondary); font-size:.82rem; }
+  #cp-ajuda .q-venda { background:rgba(239,68,68,.12); }
+  #cp-ajuda .q-compra { background:rgba(59,130,246,.12); }
+  #cp-ajuda .q-cuidado { background:rgba(245,158,11,.10); }
+  #cp-ajuda .btn-close { filter:invert(1) grayscale(1); }
+  [data-theme="light"] #cp-ajuda .btn-close { filter:none; }
 </style>
 
 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.4rem">
@@ -83,6 +104,9 @@
   <button type="button" id="cp-btn-graf" class="btn btn-sm cp-btn-graf" onclick="cpAlternaGraf()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
           title="Mostrar ou ocultar o gráfico ao lado da tabela">📉 Ocultar gráfico</button>
+  <button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#cp-ajuda"
+          style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
+          title="Guia de leitura de cada coluna e das combinações">❓ Como ler a tabela</button>
   <span class="cp-legenda" style="font-size:.76rem;color:var(--text-secondary)">
     percentil/rank: <span style="background:rgba(59,130,246,.75)"></span> baixo
     <span style="background:transparent;border:1px solid var(--border-color)"></span> médio
@@ -175,6 +199,114 @@
 </div>
 </div>
 
+<!-- Ajuda: como ler cada coluna e as combinações -->
+<div class="modal fade" id="cp-ajuda" tabindex="-1" aria-labelledby="cp-ajuda-tit" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="cp-ajuda-tit">❓ Como ler a tabela Calls × Puts</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+
+        <h6>O que cada linha mostra</h6>
+        <p>Um papel, com os números do <strong>último pregão fechado</strong> (coluna Pregão). Nada muda durante o dia: a rotina das 06h30 regrava
+          tudo com o fechamento anterior. A linha se lê em três blocos: <strong>quanto as opções estão cobrando</strong> (VI de calls e puts),
+          <strong>quanto o papel está de fato oscilando</strong> (vol. histórica) e <strong>se dá para confiar nos números</strong> (volume, diferença entre os lados).</p>
+
+        <h6>As colunas</h6>
+        <table class="no-datatable">
+          <tr><th style="width:22%">Coluna</th><th>O que é</th></tr>
+          <tr><td><strong>Ativo</strong></td><td>Passe o mouse para ver quantos pregões há na série e o vencimento usado. Com menos de ~200 pregões, rank e percentil ficam menos confiáveis.</td></tr>
+          <tr><td><strong>Var. % / Últ. / Pregão</strong></td><td>Variação e fechamento do pregão (sem ajuste de proventos). <strong>—</strong> = dado que faltou.</td></tr>
+          <tr><td><strong>Vol. Impl.</strong> (calls / puts)</td><td>VI de hoje, em % a.a., pelo prêmio de fechamento dos <strong>2 strikes mais perto do dinheiro</strong> do 1º vencimento mensal com 7+ pregões. Calls e puts usam os <strong>mesmos strikes</strong>.</td></tr>
+          <tr><td><strong>IV Rank</strong></td><td>(VI hoje − mínima do ano) ÷ (máxima − mínima) × 100. Onde a VI está entre o piso e o teto do ano.</td></tr>
+          <tr><td><strong>Perc.</strong></td><td>% dos pregões do ano com VI <strong>abaixo</strong> da de hoje. "Hoje está mais caro que quantos dias do ano?"</td></tr>
+          <tr><td><strong>Dif. Calls×Puts</strong></td><td>Diferença, em pontos, entre a VI das calls e a das puts. Amarela a partir de 5. Passe o mouse para ver qual lado está mais caro.</td></tr>
+          <tr><td><strong>Vol. Hist.</strong> (EWMA)</td><td>Quanto o papel <strong>efetivamente</strong> oscilou, em % a.a., pesando muito os dias recentes (λ 0,90). Sem choques novos, cai à metade em ~2–3 semanas.</td></tr>
+          <tr><td><strong>HV Rank / Perc.</strong></td><td>Rank e percentil da vol. histórica no ano. Alto = papel <strong>mais agitado que o normal dele</strong>; baixo = mais parado que o normal.</td></tr>
+          <tr><td><strong>Volume financeiro</strong></td><td>Liquidez do papel (não das opções), mas serve de termômetro. Abaixo de ~R$ 50 M/dia, leia a VI com mais cautela.</td></tr>
+          <tr><td><strong>Cores</strong></td><td>Azul = percentil/rank baixo; vermelho = alto; a intensidade mostra a distância até 50 (célula sem cor ≈ meio).</td></tr>
+        </table>
+
+        <h6>IV Rank × Percentil</h6>
+        <p>O rank usa só dois pontos, a mínima e a máxima: um único pico no ano estica a máxima e achata o rank. O percentil usa todos os dias.
+          <strong>Use o percentil como referência principal</strong> e o rank como complemento.</p>
+        <ul>
+          <li><strong>Rank bem abaixo do percentil</strong> (ex.: 45 × 72): houve um pico no ano. Pelo rank parece "meio da faixa", mas a VI está acima de 72% dos dias.</li>
+          <li><strong>Os dois altos</strong> (ex.: 68 × 86): VI realmente no alto da faixa.</li>
+          <li><strong>Os dois baixos</strong> (ex.: 4 × 2): VI realmente no chão.</li>
+        </ul>
+
+        <h6>Dif. Calls×Puts: por que os lados divergem</h6>
+        <p>Com os mesmos strikes, em teoria a VI dos dois lados deveria ser quase igual (paridade put-call). Uma diferença grande quase sempre é:</p>
+        <ol>
+          <li><strong>Provento com data-ex antes do vencimento</strong>: é a causa mais comum quando a <strong>put está mais cara</strong>. O modelo não desconta o dividendo/JCP,
+            então a put parece cara e a call barata. Comum em papéis que pagam muito provento (mineradoras, holdings, elétricas, bancos). É o provento embutido no preço, não medo.</li>
+          <li><strong>Aluguel caro</strong> (papel muito vendido): também encarece a put.</li>
+          <li><strong>Pouca liquidez de um lado</strong>: o prêmio de fechamento é de um negócio antigo, com o papel já em outro preço. Desconfie quando vier junto com volume baixo.</li>
+          <li><strong>Demanda direcional real</strong>: proteção forte (puts) ou especulação de alta (calls). Mais provável em papel líquido sem provento à vista.</li>
+        </ol>
+        <p><strong>Uso prático:</strong> a Dif. ajuda a escolher <strong>qual lado operar</strong>. Sem provento no meio, venda o lado mais caro e compre o lado mais barato.</p>
+
+        <h6>A comparação principal: VI × Vol. Hist.</h6>
+        <p>A VI é o que o mercado <strong>cobra</strong>; a Vol. Hist. é o que o papel <strong>entrega</strong>. A diferença entre as duas é o prêmio de risco das opções.
+          Juntando com o percentil da VI:</p>
+        <table class="no-datatable">
+          <tr><th style="width:18%"></th><th>VI &gt; Vol. Hist. (opção cara frente ao movimento real)</th><th>VI &lt; Vol. Hist. (opção barata frente ao movimento real)</th></tr>
+          <tr><th>Percentil da VI alto</th>
+            <td class="q-venda"><strong>Cenário clássico de venda</strong>: caro no histórico e caro frente ao movimento real. Venda coberta, venda de put, travas de crédito.</td>
+            <td class="q-cuidado"><strong>VI alta, mas justificada</strong>: o papel está andando ainda mais do que a VI cobra (choque, notícia, queda forte). Vender aqui é arriscado.</td></tr>
+          <tr><th>Percentil da VI baixo</th>
+            <td class="q-cuidado"><strong>Papel parado</strong>: barato frente ao próprio histórico, mas ainda acima do que anda. Neutro, prêmio pequeno.</td>
+            <td class="q-compra"><strong>Cenário de compra</strong>: barato no histórico e frente ao movimento real. Travas de débito, proteção (puts baratas), straddle.</td></tr>
+        </table>
+
+        <h6>Calls × puts: qual lado usar</h6>
+        <ul>
+          <li><strong>Calls mais caras</strong> (percentil e VI acima das puts) e acima da Vol. Hist. → a <strong>venda coberta</strong> rende mais que a venda de put.</li>
+          <li><strong>As duas pontas altas</strong> com VI ≈ Vol. Hist. → papel de vol. alta por natureza, preço justo: sem vantagem clara.</li>
+          <li><strong>Puts bem mais caras</strong> → antes de concluir que é medo, confira se há provento antes do vencimento.</li>
+          <li><strong>Para vender put</strong>: percentil das puts alto, VI das puts acima da Vol. Hist., Dif. sem provento por trás e bom volume.
+            Se a put está cara porque o papel está caindo forte, o prêmio alto é a remuneração do risco real.</li>
+        </ul>
+
+        <h6>O gráfico (clique na linha)</h6>
+        <ul>
+          <li><strong>Vermelha (VI) acima da azul (Vol. Hist.)</strong> na maior parte do tempo: o normal, o prêmio de risco de sempre.</li>
+          <li><strong>Azul cruzando para cima da vermelha</strong>: choque, o papel andou mais do que as opções cobravam (notícia, resultado, gap).</li>
+          <li><strong>Pico isolado na vermelha</strong>: costuma ser evento com data marcada (resultado). A VI sobe antes e desaba depois.</li>
+          <li><strong>Pico na azul junto com um gap nos candles</strong>: confira se o gap foi real ou um provento que a fonte de preços não ajustou. Um pico falso infla o HV Rank do ano todo.</li>
+          <li>O percentil responde "a VI de hoje é alta <em>para este papel</em>, ou ele é sempre assim?". A linha vermelha do ano mostra o porquê.</li>
+        </ul>
+
+        <h6>Cuidados antes de agir</h6>
+        <ol>
+          <li><strong>Resultado trimestral próximo</strong>: a VI sobe antes da divulgação e "esvazia" depois. A tabela não mostra a data; confira à parte.</li>
+          <li><strong>Variação forte no dia</strong>: a Vol. Hist. ainda está absorvendo o choque e a VI pode estar reagindo. A leitura do dia seguinte é mais limpa.</li>
+          <li><strong>Troca de vencimento</strong>: quando o 1º mensal fica com menos de 7 pregões, a série passa para o mês seguinte e a VI pode dar um degrau (veja o vencimento no tooltip do ticker).</li>
+          <li><strong>Liquidez</strong>: Dif. alta com volume baixo é mais provavelmente prêmio velho do que sinal.</li>
+          <li><strong>Números de fechamento</strong>: durante o pregão a VI muda. Use a tabela para selecionar candidatos e confira o book antes de montar.</li>
+        </ol>
+
+        <h6>Roteiro rápido</h6>
+        <ol>
+          <li><strong>Ordene por Volume financeiro</strong> e descarte o que for ilíquido demais para você.</li>
+          <li><strong>Ordene pelo Perc.</strong> das calls ou das puts, conforme queira vender ou comprar aquele lado.</li>
+          <li><strong>Compare a Vol. Impl. com a Vol. Hist.</strong> e enquadre o papel nos quatro cenários acima.</li>
+          <li><strong>Olhe a Dif.</strong> para escolher o lado e confirme se há provento ou falta de liquidez por trás.</li>
+          <li><strong>Abra o gráfico</strong> para o contexto: VI subindo por evento? Vol. Hist. inflada por gap?</li>
+          <li><strong>Confira os cuidados</strong> (resultado, vencimento, book) antes de montar.</li>
+        </ol>
+        <p class="nota">É uma leitura estatística de quão cara ou barata a volatilidade está: serve para filtrar candidatos, não é sinal de compra ou venda.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 (function(){
   /* Gráfico ao clicar na linha: 3 painéis sincronizados (vol. histórica × implícita,
@@ -207,9 +339,15 @@
     // A Lightweight Charts monta os painéis num <table> próprio: criado antes do
     // document.ready, o base.html o tomaria por tabela da página (DataTables +
     // wrapper de rolagem) e quebraria o gráfico. Só cria depois do 'load'.
+    // Com tudo em cache, o 'load' pode chegar antes dos handlers de ready do jQuery
+    // (assíncronos): espera também por eles, e só então cria.
+    var depoisDoReady = function(){
+      if (window.jQuery) window.jQuery(function(){ setTimeout(cb0, 0); });
+      else setTimeout(cb0, 0);
+    };
     var cb = function(){
-      if (document.readyState === 'complete') cb0();
-      else window.addEventListener('load', cb0, {once: true});
+      if (document.readyState === 'complete') depoisDoReady();
+      else window.addEventListener('load', depoisDoReady, {once: true});
     };
     if (window.LightweightCharts) return cb();
     var s = document.createElement('script');
@@ -244,6 +382,8 @@
       timeScale: {borderColor: linha},
       localization: {locale: 'pt-BR', dateFormat: 'dd/MM/yyyy'}
     });
+    // a tabela interna dos painéis não é tabela da página (DataTables/wrapper do base.html)
+    Array.prototype.forEach.call(document.querySelectorAll('#cp-graf-area table'), function(t){ t.classList.add('no-datatable'); });
     var pct = {type: 'custom', minMove: 0.1, formatter: function(v){ return br(v, 1) + '%'; }};
     G.s.hv = ch.addSeries(L.LineSeries, {color: '#3b82f6', lineWidth: 2, priceFormat: pct, priceLineVisible: false}, 0);
     G.s.iv = ch.addSeries(L.LineSeries, {color: '#ef4444', lineWidth: 2, priceFormat: pct, priceLineVisible: false}, 0);
@@ -322,6 +462,7 @@
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape' && painel.classList.contains('aberto')) { cpFechaGraf(); return; }
     if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (document.querySelector('.modal.show')) return;           // ajuda aberta: as setas rolam o texto
     var atual = tb.querySelector('tr.cp-sel');
     if (!atual) return;
     var prox = atual;

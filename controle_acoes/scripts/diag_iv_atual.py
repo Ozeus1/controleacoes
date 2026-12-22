@@ -6,8 +6,8 @@ mín/máx). Este script mostra, lado a lado, tudo o que a API devolve sobre
 volatilidade para o papel, e a VI das opções mais ATM de cada vencimento da
 cadeia de hoje, para achar qual número corresponde ao do site.
 
-Não imprime o token. Uso (na VPS, do diretório que tem venv/ e app.py):
-    ./venv/bin/python scripts/diag_iv_atual.py CMIG4 PETR4 SLCE3 ENEV3
+Não imprime o token. Uso (na VPS, na raiz do repositório, onde fica o venv/):
+    ./venv/bin/python controle_acoes/scripts/diag_iv_atual.py CMIG4 PETR4 SLCE3 ENEV3
 """
 import os
 import sys
@@ -19,6 +19,7 @@ import app as A                              # noqa: E402
 from models import Settings, User            # noqa: E402
 
 PALAVRAS = ('iv', 'ewma', 'vol', 'stdv', 'hv', 'rank', 'percent')
+SELIC = 0.145
 
 
 def _campos_vol(d, prefixo=''):
@@ -81,33 +82,53 @@ def diagnostico(tk, token):
         return
     ex = cadeia[0]
     print(f'\n[/market/options/{tk}] {len(cadeia)} séries · campos de uma série: {sorted(ex.keys())}')
-    chave_vi = next((k for k in ('volatility', 'iv', 'implied_volatility', 'vol') if k in ex), None)
     if not spot:
-        spot = _num(ex.get('spot_price')) or _num((ex.get('spot') or {}).get('price') if isinstance(ex.get('spot'), dict) else None)
-    print(f'    spot usado = {spot} · campo de VI das séries = {chave_vi}')
-    if not (spot and chave_vi):
+        spot = _num(ex.get('spot_price'))
+    print(f'    spot usado = {spot} · juros = {SELIC*100:.2f}% a.a. · VI calculada por Black-Scholes')
+    if not spot:
         return
+    # A série não traz VI: calcula pelo prêmio (fechamento e meio do book),
+    # com T = dias úteis/252 (days_to_maturity) — 2 strikes mais ATM, call e put.
     por_venc = {}
     for o in cadeia:
-        k, vi = _num(o.get('strike')), _num(o.get(chave_vi))
-        venc = str(o.get('due_date') or o.get('expiration') or '')[:10]
-        if not (k and vi and venc):
-            continue
-        por_venc.setdefault(venc, []).append((abs(k - spot) / spot, vi, o))
+        k = _num(o.get('strike'))
+        venc = str(o.get('due_date') or '')[:10]
+        tipo = str(o.get('category') or o.get('type') or '').upper()[:1]
+        if k and venc and tipo in ('C', 'P'):
+            por_venc.setdefault(venc, []).append(o)
     hoje = date.today()
-    print(f'    {"venc.":10} {"d.c.":>5} {"VI 4 ATM":>9} {"c/ negócio":>10}   séries mais ATM (símbolo tipo strike VI vol bid ask)')
-    for venc in sorted(por_venc)[:8]:
-        regs = sorted(por_venc[venc], key=lambda r: r[0])[:4]
+    print(f'    {"venc.":10} {"d.c.":>4} {"d.u.":>4} {"VI fech.":>8} {"VI meio":>8} {"volume":>9}   '
+          f'séries (símbolo tipo strike fech. bid/ask vol → VI fech./meio)')
+    for venc in sorted(por_venc)[:10]:
+        series = por_venc[venc]
+        strikes = sorted({_num(o.get('strike')) for o in series}, key=lambda k: abs(k - spot))[:2]
+        regs = [o for o in series if _num(o.get('strike')) in strikes]
         try:
             dc = (date.fromisoformat(venc) - hoje).days
         except ValueError:
-            dc = '?'
-        media = sum(r[1] for r in regs) / len(regs)
-        com_neg = sum(1 for r in regs if (_num(r[2].get('volume')) or 0) > 0)
-        det = ' | '.join(f"{r[2].get('symbol')} {str(r[2].get('category') or r[2].get('type') or '')[:1]} "
-                         f"{r[2].get('strike')} {r[1]:.1f} v{r[2].get('volume')} {r[2].get('bid')}/{r[2].get('ask')}"
-                         for r in regs)
-        print(f'    {venc:10} {dc:>5} {media:9.2f} {com_neg:>10}   {det}')
+            dc = 0
+        du = _num(regs[0].get('days_to_maturity')) if regs else None
+        T = (du / 252.0) if du else max(dc, 1) / 365.0
+        vis_f, vis_m, det, vol_tot = [], [], [], 0.0
+        for o in sorted(regs, key=lambda o: (str(o.get('category')), _num(o.get('strike')))):
+            k = _num(o.get('strike'))
+            call = str(o.get('category') or o.get('type')).upper().startswith('C')
+            intr = max(0.0, (spot - k) if call else (k - spot))
+            fech, bid, ask = _num(o.get('close')), _num(o.get('bid')), _num(o.get('ask'))
+            meio = (bid + ask) / 2 if (bid and ask and ask >= bid) else None
+            vf = A._implied_vol(spot, k, T, SELIC, fech, call) * 100 if (fech and fech > intr) else None
+            vm = A._implied_vol(spot, k, T, SELIC, meio, call) * 100 if (meio and meio > intr) else None
+            if vf:
+                vis_f.append(vf)
+            if vm:
+                vis_m.append(vm)
+            vol_tot += _num(o.get('volume')) or 0
+            det.append(f"{o.get('symbol')} {'C' if call else 'P'} {k:g} {fech} {bid}/{ask} v{o.get('volume')}"
+                       f" → {vf and round(vf, 1)}/{vm and round(vm, 1)}")
+        mf = f'{sum(vis_f)/len(vis_f):8.2f}' if vis_f else f'{"-":>8}'
+        mm = f'{sum(vis_m)/len(vis_m):8.2f}' if vis_m else f'{"-":>8}'
+        print(f'    {venc:10} {dc:>4} {str(int(du)) if du else "?":>4} {mf} {mm} {vol_tot:>9.0f}   '
+              + ' | '.join(det))
 
 
 def main():
@@ -121,6 +142,11 @@ def main():
         if not token:
             print('Token OpLab não configurado.')
             return
+        global SELIC
+        try:
+            SELIC = float(Settings.get_value('selic_rate', user_id=u.id, default='14.5')) / 100.0
+        except (TypeError, ValueError):
+            pass
         for tk in tks:
             diagnostico(tk, token)
 

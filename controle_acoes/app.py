@@ -30458,13 +30458,16 @@ def _vi_atm_cadeia(ticker, token, spot=None, selic_pct=None):
                 continue
             v = _implied_vol(spot, k, _f(o.get('days_to_maturity')) / 252.0, r, premio, call) * 100
             if 3 < v < 300:
-                vis.append(v)
+                vis.append((v, call))
         if len(vis) >= 2:
-            vis.sort()
-            med = vis[len(vis) // 2] if len(vis) % 2 else (vis[len(vis) // 2 - 1] + vis[len(vis) // 2]) / 2
-            bons = [v for v in vis if med * 0.6 <= v <= med * 1.6]
+            so = sorted(v for v, _c in vis)
+            med = so[len(so) // 2] if len(so) % 2 else (so[len(so) // 2 - 1] + so[len(so) // 2]) / 2
+            bons = [(v, c) for v, c in vis if med * 0.6 <= v <= med * 1.6]
             if len(bons) >= 2:
-                return round(sum(bons) / len(bons), 1), venc
+                cs = [v for v, c in bons if c]
+                ps = [v for v, c in bons if not c]
+                vi = (sum(cs) / len(cs) + sum(ps) / len(ps)) / 2 if (cs and ps) else sum(v for v, _c in bons) / len(bons)
+                return round(vi, 1), venc
     return None, None
 
 
@@ -33153,7 +33156,7 @@ def _vol_hist_series(ticker, token, meses=12):
     if not raw:
         return []
 
-    # Agrupa por dia, guardando (distância relativa ao dinheiro, VI)
+    # Agrupa por dia: (dias até o venc., vencimento, mensal?, strike, spot, call?, VI)
     por_dia: dict = {}
     for r in raw:
         if not isinstance(r, dict):
@@ -33163,37 +33166,52 @@ def _vol_hist_series(ticker, token, meses=12):
         spot = (r.get('spot') or {}).get('price') if isinstance(r.get('spot'), dict) else None
         t = str(r.get('time') or '')[:10]
         dtm = r.get('days_to_maturity')
-        if not (t and vol and strike and spot) or spot <= 0:
+        if not (t and vol and strike and spot):
             continue
         try:
             vol = float(vol); strike = float(strike); spot = float(spot)
         except (TypeError, ValueError):
             continue
         # VI absurda = ruído de opção sem liquidez (prêmio de centavos)
-        if vol <= 0 or vol > 300:
+        if spot <= 0 or vol <= 0 or vol > 300:
             continue
         # Vencimentos muito curtos distorcem (VI explode perto do vencimento)
         if dtm is None or dtm < 7:
             continue
-        por_dia.setdefault(t, []).append((int(dtm), abs(strike - spot) / spot, vol))
+        mensal = not _RE_SEMANAL.search(str(r.get('symbol') or '').upper())
+        venc = str(r.get('due_date') or '')[:10]
+        call = str(r.get('type') or r.get('category') or '').upper().startswith('C')
+        por_dia.setdefault(t, []).append((int(dtm), venc, mensal, strike, spot, call, vol))
+
+    def _media_cp(regs):
+        """Média equilibrada entre calls e puts: o campo `volatility` do histórico
+        tem um desvio sistemático entre os dois lados (no CMIG4 em 21/12/26, calls
+        ~23% e puts ~13% no mesmo strike) que se cancela na média call+put."""
+        c = [x[6] for x in regs if x[5]]
+        p = [x[6] for x in regs if not x[5]]
+        if c and p:
+            return (sum(c) / len(c) + sum(p) / len(p)) / 2
+        lado = c or p
+        return sum(lado) / len(lado) if lado else None
 
     serie = []
     for d in sorted(por_dia):
         regs = por_dia[d]
-        # Ancora no vencimento mais próximo (>= 7 dias) ANTES de escolher os
-        # strikes. Sem isso, as "4 mais ATM" podiam cair todas num vencimento
-        # longo, cuja VI é estruturalmente menor — o que puxava a série toda
-        # para baixo de forma sistemática (medido: 4 a 18% abaixo da VI que a
-        # própria OpLab publica em iv_current). A referência de mercado para
-        # "a VI do papel" é sempre o vencimento corrente.
-        venc = min(r[0] for r in regs)
-        mesmo_venc = sorted((r[1], r[2]) for r in regs if r[0] == venc)
-        if len(mesmo_venc) < 2:   # vencimento com liquidez pobre: usa tudo
-            mesmo_venc = sorted((r[1], r[2]) for r in regs)
-        # Média das ~4 mais ATM: uma só ficaria ruidosa se tiver pouca liquidez
-        atm = [v for _dist, v in mesmo_venc[:4]]
-        serie.append({'d': d, 'iv': round(sum(atm) / len(atm), 2), 'hv': None,
-                      'dtm': venc})
+        # VI do papel = 1º vencimento MENSAL com 7+ dias, 2 strikes mais próximos
+        # do dinheiro, call e put — o mesmo critério da VI da lista quando ela é
+        # calculada pela cadeia (_vi_atm_cadeia). Os semanais ficam de fora: no
+        # diagnóstico de 22/12/26 (scripts/diag_vi_historico.py) eles faziam a
+        # curva pular (PETR4 18/12: 21,9 pelo semanal × 27,2 pelo mensal).
+        # Sem mensal no dia (papel só com semanais), usa o vencimento mais próximo.
+        mens = [x for x in regs if x[2]] or regs
+        dtm_v = min(x[0] for x in mens)
+        mesmo = [x for x in mens if x[0] == dtm_v]
+        spot = mesmo[0][4]
+        strikes = sorted({x[3] for x in mesmo}, key=lambda k: abs(k - spot))[:2]
+        iv = _media_cp([x for x in mesmo if x[3] in strikes])
+        if iv is None:
+            continue
+        serie.append({'d': d, 'iv': round(iv, 2), 'hv': None, 'dtm': dtm_v, 'venc': mesmo[0][1]})
 
     # Vol. histórica (a linha azul): desvio-padrão anualizado dos retornos,
     # calculado dos candles — a OpLab não entrega essa série pronta por data.
@@ -33304,9 +33322,35 @@ def _vol_hist_oplab(ticker):
             'quando': ((rv.last_date or '') + (' ' + rv.updated_at.strftime('%H:%M') if rv.updated_at else '')).strip()}
 
 
-def _vol_hist_resposta(ticker, serie, **extra):
-    """JSON do modal: série com picos isolados descartados, estatísticas sobre a
-    série limpa e os números da lista (OpLab) para comparação."""
+def _vol_hist_hoje(ticker, serie, token):
+    """Ponto do pregão de hoje, pela cadeia ao vivo (_vi_atm_cadeia, mesmo critério
+    da série). O histórico da OpLab só traz pregões já fechados (em 22/12/26 à
+    noite ainda terminava em 21/12): sem este ponto, o gráfico comparava o
+    fechamento de ontem com a VI da lista, que é de hoje — CMIG4 caiu 2,5% no dia
+    e a VI subiu de ~18 para ~22,7, e parecia erro. Só em dia útil depois da
+    abertura (antes disso a cadeia ainda tem os prêmios de ontem)."""
+    try:
+        agora = now_brt()
+        hoje = agora.date().isoformat()
+        if not token or agora.weekday() >= 5 or (agora.hour, agora.minute) < (10, 15):
+            return None
+        if serie and serie[-1].get('d', '') >= hoje:
+            return None
+        v, venc = _vi_atm_cadeia(ticker, token)
+        if not v:
+            return None
+        return {'d': hoje, 'iv': v, 'hv': None, 'venc': venc, 'hoje': True}
+    except Exception:
+        return None
+
+
+def _vol_hist_resposta(ticker, serie, token=None, **extra):
+    """JSON do modal: série com picos isolados descartados (+ o ponto de hoje pela
+    cadeia), estatísticas sobre a série limpa e os números da lista para comparação."""
+    serie = list(serie)
+    pt = _vol_hist_hoje(ticker, serie, token)
+    if pt:
+        serie.append(pt)
     limpa = _vol_hist_limpa(serie)
     out = {'ticker': ticker, 'series': limpa, 'stats': _vol_hist_stats(limpa),
            'picos': sum(1 for p in limpa if p.get('pico') is not None),
@@ -33361,7 +33405,7 @@ def api_vol_hist(ticker):
     # Versão do algoritmo: mudou o cálculo (janelas de busca, filtro de
     # outliers), o cache anterior fica inválido. Sem isso, o gráfico
     # continuaria servindo a série antiga — com o artefato — até o dia virar.
-    _ALGO = 'v4'   # v4: VI ancorada no vencimento mais próximo
+    _ALGO = 'v5'   # v5: só vencimentos mensais, 2 strikes ATM, call e put equilibrados
 
     ticker = ticker.upper().strip()
     if not ticker.isalnum():
@@ -33369,11 +33413,11 @@ def api_vol_hist(ticker):
 
     hoje = f'{_date.today().isoformat()}|{_ALGO}'
     row = VolHistCache.query.get(ticker)
+    token = Settings.get_value('oplab_token', user_id=current_user.id)
     if row and row.last_date == hoje and not request.args.get('refresh'):
         _s = _json.loads(_gzip.decompress(row.series_gz))
-        return _vol_hist_resposta(ticker, _s, cached=True)
+        return _vol_hist_resposta(ticker, _s, token=token, cached=True)
 
-    token = Settings.get_value('oplab_token', user_id=current_user.id)
     if not token:
         return jsonify({'error': 'Token OpLab não configurado.'}), 400
 
@@ -33383,7 +33427,7 @@ def api_vol_hist(ticker):
         # Cache velho é melhor que erro na tela
         if row:
             _s = _json.loads(_gzip.decompress(row.series_gz))
-            return _vol_hist_resposta(ticker, _s, cached=True, stale=True)
+            return _vol_hist_resposta(ticker, _s, token=token, cached=True, stale=True)
         return jsonify({'error': f'OpLab: {e}'}), 502
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -33403,7 +33447,7 @@ def api_vol_hist(ticker):
     except Exception:
         db.session.rollback()
 
-    return _vol_hist_resposta(ticker, serie, cached=False)
+    return _vol_hist_resposta(ticker, serie, token=token, cached=False)
 
 
 @app.route('/api/chart_data/<ticker>')

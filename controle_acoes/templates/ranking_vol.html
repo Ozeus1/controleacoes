@@ -1195,10 +1195,13 @@
         if(!serie.length){ st.textContent = 'Sem histórico de opções para este ativo.'; return; }
         st.textContent = '';
         var ult = serie[serie.length-1];
+        var fech = ult.hoje && serie.length > 1 ? serie[serie.length-2] : ult;
         document.getElementById('vh-foot').textContent =
-          serie.length + ' pregões · último fechamento (' + dataBR(ult.d) + '): implícita ' +
-          (ult.iv!=null? ult.iv.toFixed(1)+'%':'—') +
-          ' / histórica ' + (ult.hv!=null? ult.hv.toFixed(1)+'%':'—') +
+          serie.length + ' pregões · último fechamento (' + dataBR(fech.d) + '): implícita ' +
+          (fech.iv!=null? fech.iv.toFixed(1)+'%':'—') +
+          ' / histórica ' + (fech.hv!=null? fech.hv.toFixed(1)+'%':'—') +
+          (ult.hoje ? ' · hoje (cadeia ao vivo, venc. ' + dataBR(ult.venc) + '): ' + (ult.iv!=null? ult.iv.toFixed(1)+'%':'—') : '') +
+          ' · VI = 1º vencimento mensal, 2 strikes ATM, call e put' +
           (res.j.picos ? ' · ' + res.j.picos + ' pico(s) isolado(s) de VI fora das estatísticas (pontos claros no gráfico)' : '') +
           (res.j.cached ? ' · do cache' : '');
         mostraStats(res.j.stats, ult);
@@ -1235,9 +1238,9 @@
       + comparaLista(s, ult);
   }
 
-  // A lista do Ranking mostra os números prontos da OpLab, lidos no momento (iv_current, iv_1y_rank...);
-  // o gráfico é montado aqui pelo fechamento de cada pregão (média das ~4 opções mais ATM do vencimento
-  // mais próximo com 7+ dias). Mostra os dois lado a lado e diz de onde vem a diferença quando ela é grande.
+  // A lista do Ranking mostra os números da OpLab lidos no momento (iv_current, iv_1y_rank...); o gráfico é
+  // montado aqui pelo fechamento de cada pregão (1º vencimento mensal, 2 strikes ATM, call e put) e, em dia
+  // útil, termina no ponto de hoje calculado pela cadeia ao vivo. Mostra os dois lado a lado.
   function comparaLista(s, ult){
     if(!oplab || oplab.vol_impl==null) return '';
     var h = '<div style="margin-top:.45rem;padding-top:.4rem;border-top:1px dashed var(--border-color);color:var(--text-secondary);">'
@@ -1248,8 +1251,9 @@
     var avisos = [];
     var base = s.iv_atual;
     if(base > 0 && Math.abs(oplab.vol_impl - base) / base > 0.25)
-      avisos.push('A VI da lista (' + f1(oplab.vol_impl) + '%) está longe do último fechamento do histórico (' + dataBR(ult && ult.d) + ': ' + f1(base) + '%). '
-        + 'A lista é a leitura do momento; o gráfico é o fechamento de cada pregão.');
+      avisos.push('A VI da lista (' + f1(oplab.vol_impl) + '%) está longe do último ponto do gráfico (' + dataBR(ult && ult.d) + ': ' + f1(base) + '%). '
+        + (ult && ult.hoje ? 'Os dois são de hoje: a diferença vem do critério da OpLab (o gráfico usa o 1º vencimento mensal).'
+                           : 'A lista é a leitura do momento; o gráfico termina no último pregão fechado.'));
     if(oplab.iv_rank!=null && oplab.iv_percentil!=null && Math.abs(oplab.iv_rank - oplab.iv_percentil) >= 50)
       avisos.push('Na própria OpLab o IV Rank (' + f1(oplab.iv_rank) + ') e o Percentil (' + f1(oplab.iv_percentil) + ') não batem entre si — '
         + (oplab.iv_rank > oplab.iv_percentil
@@ -1321,6 +1325,12 @@
       if(p.pico <= vmax){ ctx.beginPath(); ctx.arc(X(i), Y(p.pico), 2.6, 0, Math.PI*2); ctx.fill(); }
       else { var xx=X(i); ctx.beginPath(); ctx.moveTo(xx-4,padT+7); ctx.lineTo(xx+4,padT+7); ctx.lineTo(xx,padT); ctx.closePath(); ctx.fill(); }
     });
+    // ponto de hoje (cadeia ao vivo): destacado, para não ser confundido com um fechamento
+    var uh = serie[serie.length-1];
+    if(uh && uh.hoje && uh.iv!=null){
+      ctx.fillStyle='#ef4444'; ctx.strokeStyle='#fff'; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(X(serie.length-1), Y(uh.iv), 4, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    }
     // VI da lista (OpLab, leitura do momento) no fim do gráfico
     if(oplab && oplab.vol_impl!=null){
       var xo = X(serie.length-1), yo = Y(oplab.vol_impl);
@@ -1341,11 +1351,12 @@
       ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+ch); ctx.stroke();
       ctx.setLineDash([]);
       var p = serie[i], d = p.d.split('-');
-      tip.innerHTML = '<strong>'+d[2]+'/'+d[1]+'/'+d[0]+'</strong>'
+      tip.innerHTML = '<strong>'+d[2]+'/'+d[1]+'/'+d[0]+'</strong>' + (p.hoje ? ' <span style="color:#fbbf24;font-size:.72rem">hoje · cadeia ao vivo</span>' : '')
         + '<br><span style="color:#ef4444">VI: '+(p.iv!=null?p.iv.toFixed(1)+'%':(p.pico!=null?'pico de '+p.pico.toFixed(1)+'% (fora das estatísticas)':'—'))+'</span>'
         + '<br><span style="color:#3b82f6">VH: '+(p.hv!=null?p.hv.toFixed(1)+'%':'—')+'</span>'
         // Vencimento usado na VI daquele dia: permite auditar o número
-        + (p.dtm!=null ? '<br><span style="color:#94a3b8;font-size:.72rem">venc. em '+p.dtm+'d</span>' : '');
+        + (p.venc ? '<br><span style="color:#94a3b8;font-size:.72rem">venc. '+dataBR(p.venc)+(p.dtm!=null ? ' ('+p.dtm+'d)' : '')+'</span>'
+                  : (p.dtm!=null ? '<br><span style="color:#94a3b8;font-size:.72rem">venc. em '+p.dtm+'d</span>' : ''));
       tip.style.display='block';
       var tw = tip.offsetWidth;
       tip.style.left = Math.min(Math.max(0,x+10), cv.clientWidth-tw-4)+'px';

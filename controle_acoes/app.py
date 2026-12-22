@@ -11202,11 +11202,7 @@ def api_mapa_opcoes(ticker):
         for s in (chain or {}).get('series') or []:
             sym = (s.get('symbol') or '').upper()
             if sym:
-                try:                        # carimbo unix à meia-noite de Brasília
-                    ds = (datetime(1970, 1, 1) + timedelta(seconds=int(s['date']) - 10800)).date().isoformat()
-                except (KeyError, TypeError, ValueError):
-                    ds = None
-                fech[sym] = (s.get('close'), ds)
+                fech[sym] = (s.get('close'), _brapi_dia(s.get('date')))
         data_pregao = (chain or {}).get('date')
 
     # ── Max Pain: usa as duas pontas do vencimento ───────────────────
@@ -11610,7 +11606,7 @@ def _fut_mult(symbol):
     return 10.0 if s.startswith('WDO') else 50.0 if s.startswith('DOL') else 0.01
 
 
-def _smile_fut(cadeia, exp, hist, data_ref, fator, carrego, r_cont):
+def _smile_fut(cadeia, exp, hist, data_ref, fator, carrego, r_cont, diag=None):
     """_smile_iv para as opções de índice e dólar, na escala do futuro.
 
     A BRAPI não calcula gregas para esse mercado; a IV sai do preço da
@@ -11627,22 +11623,87 @@ def _smile_fut(cadeia, exp, hist, data_ref, fator, carrego, r_cont):
     """
     limite = (date.fromisoformat(data_ref) - timedelta(days=5)).isoformat()
     itens = []
+    if diag is not None:
+        diag.update(total=0, sem_preco=0, vencida=0, fora=set(), sem_ajuste=set(),
+                    ruim=0, ok=0)
     for s in (cadeia or {}).get('series') or []:
+        if diag is not None:
+            diag['total'] += 1
         try:
-            dia = data_ref
-            if s.get('date'):            # carimbo unix à meia-noite de Brasília
-                dia = (datetime(1970, 1, 1)
-                       + timedelta(seconds=int(s['date']) - 10800)).date().isoformat()
+            dia = _brapi_dia(s.get('date')) or data_ref
             px = float(s.get('referencePrice') or s.get('close') or 0)
             T = (date.fromisoformat(exp) - date.fromisoformat(dia)).days / 365.0
-            if px <= 0 or T <= 0 or not limite <= dia <= data_ref or dia not in hist:
+            motivo = ('sem_preco' if px <= 0 else 'vencida' if T <= 0
+                      else 'fora' if not limite <= dia <= data_ref
+                      else 'sem_ajuste' if dia not in hist else None)
+            if motivo:
+                if diag is not None:
+                    if motivo in ('fora', 'sem_ajuste'):
+                        diag[motivo].add(dia)
+                    else:
+                        diag[motivo] += 1
                 continue
             itens.append({'side': s.get('side'), 'strike': float(s['strike']) * fator,
                           'optionPrice': px * fator, 'timeToExpirationYears': T,
                           'underlyingPrice': hist[dia][1] * math.exp((carrego - r_cont) * T)})
         except (KeyError, TypeError, ValueError, OverflowError):
+            if diag is not None:
+                diag['ruim'] += 1
             continue
+    if diag is not None:
+        diag['ok'] = len(itens)
     return _smile_iv(itens, r_cont)
+
+
+def _brapi_dia(v):
+    """Data ISO de um carimbo da BRAPI: unix em segundos ou milissegundos
+    (meia-noite de Brasília ou, em parte das respostas, meia-noite UTC) ou
+    texto ISO. None se não der para ler."""
+    if v in (None, ''):
+        return None
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError):
+        try:
+            return date.fromisoformat(str(v)[:10]).isoformat()
+        except ValueError:
+            return None
+    if n > 10 ** 11:                     # milissegundos
+        n //= 1000
+    # Meia-noite UTC cravada é o próprio dia; o resto vem em horário de Brasília.
+    seg = n if n % 86400 == 0 else n - 10800
+    try:
+        return (datetime(1970, 1, 1) + timedelta(seconds=seg)).date().isoformat()
+    except OverflowError:
+        return None
+
+
+def _diag_cadeia_fut(diag, err):
+    """Frase curta com o motivo de nenhuma série do vencimento servir."""
+    if err:
+        return f'a BRAPI não devolveu a cadeia: {str(err).rstrip(".")}'
+    if not diag or not diag.get('total'):
+        return 'a cadeia desse vencimento veio vazia na BRAPI'
+    br = lambda d: f'{d[8:10]}/{d[5:7]}'
+    partes = []
+    if diag['sem_preco']:
+        partes.append(f"{diag['sem_preco']} sem prêmio de referência nem fechamento")
+    if diag['fora']:
+        partes.append('data fora do pregão dos preços: '
+                      + ', '.join(br(d) for d in sorted(diag['fora'])[-3:]))
+    if diag['sem_ajuste']:
+        partes.append('sem ajuste do futuro em '
+                      + ', '.join(br(d) for d in sorted(diag['sem_ajuste'])[-3:]))
+    if diag['vencida']:
+        partes.append(f"{diag['vencida']} já vencida(s)")
+    if diag['ruim']:
+        partes.append(f"{diag['ruim']} com dados ilegíveis")
+    if diag['ok'] and not partes:
+        partes.append(f"{diag['ok']} com preço, mas nenhuma volatilidade implícita "
+                      'entre 5% e 300%')
+    elif diag['ok']:
+        partes.append(f"{diag['ok']} com preço, sem volatilidade implícita válida")
+    return f"das {diag['total']} séries da cadeia: " + '; '.join(partes)
 
 
 def _gama_cadeia_fut(dados, hist, data_ref, spot, fator, carrego, r_cont):
@@ -13864,6 +13925,37 @@ def api_trader_futuros(ativo):
 
         por_venc, sem_preco = _gama_cadeia_fut(dados, hist, data_ref, spot, fator_strike,
                                                carrego, r_cont)
+        # A cadeia do pregão escolhido pode vir sem prêmio (ou com erro) na
+        # BRAPI: a volatilidade sai então do pregão anterior que tiver preço,
+        # aplicada ao futuro do dia.
+        motivo_sem_iv, diag = None, {}
+        if exp in dados and exp > data_ref and not _smile_fut(
+                dados[exp][1], exp, hist, data_ref, fator_strike, carrego, r_cont, diag):
+            err_exp = next((e2 for x, c2, _p, e2, _f in resultados
+                            if x == exp and not c2), None)
+            motivo_sem_iv = _diag_cadeia_fut(diag, err_exp)
+            dia_alt, tent_alt = date.fromisoformat(data_ref), 0
+            while tent_alt < 3:
+                dia_alt -= timedelta(days=1)
+                if dia_alt.weekday() >= 5 or dia_alt.isoformat() not in hist:
+                    if (date.fromisoformat(data_ref) - dia_alt).days > 6:
+                        break
+                    continue
+                tent_alt += 1
+                c_alt, _ea = _brapi_insiste('/chain', {'underlying': cfg['opt'],
+                                                       'expirationDate': exp,
+                                                       'date': dia_alt.isoformat()},
+                                            uid, 15, None)
+                if c_alt and _smile_fut(c_alt, exp, hist, data_ref, fator_strike,
+                                        carrego, r_cont):
+                    dados[exp] = (dados[exp][0], c_alt)
+                    por_venc, sem_preco = _gama_cadeia_fut(dados, hist, data_ref, spot,
+                                                           fator_strike, carrego, r_cont)
+                    d_br = data_ref[8:10] + '/' + data_ref[5:7]
+                    avisos.append(f'A cadeia de {d_br} não serviu para o gama ({motivo_sem_iv}). '
+                                  f'A volatilidade veio dos prêmios de {dia_alt:%d/%m}.')
+                    motivo_sem_iv = None
+                    break
         series = por_venc.get(exp) or []
         if series:
             curva, flip, mx, mn = _gex_curva(series, spot)
@@ -13878,7 +13970,8 @@ def api_trader_futuros(ativo):
         elif exp <= data_ref:
             avisos.append('O vencimento escolhido já passou nessa data: não há gama a calcular.')
         else:
-            avisos.append('Nenhuma série desse vencimento tem preço para calcular o gama.')
+            avisos.append('Nenhuma série desse vencimento tem preço para calcular o gama'
+                          + (f': {motivo_sem_iv}.' if motivo_sem_iv else '.'))
 
         series_walls = []
         for x, lista in por_venc.items():

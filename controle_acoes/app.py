@@ -33436,6 +33436,58 @@ def _vol_diaria_tickers():
     return sorted(tks & com_serie) + sorted(tks - com_serie)
 
 
+# λ da EWMA: calibrado em 23/12/26 contra a coluna Vol. Hist. do Opções.Net (10
+# papéis, pregão 21/12): erro médio de 2,4 p.p. com 0,90, contra 10,6 com o 0,94
+# do RiskMetrics. Rank/percentil da EWMA também ficaram próximos (ABEV3 8 × 8,3).
+VOL_DIARIA_LAMBDA = 0.90
+
+
+def _vol_diaria_precos(ticker):
+    """Grava em VolDiariaPreco, por pregão, fechamento, variação, volume financeiro
+    e EWMA, a partir dos candles diários do Yahoo (~15 meses: 1 ano de EWMA para o
+    rank/percentil + aquecimento). Retorna quantos pregões gravou."""
+    from models import VolDiariaPreco
+    yf_t = ticker + '.SA' if _is_b3_yahoo_ticker(ticker) else ticker
+    inicio = (now_brt().date() - timedelta(days=460)).isoformat()
+    candles = [c for c in (_yahoo_fetch(yf_t, start_date=inicio) or []) if c.get('t') and c.get('c')]
+    candles.sort(key=lambda c: c['t'])
+    if len(candles) < 30:
+        return 0
+    lam, var = VOL_DIARIA_LAMBDA, None
+    linhas = []
+    for i, c in enumerate(candles):
+        close = float(c['c'])
+        vpct = ewma = None
+        if i:
+            ant = float(candles[i - 1]['c'])
+            if ant > 0 and close > 0:
+                r = math.log(close / ant)
+                vpct = (close / ant - 1) * 100
+                if var is None:
+                    if i >= 20:   # aquecimento: variância dos 20 primeiros retornos
+                        rets = [math.log(float(candles[j]['c']) / float(candles[j - 1]['c'])) for j in range(1, i + 1)]
+                        var = sum(x * x for x in rets) / len(rets)
+                else:
+                    var = lam * var + (1 - lam) * r * r
+                if var is not None:
+                    ewma = math.sqrt(var * 252) * 100
+        tipico = (float(c.get('h') or close) + float(c.get('l') or close) + close) / 3
+        linhas.append((c['t'], close, vpct, tipico * float(c.get('v') or 0), ewma))
+    existentes = {r.dia: r for r in VolDiariaPreco.query.filter(VolDiariaPreco.ticker == ticker,
+                                                                  VolDiariaPreco.dia >= candles[0]['t']).all()}
+    for dia, close, vpct, vfin, ewma in linhas:
+        row = existentes.get(dia)
+        if row is None:
+            row = VolDiariaPreco(ticker=ticker, dia=dia)
+            db.session.add(row)
+        row.close = round(close, 4)
+        row.var_pct = round(vpct, 2) if vpct is not None else None
+        row.vol_fin = round(vfin, 0) if vfin else None
+        row.ewma = round(ewma, 2) if ewma is not None else None
+    db.session.commit()
+    return len(linhas)
+
+
 def _vol_diaria_ficha(ticker, token):
     """Lê a ficha do papel na OpLab (EWMA + rank/percentil de 1 ano, volume
     financeiro, fechamento, variação) e grava em VolDiariaFicha."""
@@ -33671,6 +33723,11 @@ def _vol_diaria_job(dia_iso, tickers=None):
                 except Exception as e:
                     db.session.rollback()
                     r['erro_ficha'] = str(e)[:120]
+                try:
+                    r['precos'] = _vol_diaria_precos(tk)
+                except Exception as e:
+                    db.session.rollback()
+                    r['erro_precos'] = str(e)[:120]
                 res.append(r)
         except Exception as e:
             erro = str(e)[:300]
@@ -33710,23 +33767,33 @@ def _vol_diaria_tabela(tickers):
     """Linhas da aba Calls × Puts: IV Rank / Percentil / VI de calls e puts (sobre
     os últimos 252 pregões da VolDiaria, picos isolados fora), diferença entre
     os lados e a ficha do papel (EWMA, volume financeiro, fechamento)."""
-    from models import VolDiaria, VolDiariaFicha
+    from models import VolDiaria, VolDiariaPreco
     if not tickers:
         return []
     corte = (now_brt().date() - timedelta(days=400)).isoformat()
-    por_tk = {}
+    por_tk, precos = {}, {}
     for r in (VolDiaria.query.filter(VolDiaria.ticker.in_(tickers), VolDiaria.dia >= corte)
               .order_by(VolDiaria.ticker, VolDiaria.dia).all()):
         por_tk.setdefault(r.ticker, []).append(r)
-    fichas = {x.ticker: x for x in VolDiariaFicha.query.filter(VolDiariaFicha.ticker.in_(tickers)).all()}
+    for p in (VolDiariaPreco.query.filter(VolDiariaPreco.ticker.in_(tickers), VolDiariaPreco.dia >= corte)
+              .order_by(VolDiariaPreco.ticker, VolDiariaPreco.dia).all()):
+        precos.setdefault(p.ticker, []).append(p)
     linhas = []
     for tk in tickers:
         rows = por_tk.get(tk, [])[-252:]
-        fx = fichas.get(tk)
-        ln = {'ticker': tk, 'pregao': rows[-1].dia if rows else None, 'venc': rows[-1].venc if rows else None,
-              'close': fx.close if fx else (rows[-1].spot if rows else None), 'var_pct': fx.var_pct if fx else None,
-              'ewma': fx.ewma if fx else None, 'ewma_rank': fx.ewma_rank if fx else None,
-              'ewma_perc': fx.ewma_perc if fx else None, 'vol_fin': fx.vol_fin if fx else None,
+        pregao = rows[-1].dia if rows else None
+        # Preço, variação, volume e EWMA do MESMO pregão da VI (a ficha da OpLab
+        # lida à noite já era do pregão seguinte — ABEV3 -1,00% em vez de +1,08%).
+        pr = [p for p in precos.get(tk, []) if pregao and p.dia <= pregao]
+        hoje_p = pr[-1] if (pr and pr[-1].dia == pregao) else None
+        ew = [{'d': p.dia, 'iv': p.ewma} for p in pr[-252:]]
+        st_ew = _vol_hist_stats(ew) if hoje_p and hoje_p.ewma is not None else None
+        ln = {'ticker': tk, 'pregao': pregao, 'venc': rows[-1].venc if rows else None,
+              'close': hoje_p.close if hoje_p else (rows[-1].spot if rows else None),
+              'var_pct': hoje_p.var_pct if hoje_p else None,
+              'ewma': hoje_p.ewma if hoje_p else None,
+              'ewma_rank': st_ew['iv_rank'] if st_ew else None, 'ewma_perc': st_ew['percentil'] if st_ew else None,
+              'vol_fin': hoje_p.vol_fin if hoje_p else None,
               'call': None, 'put': None, 'diff': None, 'pregoes': len(rows)}
         for lado in ('call', 'put'):
             ln[lado] = _vol_hist_stats(_vol_hist_limpa([{'d': r.dia, 'iv': getattr(r, 'iv_' + lado)} for r in rows]))

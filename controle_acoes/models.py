@@ -803,3 +803,20 @@ class VolDiariaFicha(db.Model):
     ewma_perc  = db.Column(db.Float, nullable=True)     # 0-100 (1 ano)
     vol_fin    = db.Column(db.Float, nullable=True)     # volume financeiro do pregão (R$)
     atualizado = db.Column(db.DateTime, nullable=True)
+
+
+class VolDiariaPreco(db.Model):
+    """Por papel e pregão (candles diários do Yahoo): fechamento, variação, volume
+    financeiro (preço típico × volume — bate com o Opções.Net em ±0,5%) e a
+    volatilidade histórica EWMA (λ = 0,90, calibrada contra o Opções.Net). Fica
+    alinhada pela data com a VolDiaria, para a aba Calls × Puts mostrar tudo do
+    mesmo pregão."""
+    __tablename__ = 'vol_diaria_preco'
+    id      = db.Column(db.Integer, primary_key=True)
+    ticker  = db.Column(db.String(20), nullable=False, index=True)
+    dia     = db.Column(db.String(10), nullable=False)    # YYYY-MM-DD
+    close   = db.Column(db.Float, nullable=True)
+    var_pct = db.Column(db.Float, nullable=True)
+    vol_fin = db.Column(db.Float, nullable=True)
+    ewma    = db.Column(db.Float, nullable=True)          # % a.a.
+    __table_args__ = (db.UniqueConstraint('ticker', 'dia', name='uq_vol_diaria_preco'),)

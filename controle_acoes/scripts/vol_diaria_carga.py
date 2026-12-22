@@ -56,6 +56,11 @@ def main():
             except Exception as e:           # noqa: BLE001
                 A.db.session.rollback()
                 print(f'  ficha: ERRO {e}')
+            try:
+                print(f'  preços/EWMA (Yahoo): {A._vol_diaria_precos(tk)} pregões')
+            except Exception as e:           # noqa: BLE001
+                A.db.session.rollback()
+                print(f'  preços/EWMA: ERRO {e}')
             rows = (VolDiaria.query.filter_by(ticker=tk).order_by(VolDiaria.dia.desc()).limit(6).all())[::-1]
             print(f"  {'pregão':10} {'spot':>8} {'venc.':10} {'pr.':>3} {'calls':>6} {'puts':>6} {'ATM':>6} {'dif':>5}")
             for x in rows:

@@ -111,32 +111,37 @@ def _get_price(symbol):
 
     price = round(price, 2)
 
-    # Variação do dia: usa o candle D1 de hoje para pegar o open real do pregão
-    # (session_open do symbol_info pode ser o preço de referência, não o open do dia).
-    # IMPORTANTE: o candle D1 na posição 0 é o ÚLTIMO disponível, que para um
-    # símbolo sem histórico recente (fora do Market Watch, pós-desdobramento,
-    # dado não sincronizado) pode ser de um dia DIFERENTE do tick — comparar
-    # preço de hoje com abertura de semanas atrás gerava variações absurdas
-    # (ex.: RADL3/SBSP3 com -23%). Sem a confirmação de que preço e candle são
-    # do MESMO dia, é melhor NÃO informar variação (o site mantém a salva).
+    # Variação do dia = preço contra o FECHAMENTO DO PREGÃO ANTERIOR (a da B3,
+    # a mesma do Market Watch). Antes era contra a ABERTURA do dia: o preço saía
+    # certo, mas a variação errava sempre que o papel abria com gap.
+    # Os candles D1 dão o fechamento anterior: com o candle de hoje já formado
+    # (mesmo dia do tick) é o penúltimo; sem ele, o último. Um candle de dia
+    # POSTERIOR ao do preço (símbolo sem histórico recente, dado não
+    # sincronizado) não serve — comparar com o dia errado gerava variações
+    # absurdas (ex.: RADL3/SBSP3 com -23%), e aí é melhor NÃO informar
+    # variação (o site mantém a salva).
     change_pct = None
     try:
-        rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 1)
+        prev_close = None
+        rates_d1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 2)
         if rates_d1 is not None and len(rates_d1) > 0:
-            day_open = float(rates_d1[0]['open'])
             try:
-                d1_day = _dt.utcfromtimestamp(int(rates_d1[0]['time'])).date()
+                ult_dia = _dt.utcfromtimestamp(int(rates_d1[-1]['time'])).date()
             except Exception:
-                d1_day = None
-            mesmo_dia = (price_day is None or d1_day is None or price_day == d1_day)
-            if day_open > 0 and mesmo_dia:
-                change_pct = round((price - day_open) / day_open * 100, 2)
-        else:
-            # Fallback: session_open do symbol_info (só com tick do dia em mãos,
-            # senão o preço pode ser velho e a "variação" não é do dia nenhum)
+                ult_dia = None
+            if price_day is not None and ult_dia is not None and ult_dia < price_day:
+                prev_close = float(rates_d1[-1]['close'])      # hoje ainda sem candle D1
+            elif len(rates_d1) >= 2 and (price_day is None or ult_dia is None or ult_dia == price_day):
+                prev_close = float(rates_d1[-2]['close'])
+        if prev_close and prev_close > 0:
+            change_pct = round((price - prev_close) / prev_close * 100, 2)
+        elif tick is not None:
+            # Sem candles: a variação do próprio terminal (vs. fechamento anterior),
+            # só com tick do dia em mãos.
             info = mt5.symbol_info(symbol)
-            if info and info.session_open > 0 and tick is not None:
-                change_pct = round((price - info.session_open) / info.session_open * 100, 2)
+            pc = getattr(info, 'price_change', None) if info else None
+            if pc is not None and abs(pc) < 30:
+                change_pct = round(float(pc), 2)
     except Exception:
         pass
 

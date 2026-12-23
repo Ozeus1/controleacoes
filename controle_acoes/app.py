@@ -4607,6 +4607,24 @@ def _busca_rolagem_calcula_alternativa(perna, exp, strike, cadeia_by_key, market
     }
 
 
+def _busca_rolagem_enriquece(alternativas, cadeia):
+    """Cotação da substituta em cada alternativa: bid/ask/mid do book, último e teórico Black-Scholes."""
+    por_simbolo = {o['symbol']: o for o in cadeia.get('options') or []}
+    for a in alternativas:
+        serie = por_simbolo.get(a['ticker'])
+        if not serie:
+            continue
+        bid, ask = serie.get('bid') or 0, serie.get('ask') or 0
+        a['bid'] = bid or None
+        a['ask'] = ask or None
+        a['mid'] = round((bid + ask) / 2, 2) if bid > 0 and ask > 0 else None
+        a['ultimo'] = serie.get('close') or None
+        try:
+            a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'] = _busca_rolagem_bs(serie, cadeia)
+        except Exception:
+            app.logger.exception('teórico da alternativa %s', a['ticker'])
+
+
 def _busca_rolagem_alternativas(perna, cadeia, criterios):
     """Gera as alternativas de rolagem de UMA perna, conforme os critérios
     (vencimentos mensais/semanais, profundidade, modo Tempo/Strike/Tempo+Strike)."""
@@ -4720,21 +4738,7 @@ def _busca_rolagem_alternativas(perna, cadeia, criterios):
             else:
                 alternativas.append(alt)
 
-    # Cotação da substituta: bid/ask/mid do book, último e teórico Black-Scholes
-    por_simbolo = {o['symbol']: o for o in options}
-    for a in alternativas:
-        serie = por_simbolo.get(a['ticker'])
-        if not serie:
-            continue
-        bid, ask = serie.get('bid') or 0, serie.get('ask') or 0
-        a['bid'] = bid or None
-        a['ask'] = ask or None
-        a['mid'] = round((bid + ask) / 2, 2) if bid > 0 and ask > 0 else None
-        a['ultimo'] = serie.get('close') or None
-        try:
-            a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'] = _busca_rolagem_bs(serie, cadeia)
-        except Exception:
-            app.logger.exception('teórico da alternativa %s', a['ticker'])
+    _busca_rolagem_enriquece(alternativas, cadeia)
 
     ordem_tag = {'strike mais próximo': 0, 'strike mais próximo + crédito positivo': 0, 'crédito positivo': 1}
     alternativas.sort(key=lambda a: (a['exp'], ordem_tag.get(a.get('tag'), 2), -a['net_roll_total']))
@@ -4921,6 +4925,46 @@ def api_busca_rolagem_buscar():
     _now_b = now_brt()
     market_open = _now_b.weekday() < 5 and (10, 0) <= (_now_b.hour, _now_b.minute) < _b3_fechamento()
     return jsonify({'resultados': resultados, 'market_open': market_open})
+
+
+@app.route('/api/busca-rolagem/alternativa', methods=['POST'])
+@login_required
+def api_busca_rolagem_alternativa():
+    """Uma alternativa escolhida à mão na cadeia (fora das sugeridas): mesmo
+    cálculo de fechamento/abertura/crédito e a mesma cotação (bid/ask/mid/teórico)
+    das alternativas da busca. Só calcula — não grava nada."""
+    data = request.get_json(force=True) or {}
+    perna = data.get('perna') or {}
+    ticker = str(data.get('ticker') or '').strip().upper()
+    underlying = str(perna.get('underlying') or '').strip().upper()
+    if not ticker or not underlying or not perna.get('ticker'):
+        return jsonify({'error': 'Informe a posição (com o ativo) e o ticker da opção.'}), 400
+    try:
+        p = {'ticker': str(perna['ticker']).upper(), 'side': 'BUY' if perna.get('side') == 'BUY' else 'SELL',
+             'opt_type': 'PUT' if perna.get('opt_type') == 'PUT' else 'CALL',
+             'strike': float(perna.get('strike') or 0), 'exp': str(perna.get('exp') or ''),
+             'qty': int(float(perna.get('qty') or 0)), 'avg_price': float(perna.get('avg_price') or 0)}
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Dados da posição inválidos.'}), 400
+    try:
+        cadeia = _busca_cadeia_flat(underlying, current_user.id)
+    except _BuscaRolagemError as e:
+        return jsonify({'error': e.message}), e.status
+    opcoes = cadeia.get('options') or []
+    serie = next((o for o in opcoes if o['symbol'] == ticker), None)
+    if not serie:
+        return jsonify({'error': f'{ticker} não está na cadeia de {underlying}.'}), 404
+    if serie['kind'] != p['opt_type']:
+        return jsonify({'error': f'{ticker} é {serie["kind"]}; a posição é {p["opt_type"]}.'}), 400
+    atual_row = next((o for o in opcoes if o['symbol'] == p['ticker']), None)
+    by_key = {(o['exp'], o['kind'], o['strike']): o for o in opcoes}
+    alt = _busca_rolagem_calcula_alternativa(p, serie['exp'], serie['strike'], by_key,
+                                             cadeia.get('market_open', True), atual_row)
+    if not alt:
+        return jsonify({'error': f'{ticker} sem preço para calcular a rolagem agora (sem negócio com o pregão fechado).'}), 422
+    alt['tag'] = 'escolhida na cadeia'
+    _busca_rolagem_enriquece([alt], cadeia)
+    return jsonify({'alternativa': alt})
 
 
 def _brapi_iv_delta(itens, user_id):

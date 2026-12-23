@@ -79,6 +79,26 @@
 .br-bk-btn:hover, .br-bk-btn.on { border-color:#3b82f6; background:rgba(14,165,233,.14); }
 .br-alt-table tbody tr { cursor:pointer; }
 .br-alt-table .br-q { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.br-qtd { display:inline-flex; align-items:center; gap:.35rem; font-size:.8rem; color:var(--text-secondary); margin-left:.4rem; }
+.br-qtd input, .br-qtd-in { width:6.5rem; padding:.15rem .35rem; font-size:.82rem; text-align:right; border:1px solid var(--border-color);
+    border-radius:4px; background:var(--input-bg, var(--card-bg)); color:var(--text-primary); }
+.br-parcial { font-size:.7rem; font-weight:700; color:#f59e0b; border:1px solid rgba(245,158,11,.5); border-radius:4px; padding:0 .3rem; }
+#br-cad-modal { position:fixed; inset:0; z-index:19000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; padding:3vh 1rem; }
+#br-cad-modal .box { background:var(--card-bg); border:1px solid var(--border-color); border-radius:10px; width:min(1500px,100%); max-height:94vh;
+    display:flex; flex-direction:column; box-shadow:0 10px 40px rgba(0,0,0,.5); }
+#br-cad-modal .top { display:flex; align-items:center; gap:.7rem; padding:.7rem 1rem; border-bottom:1px solid var(--border-color); flex-wrap:wrap; }
+#br-cad-modal .filtros { display:flex; align-items:center; gap:.4rem .9rem; flex-wrap:wrap; padding:.55rem 1rem; border-bottom:1px solid var(--border-color); font-size:.8rem; }
+#br-cad-modal .filtros label { display:inline-flex; align-items:center; gap:.25rem; cursor:pointer; white-space:nowrap; margin:0; }
+#br-cad-modal .filtros input[type=checkbox] { margin:0; width:auto; }
+#br-cad-modal .lista { overflow:auto; padding:.7rem 1rem 1rem; }
+.br-cad-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:.45rem; }
+.br-cad-card { border:1px solid var(--border-color); border-radius:6px; padding:.4rem .5rem; cursor:pointer; font-size:.76rem; line-height:1.35; background:transparent; text-align:left; color:var(--text-primary); }
+.br-cad-card:hover { border-color:#3b82f6; background:rgba(59,130,246,.08); }
+.br-cad-card .t { font-weight:700; font-size:.84rem; }
+.br-cad-card .d { color:var(--text-secondary); }
+.br-cad-card.ja { border-color:#22c55e; }
+.br-cad-card.mesmo { box-shadow:inset 3px 0 0 #f59e0b; }
+.br-cad-card[disabled] { opacity:.5; cursor:wait; }
 .br-alt-table td.br-q.bid { color:#22c55e; }
 .br-alt-table td.br-q.ask { color:#ef4444; }
 .br-alt-table tbody tr:hover td { background:rgba(148,163,184,.08); }
@@ -398,6 +418,23 @@ var BR_SIM_ID = null;
 var BR_INPUTS = [];       // {origem, tipo, id, ticker, side, opt_type, strike, exp, qty, avg_price, underlying, lado?}
 var BR_RESULTADOS = [];   // último resultado de /api/busca-rolagem/buscar
 var BR_LINHAS = [];       // linhas confirmadas (escolhidas dentre as alternativas)
+var BR_QTD = {};          // ticker da posição → quantidade a rolar (rolagem parcial); ausente = a posição toda
+var BR_ALT_MANUAL = {};   // ticker da posição → [tickers escolhidos na cadeia], refeitos a cada nova busca
+var BR_CADEIA = {};       // ativo → cadeia plana (cache do seletor "Outra da cadeia")
+
+// Quantidade a rolar da posição ri (rolagem parcial ≤ quantidade da posição)
+function brQtd(ri) {
+    var p = ((BR_RESULTADOS[ri] || {}).perna_atual) || {}, tot = Number(p.qty) || 0, q = BR_QTD[p.ticker];
+    return q > 0 ? (tot ? Math.min(q, tot) : q) : tot;
+}
+function brAltTotal(a, ri) { return a.net_roll_unit != null ? Math.round(a.net_roll_unit * brQtd(ri) * 100) / 100 : a.net_roll_total; }
+window.brQtdEdita = function (ri, v) {
+    var p = ((BR_RESULTADOS[ri] || {}).perna_atual) || {}, q = parseInt(String(v).replace(/\D/g, ''), 10);
+    if (q > 0) BR_QTD[p.ticker] = q; else delete BR_QTD[p.ticker];
+    BR_LINHAS.forEach(function (l) { if (l._ri === ri) { l.qty = brQtd(ri); l.qty_pos = l.qty_pos || Number(p.qty) || l.qty; } });
+    brRenderResultados();
+    brRenderLinhas();
+};
 
 function parseVal(s) {
     return parseFloat((s || '0').toString().replace(/\./g, '').replace(',', '.')) || 0;
@@ -558,6 +595,9 @@ window.brBuscar = function () {
             if (p.avg_price && !inp.avg_price) inp.avg_price = p.avg_price;
         });
         brRenderInputs();
+        BR_RESULTADOS.forEach(function (r, ri) {          // escolhidas à mão na cadeia: recalcula com as cotações novas
+            ((BR_ALT_MANUAL[(r.perna_atual || {}).ticker]) || []).forEach(function (t) { brAltCadeia(ri, t, true); });
+        });
         // Pregão fechado: o motor precifica tudo pelo último negócio e só
         // considera séries que foram negociadas — avisa para o usuário não
         // ler os valores como book executável agora.
@@ -590,6 +630,13 @@ function brRenderResultados() {
     }
 }
 function brQ(v) { return v != null && v > 0 ? fmtNum(v) : '—'; }
+function brQtdHtml(ri) {
+    var p = BR_RESULTADOS[ri].perna_atual || {}, tot = Number(p.qty) || 0, q = brQtd(ri);
+    return '<label class="br-qtd" title="Quantidade de opções a rolar agora (rolagem parcial). Vale para o crédito/débito, o book, o Pnt e as 2 ordens.">'
+         + 'Qtd. a rolar <input id="brp-q-' + ri + '" type="number" min="1"' + (tot ? ' max="' + tot + '"' : '') + ' step="100" value="' + q + '"'
+         + ' onchange="brQtdEdita(' + ri + ',this.value)" onkeydown="if(event.key===\'Enter\')brQtdEdita(' + ri + ',this.value)">'
+         + (tot ? ' de ' + tot.toLocaleString('pt-BR') : '') + (tot && q < tot ? ' <span class="br-parcial">parcial</span>' : '') + '</label>';
+}
 function brRenderResultadosHtml(wrap) {
     wrap.innerHTML = BR_RESULTADOS.map(function (res, ri) {
         var perna = res.perna_atual || {};
@@ -599,7 +646,10 @@ function brRenderResultadosHtml(wrap) {
             + escHtml(perna.opt_type || '') + (perna.strike ? ' K=' + fmtBRL(perna.strike) : '')
             + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '') + '</span>'
             + (perna.ticker && !res.error ? '<button type="button" class="br-bk-btn' + (bk ? ' on' : '') + '" onclick="brBookAbre(' + ri + ',-1)"'
-               + ' title="Livro de ofertas da opção a ser rolada, com a substituta escolhida (ou a 1ª da lista) ao lado e o plano em 2 ordens; clique numa linha abaixo para trocar a substituta">📖 Book</button>' : '')
+               + ' title="Livro de ofertas da opção a ser rolada, com a substituta escolhida (ou a 1ª da lista) ao lado e o plano em 2 ordens; clique numa linha abaixo para trocar a substituta">📖 Book</button>'
+               + '<button type="button" class="br-bk-btn" onclick="brCadeiaAbre(' + ri + ')"'
+               + ' title="Abre a cadeia de opções do ativo para escolher outra substituta além das sugeridas">➕ Outra da cadeia</button>'
+               + brQtdHtml(ri) : '')
             + '</div>';
         if (res.error) {
             return '<div class="br-result-card">' + head + '<p class="br-hint">⚠️ ' + escHtml(res.error) + '</p></div>';
@@ -651,7 +701,7 @@ function brRenderResultadosHtml(wrap) {
                        : 'Não foi possível calcular: ' + (a.teorico_motivo || 'dados insuficientes')) + '">' + brQ(a.teorico) + '</td>'
                  + '<td>' + fmtBRL(a.close_price) + brFonte(a.fonte_fech) + '</td>'
                  + '<td>' + fmtBRL(a.open_price) + brFonte(a.fonte_abert) + '</td>'
-                 + '<td class="' + (a.net_roll_total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(a.net_roll_total) + '</td>'
+                 + '<td class="' + (brAltTotal(a, ri) >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(brAltTotal(a, ri)) + '</td>'
                  + '<td><button class="br-pick-btn" style="margin-right:.3rem;" onclick="event.stopPropagation(); brPntAlt(' + ri + ',' + ai + ')"'
                  + ' title="Ordem desta rolagem no formato do Pnt (recompra/venda da atual + abertura desta), com a boca que não cruza o book">📋 Pnt</button>'
                  + '<button class="br-pick-btn" style="margin-right:.3rem;" onclick="event.stopPropagation(); brPlanoAbre(' + ri + ',' + ai + ')"'
@@ -819,7 +869,7 @@ function brBookPainel(ri) {
        + '</div>';
     // Rolagem executada pelo book agora (preço por opção × quantidade da posição)
     if (alt && bAtual && bNova) {
-        var pF = bAtual[usaAtual], pA = bNova[usaNova], qty = Number(perna.qty) || 0;
+        var pF = bAtual[usaAtual], pA = bNova[usaNova], qty = brQtd(ri);
         var linhas = [];
         if (pF && pA) {
             var liq = vende ? (pA - pF) : (pF - pA);
@@ -833,8 +883,8 @@ function brBookPainel(ri) {
                 + ' no livro: não dá para rolar pelo book agora.</span>');
         }
         var qF = bAtual[usaAtual + '_qtd'], qA = bNova[usaNova + '_qtd'];
-        if (qty && qF && qF < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(perna.ticker) + ': só ' + brBookQtd(qF) + ' no melhor preço — a posição tem ' + brBookQtd(qty) + '.</span>');
-        if (qty && qA && qA < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(alt.ticker) + ': só ' + brBookQtd(qA) + ' no melhor preço — a posição tem ' + brBookQtd(qty) + '.</span>');
+        if (qty && qF && qF < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(perna.ticker) + ': só ' + brBookQtd(qF) + ' no melhor preço — a rolagem tem ' + brBookQtd(qty) + '.</span>');
+        if (qty && qA && qA < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(alt.ticker) + ': só ' + brBookQtd(qA) + ' no melhor preço — a rolagem tem ' + brBookQtd(qty) + '.</span>');
         h += '<div class="br-book-exec">' + linhas.join('') + '</div>';
     }
     if (alt) h += brPlanoHtml(ri, bk.ai);
@@ -883,7 +933,7 @@ function brPlanoPct(cv, lim, b) {
 // Calcula as 2 etapas (valores digitados > book > preço da busca)
 function brPlanoCalc(ri, ai) {
     var res = BR_RESULTADOS[ri], bk = BR_BOOK[ri] || { books: {} }, perna = res.perna_atual || {};
-    var alt = (res.alternativas || [])[ai], vende = perna.side === 'SELL', qty = Number(perna.qty) || 0;
+    var alt = (res.alternativas || [])[ai], vende = perna.side === 'SELL', qty = brQtd(ri);
     var u = BR_PLANO[brPlanoChave(ri, ai)] || {};
     function etapa(n, ticker, cv, b, ref, ult, teo) {
         // compra: começa no bid e sobe até o ask; venda: começa no ask e desce até o bid
@@ -1030,6 +1080,146 @@ window.brPlanoMultiLeg = function (ri, ai) {
     });
 };
 
+// ── Outra da cadeia: escolher à mão uma substituta fora das sugeridas ──
+// Mostra a cadeia do ativo (mesmo tipo da posição) em cartões por vencimento, como na Rolagem de Opções;
+// o clique calcula a alternativa no servidor (/api/busca-rolagem/alternativa) e a põe na tabela da posição.
+var BR_CAD = null;   // { ri, und, kind, venc: {exp: bool}, soPreco, filtro }
+function brCadUnd(ri) {
+    var p = (BR_RESULTADOS[ri] || {}).perna_atual || {};
+    return (p.underlying || (BR_INPUTS[ri] || {}).underlying || '').toUpperCase();
+}
+window.brCadeiaAbre = function (ri) {
+    var p = (BR_RESULTADOS[ri] || {}).perna_atual || {}, und = brCadUnd(ri);
+    if (!und) { alert('Não sei o ativo desta posição para abrir a cadeia.'); return; }
+    BR_CAD = { ri: ri, und: und, kind: p.opt_type || 'CALL', venc: null, soPreco: true, filtro: '' };
+    var m = document.getElementById('br-cad-modal');
+    if (!m) {
+        m = document.createElement('div'); m.id = 'br-cad-modal';
+        m.addEventListener('click', function (e) { if (e.target === m) brCadeiaFecha(); });
+        document.body.appendChild(m);
+    }
+    m.style.display = 'flex';
+    brCadeiaRender();
+    if (!BR_CADEIA[und]) brCadeiaCarrega(und);
+};
+window.brCadeiaFecha = function () { var m = document.getElementById('br-cad-modal'); if (m) m.style.display = 'none'; BR_CAD = null; };
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && BR_CAD) brCadeiaFecha(); });
+window.brCadeiaCarrega = function (und) {
+    BR_CADEIA[und] = { carregando: true };
+    brCadeiaRender();
+    fetch('/api/busca-rolagem/cadeia/' + encodeURIComponent(und))
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+            BR_CADEIA[und] = (!res.ok || res.j.error) ? { erro: res.j.error || 'erro ao buscar a cadeia' }
+                : { options: res.j.options || [], spot: res.j.spot, hora: new Date().toLocaleTimeString('pt-BR') };
+            brCadeiaRender();
+        }).catch(function (e) { BR_CADEIA[und] = { erro: 'falha de rede: ' + e }; brCadeiaRender(); });
+};
+window.brCadVenc = function (exp, on) {
+    if (exp === '*' || exp === '-') Object.keys(BR_CAD.venc).forEach(function (k) { BR_CAD.venc[k] = exp === '*'; });
+    else BR_CAD.venc[exp] = on;
+    brCadeiaRender();
+};
+window.brCadOpc = function (k, v) { BR_CAD[k] = v; brCadeiaRender(); };
+var _brCadT = null;
+window.brCadFiltro = function (v) {
+    BR_CAD.filtro = v;
+    clearTimeout(_brCadT);
+    _brCadT = setTimeout(function () {
+        brCadeiaRender();
+        var el = document.getElementById('br-cad-filtro');
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    }, 300);
+};
+function brCadeiaRender() {
+    var m = document.getElementById('br-cad-modal');
+    if (!m || !BR_CAD) return;
+    var ri = BR_CAD.ri, res = BR_RESULTADOS[ri] || {}, p = res.perna_atual || {}, cad = BR_CADEIA[BR_CAD.und] || {};
+    var hoje = new Date().toISOString().slice(0, 10);
+    var ja = {}; (res.alternativas || []).forEach(function (a) { ja[a.ticker] = 1; });
+    var h = '<div class="box"><div class="top"><strong>➕ Escolher outra substituta — ' + escHtml(BR_CAD.kind) + ' de ' + escHtml(BR_CAD.und) + '</strong>'
+          + '<span class="br-hint">rolando ' + escHtml(p.ticker || '') + ' (' + (p.side === 'SELL' ? 'vendida' : 'comprada') + ' K=' + fmtBRL(p.strike)
+          + ' · vence ' + dataBR(p.exp) + ')' + (cad.spot ? ' · ativo R$ ' + fmtNum(cad.spot) : '') + (cad.hora ? ' · cadeia às ' + cad.hora : '') + '</span>'
+          + '<span style="margin-left:auto;display:flex;gap:.4rem;">'
+          + '<button type="button" class="br-bk-btn" onclick="brCadeiaCarrega(\'' + escHtml(BR_CAD.und) + '\')" title="Buscar a cadeia de novo">↻ Atualizar</button>'
+          + '<button type="button" class="br-bk-btn" onclick="brCadeiaFecha()" title="Fechar (Esc)">✕</button></span></div>';
+    if (cad.carregando) return m.innerHTML = h + '<div class="lista"><p class="br-hint">⏳ carregando a cadeia…</p></div></div>';
+    if (cad.erro) return m.innerHTML = h + '<div class="lista"><p class="br-hint">⚠️ ' + escHtml(cad.erro) + '</p></div></div>';
+    var ops = (cad.options || []).filter(function (o) { return o.kind === BR_CAD.kind && o.exp >= hoje && o.symbol !== p.ticker; });
+    var exps = []; ops.forEach(function (o) { if (exps.indexOf(o.exp) < 0) exps.push(o.exp); }); exps.sort();
+    if (!BR_CAD.venc) { BR_CAD.venc = {}; exps.forEach(function (e) { BR_CAD.venc[e] = !p.exp || e > p.exp; }); }
+    exps.forEach(function (e) { if (!(e in BR_CAD.venc)) BR_CAD.venc[e] = true; });
+    var f = (BR_CAD.filtro || '').trim().toUpperCase();
+    var vis = ops.filter(function (o) {
+        if (!BR_CAD.venc[o.exp]) return false;
+        if (BR_CAD.soPreco && !(o.close > 0 || o.bid > 0 || o.ask > 0)) return false;
+        if (f && o.symbol.indexOf(f) < 0 && String(o.strike).replace('.', ',').indexOf(f) < 0) return false;
+        return true;
+    }).sort(function (a, b) { return a.exp < b.exp ? -1 : a.exp > b.exp ? 1 : a.strike - b.strike; });
+    h += '<div class="filtros"><button type="button" class="br-bk-btn" onclick="brCadVenc(\'*\')">Selecionar todos</button>'
+       + '<button type="button" class="br-bk-btn" onclick="brCadVenc(\'-\')">Limpar seleção</button>'
+       + exps.map(function (e) {
+             return '<label><input type="checkbox"' + (BR_CAD.venc[e] ? ' checked' : '') + ' onchange="brCadVenc(\'' + e + '\',this.checked)"> ' + dataBR(e) + '</label>';
+         }).join('')
+       + '<span style="margin-left:auto;display:inline-flex;gap:.8rem;align-items:center;">'
+       + '<label title="Esconde séries sem último negócio, sem bid e sem ask"><input type="checkbox"' + (BR_CAD.soPreco ? ' checked' : '') + ' onchange="brCadOpc(\'soPreco\',this.checked)"> só com preço</label>'
+       + '<input type="text" placeholder="filtrar ticker ou strike" value="' + escHtml(BR_CAD.filtro || '') + '" id="br-cad-filtro" oninput="brCadFiltro(this.value)"'
+       + ' style="width:11rem;padding:.15rem .4rem;font-size:.8rem;border:1px solid var(--border-color);border-radius:4px;background:var(--input-bg,var(--card-bg));color:var(--text-primary);">'
+       + '<span class="br-hint">' + vis.length + ' opções</span></span></div>';
+    h += '<div class="lista">' + (vis.length ? '<div class="br-cad-grid">' + vis.map(function (o) {
+        var mesmo = Math.abs(o.strike - (p.strike || 0)) < 0.011;
+        return '<button type="button" class="br-cad-card' + (ja[o.symbol] ? ' ja' : '') + (mesmo ? ' mesmo' : '') + '" onclick="brAltCadeia(' + ri + ',\'' + escHtml(o.symbol) + '\')"'
+             + ' title="' + (ja[o.symbol] ? 'Já está na tabela — clique para abrir o book dela' : 'Calcular a rolagem para ' + escHtml(o.symbol) + ' e incluir na tabela') + '">'
+             + '<div class="t">' + escHtml(o.symbol) + ' - ' + fmtBRL(o.strike) + (ja[o.symbol] ? ' ✓' : '') + '</div>'
+             + '<div class="d">Venc. ' + dataBR(o.exp) + ' | Últ. ' + brQ(o.close) + '</div>'
+             + '<div class="d">Bid ' + brQ(o.bid) + ' | Ask ' + brQ(o.ask) + (o.iv ? ' | VI ' + fmtNum(o.iv, 1) + '%' : '') + '</div></button>';
+    }).join('') + '</div>' : '<p class="br-hint">Nenhuma opção com esses filtros.</p>') + '</div></div>';
+    m.innerHTML = h;
+}
+// Calcula a alternativa para `ticker` e a põe (ou atualiza) na tabela da posição ri. `silencioso`: refeita após nova busca.
+window.brAltCadeia = function (ri, ticker, silencioso) {
+    var res = BR_RESULTADOS[ri];
+    if (!res) return;
+    var p = res.perna_atual || {}, alts = res.alternativas = res.alternativas || [];
+    var idx = alts.map(function (a) { return a.ticker; }).indexOf(ticker);
+    if (idx >= 0 && !silencioso && alts[idx].tag !== 'escolhida na cadeia') { brCadeiaFecha(); brBookAbreEm(ri, idx); return; }
+    if (BR_CAD) document.querySelectorAll('#br-cad-modal .br-cad-card').forEach(function (b) { b.disabled = true; });
+    var perna = {}; for (var k in p) perna[k] = p[k];
+    perna.underlying = brCadUnd(ri);
+    fetch('/api/busca-rolagem/alternativa', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ perna: perna, ticker: ticker })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (r) {
+          if (BR_RESULTADOS[ri] !== res) return;                 // nova busca no meio do caminho
+          if (!r.ok || r.j.error) {
+              if (!silencioso) { alert('⚠️ ' + (r.j.error || 'erro ao calcular a alternativa')); brCadeiaRender(); }
+              return;
+          }
+          var lst = BR_ALT_MANUAL[p.ticker] = BR_ALT_MANUAL[p.ticker] || [];
+          if (lst.indexOf(ticker) < 0) lst.push(ticker);
+          var i = alts.map(function (a) { return a.ticker; }).indexOf(ticker);
+          if (i >= 0) alts[i] = r.j.alternativa; else { alts.push(r.j.alternativa); i = alts.length - 1; }
+          if (silencioso) { brRenderResultados(); return; }
+          brCadeiaFecha();
+          brBookAbreEm(ri, i);
+      }).catch(function (e) { if (!silencioso) { alert('⚠️ falha de rede: ' + e); brCadeiaRender(); } });
+};
+// Abre o book com a alternativa ai (sem o "2º clique fecha") e leva a tela até a linha dela
+function brBookAbreEm(ri, ai) {
+    var bk = BR_BOOK[ri];
+    if (!(bk && bk.ai === ai)) {
+        BR_BOOK[ri] = { ai: ai, carregando: true, books: (bk && bk.books) || {} };
+        brRenderResultados();
+        brBookCarrega(ri);
+    }
+    setTimeout(function () {
+        var tr = document.querySelectorAll('#br-results .br-result-card')[ri];
+        tr = tr && tr.querySelectorAll('.br-alt-table tbody tr')[ai];
+        if (tr) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+}
+
 // ── Enviar ao Pnt: a rolagem no formato do MultiLeg (modal compartilhado static/js/pnt_boca.js) ──
 // Cada rolagem = 2 pernas: fecha a atual (recompra a vendida / vende a comprada) e abre a substituta no mesmo sentido.
 window.brPntAlt = function (ri, ai) {
@@ -1037,7 +1227,7 @@ window.brPntAlt = function (ri, ai) {
     if (!alt || !window.PntBoca) return;
     PntBoca.rolagem({
         titulo: '🔁 Rolagem ' + perna.ticker + ' → ' + alt.ticker + ' — Pnt',
-        pares: [{ atual: { ticker: perna.ticker, side: perna.side, qty: Number(perna.qty) || 0, tipo: perna.opt_type,
+        pares: [{ atual: { ticker: perna.ticker, side: perna.side, qty: brQtd(ri), tipo: perna.opt_type,
                            strike: perna.strike, exp: perna.exp, preco: alt.close_price },
                   nova:  { ticker: alt.ticker, tipo: perna.opt_type, strike: alt.strike, exp: alt.exp, preco: alt.open_price } }]
     });
@@ -1077,7 +1267,7 @@ window.brEscolheAlternativa = function (ri, ai) {
         origem: perna.origem, tipo: perna.tipo, id: perna.id, lado: perna.lado,
         op_id: perna.op_id || inputOriginal.op_id,
         opt_type: perna.opt_type,
-        current_ticker: perna.ticker, side: perna.side, qty: perna.qty, avg_price: perna.avg_price,
+        current_ticker: perna.ticker, side: perna.side, qty: brQtd(ri), qty_pos: Number(perna.qty) || brQtd(ri), avg_price: perna.avg_price,
         current_strike: perna.strike, current_exp: perna.exp,
         new_ticker: alt.ticker, new_strike: alt.strike, new_exp: alt.exp,
         close_price: alt.close_price, open_price: alt.open_price,
@@ -1101,7 +1291,9 @@ function brRenderLinhas() {
             + '<td><input type="text" class="br-close" data-i="' + i + '" value="' + fmtNum(l.close_price) + '" onchange="brLinhaEditada(' + i + ',\'close_price\',this.value)"></td>'
             + '<td>' + escHtml(l.new_ticker) + ' <span class="br-hint">' + dataBR(l.new_exp) + ' K=' + fmtBRL(l.new_strike) + '</span></td>'
             + '<td><input type="text" class="br-open" data-i="' + i + '" value="' + fmtNum(l.open_price) + '" onchange="brLinhaEditada(' + i + ',\'open_price\',this.value)"></td>'
-            + '<td>' + l.qty + '</td>'
+            + '<td style="white-space:nowrap;"><input type="number" class="br-qtd-in" min="1"' + (l.qty_pos ? ' max="' + l.qty_pos + '"' : '') + ' step="100" value="' + l.qty + '"'
+            + ' onchange="brLinhaQtd(' + i + ',this.value)" title="Quantidade a rolar (rolagem parcial)">'
+            + (l.qty_pos && l.qty < l.qty_pos ? ' <span class="br-parcial" title="Rola ' + l.qty + ' de ' + l.qty_pos + '">parcial</span>' : '') + '</td>'
             + '<td class="' + (brLinhaNet(l) >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(brLinhaNet(l)) + '</td>'
             + '<td><button class="rm" onclick="brRemoveLinha(' + i + ')">✕</button></td></tr>';
     }).join('');
@@ -1116,6 +1308,17 @@ function brLinhaNet(l) {
 window.brLinhaEditada = function (i, campo, valor) {
     BR_LINHAS[i][campo] = parseVal(valor);
     brRenderLinhas();
+};
+
+window.brLinhaQtd = function (i, v) {
+    var l = BR_LINHAS[i], q = parseInt(String(v).replace(/\D/g, ''), 10);
+    if (!l) return;
+    if (!(q > 0)) q = l.qty_pos || l.qty;
+    if (l.qty_pos && q > l.qty_pos) q = l.qty_pos;
+    l.qty = q;
+    BR_QTD[l.current_ticker] = q;
+    brRenderLinhas();
+    brRenderResultados();
 };
 
 window.brRemoveLinha = function (i) {
@@ -1224,7 +1427,7 @@ window.brNova = function () {
     if ((BR_INPUTS.length || BR_LINHAS.length) && !confirm('Começar uma nova busca do zero? A tela atual será limpa.')) return;
     BR_SIM_ID = null;
     document.getElementById('br-nome').value = '';
-    BR_INPUTS = []; BR_RESULTADOS = []; BR_BOOK = {}; BR_LINHAS = [];
+    BR_INPUTS = []; BR_RESULTADOS = []; BR_BOOK = {}; BR_LINHAS = []; BR_QTD = {}; BR_ALT_MANUAL = {};
     brRenderInputs(); brRenderResultados(); brRenderLinhas();
 };
 
@@ -1281,6 +1484,8 @@ function brMontaFormData(l) {
 // no roll_history). Enviar uma perna por vez geraria vários manejos
 // separados na mesma operação, cada um com uma perna — por isso as linhas
 // de estruturada são agrupadas por op_id aqui.
+function brParcial(l) { return !!(l.qty_pos && l.qty > 0 && l.qty < l.qty_pos); }
+
 function brMontaEnvios() {
     var envios = [];
     var porOperacao = {};
@@ -1299,6 +1504,19 @@ function brMontaEnvios() {
         fd.set('roll_type', 'MANEJO'); fd.set('roll_date', hoje);
         fd.set('notes', 'Busca de rolagem automática'); fd.set('next', '/opcoes');
         linhas.forEach(function (l) {
+            if (brParcial(l)) {
+                // Rolagem PARCIAL: fecha só l.qty do braço (o resto segue aberto) e abre a substituta como perna nova com l.qty.
+                // Sem leg_new_* para esta perna: as listas leg_new_* só correm pelas pernas não encerradas (ver roll_estruturada).
+                fd.append('leg_id', l.id);
+                fd.append('leg_close_price', l.close_price);
+                fd.append('leg_drop', l.id);
+                fd.append('leg_drop_id', l.id); fd.append('leg_drop_qty', l.qty);
+                fd.append('new_leg_ticker', l.new_ticker); fd.append('new_leg_strike', l.new_strike);
+                fd.append('new_leg_premium', l.open_price); fd.append('new_leg_exp', l.new_exp);
+                fd.append('new_leg_type', l.opt_type || ''); fd.append('new_leg_side', l.side);
+                fd.append('new_leg_qty', l.qty);
+                return;
+            }
             fd.append('leg_id', l.id);
             fd.append('leg_close_price', l.close_price);
             fd.append('leg_new_ticker', l.new_ticker); fd.append('leg_new_strike', l.new_strike);
@@ -1319,6 +1537,14 @@ window.brSalvarProducao = function () {
     if (manuais.length) {
         alert('Há linha(s) de ticker manual (sem posição real vinculada) — remova-as ou adicione a posição '
             + 'existente correspondente antes de salvar em produção. Linhas manuais servem só para estudo.');
+        return;
+    }
+    var parciaisNaoEstr = BR_LINHAS.filter(function (l) { return brParcial(l) && l.tipo !== 'estruturada'; });
+    if (parciaisNaoEstr.length) {
+        alert('Rolagem parcial só é gravada automaticamente em operação estruturada.\n\n'
+            + parciaisNaoEstr.map(function (l) { return l.current_ticker + ' (' + l.qty + ' de ' + l.qty_pos + ')'; }).join(', ')
+            + ': a gravação de opção avulsa, put ou trava troca a posição inteira. Volte a quantidade para a posição toda '
+            + 'ou registre a parte rolada à mão.');
         return;
     }
     var envios = brMontaEnvios();

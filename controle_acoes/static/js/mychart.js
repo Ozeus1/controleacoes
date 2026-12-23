@@ -19,6 +19,7 @@ var _modal      = null;
 var _card       = null;
 var _expanded   = false; // modal em tela cheia (toggle "Expandir")
 var _host       = null;  // elemento onde o gráfico está embutido (null = modal)
+var _popout      = false; // gráfico embutido ampliado no modal (volta para _host ao fechar)
 var _hostCompacto = true; // embutido em painel estreito (cabeçalho compacto) ou em área larga (cabeçalho completo)
 var _canvas     = null;
 var _ctx        = null;
@@ -1177,6 +1178,7 @@ MyChart.setLevels = function(arr) {
 MyChart.open = function(ticker, isIntl, quote) {
     _levels = [];
     _host = null;
+    _popout = false;
     _abrir(ticker, isIntl, quote);
 };
 
@@ -1187,6 +1189,7 @@ MyChart.embed = function(host, ticker, isIntl, quote, opts) {
     if (!host) return;
     _levels = [];
     _host = host;
+    _popout = false;
     _hostCompacto = !(opts && opts.compacto === false);
     _abrir(ticker, isIntl, quote);
 };
@@ -1218,11 +1221,11 @@ function _abrir(ticker, isIntl, quote) {
             var st = document.createElement('style');
             st.id = 'mc-embed-css';
             st.textContent = '.mc-embedded .mc-sep,.mc-embedded .mc-lbl,.mc-embedded .mc-hint,'
-                + '.mc-embedded #mc-expand-btn,.mc-embedded #mc-close-btn{display:none!important}'
+                + '.mc-embedded #mc-close-btn{display:none!important}'
                 + '.mc-embedded button{padding:.12rem .38rem!important;font-size:.72rem!important}'
                 + '.mc-embedded #mc-status{font-size:.64rem!important;padding:.25rem .5rem!important}'
                 + '.mc-embedded #mc-title{font-size:.9rem!important}.mc-embedded #mc-price{font-size:.95rem!important}'
-                + '.mc-inline #mc-expand-btn,.mc-inline #mc-close-btn{display:none!important}';
+                + '.mc-inline #mc-close-btn{display:none!important}';
             document.head.appendChild(st);
         }
         _expanded = false;
@@ -1343,27 +1346,57 @@ function _abrir(ticker, isIntl, quote) {
 }
 
 MyChart._close = function() {
+    if (_popout) { _voltaEmbutido(); return; }      // gráfico embutido ampliado: volta para o lugar na página
     if (_modal) _modal.style.display = 'none';
     _state = null; _view = null;
 };
 
-MyChart._toggleExpand = function() {
-    if (!_card) return;
-    _expanded = !_expanded;
-    _card.style.cssText = _cardStyle(_expanded);
+function _botaoExpandir() {
     var btn = document.getElementById('mc-expand-btn');
-    if (btn) {
-        btn.textContent = _expanded ? '⛶' : '⛶';
-        btn.title = _expanded ? 'Recolher' : 'Expandir em tela cheia';
-        btn.style.background = _expanded ? '#3b82f6' : 'var(--mc-btn)';
-        btn.style.color      = _expanded ? '#fff'    : 'var(--mc-tx2)';
-    }
+    if (!btn) return;
+    btn.title = _popout ? 'Voltar o gráfico para a página (Esc)'
+              : (_expanded ? 'Recolher' : (_host ? 'Ampliar o gráfico sobre a página (E)' : 'Expandir em tela cheia (E)'));
+    btn.style.background = _expanded ? '#3b82f6' : 'var(--mc-btn)';
+    btn.style.color      = _expanded ? '#fff'    : 'var(--mc-tx2)';
+}
+function _redesenhaDepois() {
     // O card mudou de tamanho — recalcula canvas e redesenha na próxima
     // repintura (o navegador ainda não aplicou o novo layout neste frame).
     requestAnimationFrame(function() {
         _resize();
         if (_state) _draw();
     });
+}
+
+// Gráfico embutido na página → ampliado num modal sobre a própria página (a tela continua ao fundo).
+// É o mesmo card: zoom, período, médias, linhas e níveis seguem iguais; ao fechar ele volta para o lugar.
+function _ampliaEmbutido() {
+    if (!_host || !_card || !_modal) return;
+    _popout = true; _expanded = true;
+    _card.classList.remove('mc-embedded'); _card.classList.remove('mc-inline');
+    _card.style.cssText = _cardStyle(true);
+    _modal.appendChild(_card);
+    _modal.style.display = 'flex';
+    _botaoExpandir(); _redesenhaDepois();
+}
+function _voltaEmbutido() {
+    _popout = false; _expanded = false;
+    if (_modal) _modal.style.display = 'none';
+    if (!_host || !_card) return;
+    _card.classList.toggle('mc-embedded', _hostCompacto);
+    _card.classList.toggle('mc-inline', !_hostCompacto);
+    _card.style.cssText = _cardStyleEmbed();
+    _host.appendChild(_card);
+    _botaoExpandir(); _redesenhaDepois();
+}
+
+MyChart._toggleExpand = function() {
+    if (!_card) return;
+    if (_popout) { _voltaEmbutido(); return; }
+    if (_host && _card.parentNode === _host) { _ampliaEmbutido(); return; }
+    _expanded = !_expanded;
+    _card.style.cssText = _cardStyle(_expanded);
+    _botaoExpandir(); _redesenhaDepois();
 };
 
 // ── Resize canvas ──────────────────────────────────────────────────────────────
@@ -1383,12 +1416,12 @@ function _resize() {
         // em vez de deixar H crescer proporcional à largura.
         var outros = 0;
         Array.prototype.forEach.call(_card.children, function(el) {
-            if (el !== wrap && el.id !== 'mc-vol-canvas' && el.tagName !== 'CANVAS') {
+            if (el !== wrap && !el.querySelector('#mc-vol-canvas') && el.tagName !== 'CANVAS') {
                 outros += el.offsetHeight || 0;
             }
         });
-        var volH = Math.round(H * 0.15); // aproximação p/ subtrair antes de fixar H
-        var disponivel = _card.clientHeight - outros - volH;
+        // o que sobra fica para preço + volume (volume = 15% da altura do preço)
+        var disponivel = Math.floor((_card.clientHeight - outros - 2) / 1.15);
         if (disponivel > 260) H = disponivel;
     }
     _canvas.width        = W * dpr;

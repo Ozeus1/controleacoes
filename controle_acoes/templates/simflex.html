@@ -113,6 +113,10 @@
   .sf-leg { display:inline-block; padding:.02rem .35rem; border-radius:3px; font-size:.72rem; font-weight:700; margin-right:.2rem; }
   .sf-leg.c { background:rgba(59,130,246,.18); color:#60a5fa; } .sf-leg.v { background:rgba(248,113,113,.16); color:#f87171; }
   .sf-hgrid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:1rem; }
+  .sf-barr { border-top:1px solid var(--sf-line); padding:.55rem 1rem .8rem; }
+  .sf-barr-h { cursor:pointer; font-size:.85rem; font-weight:600; user-select:none; display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+  .sf-barr-h small { font-weight:400; color:var(--sf-mut); font-size:.75rem; }
+  #sf-barr { margin-top:.55rem; overflow-x:auto; }
   .sf-obs { white-space:pre-wrap; background:var(--sf-bg2); border:1px dashed var(--sf-line); border-radius:6px; padding:.6rem .8rem; font-size:.82rem; }
   @media (max-width: 900px) { .sf-hgrid { grid-template-columns:1fr; } }
   @media (max-width: 900px) { .sf-main { flex-direction:column; } .sf-stats { width:auto; } }
@@ -141,7 +145,8 @@
   <!-- Gráfico do ativo (MyChart) com breakevens, aberto sob demanda -->
   <div id="sf-ativo-graf" style="display:none;"></div>
 </div>
-<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/barreiras_scan.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('sf-ativo-graf'), {
     ticker: function () { return window.__sfTk || ''; },
@@ -162,7 +167,8 @@ var CUR = 'list';       // 'list' ou índice da aba
 var NOVAS = 0;
 var GL = {               // preferências do gráfico (globais)
   teorica: false, expiracao: true, atual: true, area: false, pct: false, sig: 2,
-  probSrc: 'teo', probManual: 30, slices: [], nMeses: 3, weekly: false, mercado: 'merc', gregas: true
+  probSrc: 'teo', probManual: 30, slices: [], nMeses: 3, weekly: false, mercado: 'merc', gregas: true,
+  barreiras: true, barrAberto: false
 };
 try { var _g = JSON.parse(localStorage.getItem('simflex_gl') || 'null'); if (_g) { for (var k in _g) GL[k] = _g[k]; } } catch (e) {}
 if (!GL.v2) { GL.probSrc = 'teo'; GL.v2 = 1; }
@@ -418,6 +424,37 @@ function opcoesStrike(t, l) {
   return h;
 }
 
+// ── Scanner de barreiras (mesma busca da tela Payoff) — por aba; linhas no payoff e no gráfico do ativo ──
+var SCAN = null;
+function montaBarreiras(t) {
+  SCAN = window.BarreirasScan ? BarreirasScan.criar($('sf-barr'), {
+    ticker: function () { return t.ativo; },
+    spot: function () { return t.spot; },
+    estado: t.scan || null,
+    onChange: function () { t.scan = SCAN.estado(); resumoBarreiras(t); calcula(); }
+  }) : null;
+  resumoBarreiras(t);
+  $('sf-barr-tog').addEventListener('click', function () {
+    GL.barrAberto = !GL.barrAberto; salvaGL();
+    $('sf-barr').style.display = GL.barrAberto ? '' : 'none';
+    $('sf-barr-seta').textContent = GL.barrAberto ? '▾' : '▸';
+  });
+}
+/** Barreiras do scanner que aparecem nos gráficos (as marcadas, do ativo atual da aba). */
+function barreirasVis(t) {
+  if (!GL.barreiras || !t || !t.scan || !t.scan.bars || t.scan.ticker !== t.ativo) return [];
+  return t.scan.bars.filter(function (b) { return b.vis !== false; });
+}
+function rotBarreira(b) { return 'Barreira ' + (b.lado === 'put' ? 'PUT' : 'CALL') + ' · IQ ' + fmt(b.iq); }
+function niveisBarreiras(t) {
+  return barreirasVis(t).map(function (b) { return { price: +b.strike, label: rotBarreira(b), color: '#e879f9' }; });
+}
+function resumoBarreiras(t) {
+  var el = $('sf-barr-resumo'); if (!el) return;
+  var n = t.scan && t.scan.bars && t.scan.ticker === t.ativo ? t.scan.bars.length : 0, v = barreirasVis(t).length;
+  el.textContent = n ? n + ' encontrada(s) · ' + v + ' no gráfico' + (GL.barreiras ? '' : ' (ocultas em Curvas)') : '— buscar strikes com muita posição descoberta';
+}
+
 function renderAba() {
   var t = TAB();
   var chgCls = t.chg > 0 ? 'pos' : t.chg < 0 ? 'neg' : '';
@@ -456,7 +493,7 @@ function renderAba() {
     '<div id="sf-hist"></div>' +
     '<div class="sf-chartbar">' +
       '<div class="sf-dd" id="dd-curvas"><span>Curvas ▾</span><div class="pane">' +
-        ['teorica:Teórica', 'expiracao:Expiração', 'atual:Atual', 'area:Área Lucro/Prejuízo'].map(function (p) { p = p.split(':');
+        ['teorica:Teórica', 'expiracao:Expiração', 'atual:Atual', 'area:Área Lucro/Prejuízo', 'barreiras:Barreiras do scanner'].map(function (p) { p = p.split(':');
           return '<label><input type="checkbox" data-c="' + p[0] + '"' + (GL[p[0]] ? ' checked' : '') + '> ' + p[1] + '</label>'; }).join('') + '</div></div>' +
       '<div class="sf-dd" id="dd-slices"><span>Simular Slices ▾</span><div class="pane" style="flex-direction:column;align-items:flex-start;">' +
         '<div style="display:flex;gap:.4rem;align-items:center;">+ <input class="sf-in" id="sl-dias" placeholder="dias úteis" style="width:80px;"> d.u. à frente, Δ vol <input class="sf-in" id="sl-vol" placeholder="0" style="width:55px;"> pp ' +
@@ -472,8 +509,12 @@ function renderAba() {
       '<div class="sf-sig" id="sf-sig">' + [1, 2, 3].map(function (n) { return '<span data-s="' + n + '"' + (GL.sig === n ? ' class="on"' : '') + '>' + n + 'σ</span>'; }).join('') + '</div>' +
       '<button class="sf-shot" id="sf-shot" title="Salvar imagem do gráfico">📷</button>' +
       '<canvas id="sf-cv" data-tema-canvas style="width:100%;height:560px;display:block;"></canvas></div>' +
-      '<div class="sf-stats" id="sf-stats"></div></div>';
+      '<div class="sf-stats" id="sf-stats"></div></div>' +
+    '<div class="sf-barr"><div class="sf-barr-h" id="sf-barr-tog" title="Barreiras = strikes com muita posição descoberta em aberto (Mapa de Opções). Ficam como linhas no gráfico e no gráfico do ativo.">' +
+      '<span id="sf-barr-seta">' + (GL.barrAberto ? '▾' : '▸') + '</span> ▥ Scanner de barreiras <small id="sf-barr-resumo"></small></div>' +
+      '<div id="sf-barr"' + (GL.barrAberto ? '' : ' style="display:none;"') + '></div></div>';
   $('sf-body').innerHTML = h;
+  montaBarreiras(t);
   renderLegs(); bindAba(); calcula(); renderHist();
 }
 
@@ -805,7 +846,7 @@ function calcula() {
   CALC = null;
   window.__sfTk = t.ativo; window.__sfSpot = S; window.__sfChg = t.chg;
   $('sf-ativo-graf').style.display = t.ativo ? '' : 'none';
-  if (!S || !legs.length) { $('sf-stats').innerHTML = '<div class="sf-empty">Sem dados para o gráfico.</div>'; desenha(); AtivoGraf.update({ bes: [] }); return; }
+  if (!S || !legs.length) { $('sf-stats').innerHTML = '<div class="sf-empty">Sem dados para o gráfico.</div>'; desenha(); AtivoGraf.update({ bes: [], niveis: niveisBarreiras(t) }); return; }
   var dE = dataExp(legs) || hoje();
   var duE = du(hoje(), dE);
   var fExp = function (x) { return plEm(legs, x, dE, 'sai'); };
@@ -818,7 +859,7 @@ function calcula() {
   var bes = [];
   for (i = 1; i <= N; i++) { if ((ys[i - 1] < 0 && ys[i] >= 0) || (ys[i - 1] >= 0 && ys[i] < 0)) { bes.push(xs[i - 1] + (0 - ys[i - 1]) * (xs[i] - xs[i - 1]) / (ys[i] - ys[i - 1])); } }
   // gráfico do ativo: breakevens acompanham o payoff da aba
-  AtivoGraf.update({ bes: bes.map(function (b) { return Math.round(b * 100) / 100; }) });
+  AtivoGraf.update({ bes: bes.map(function (b) { return Math.round(b * 100) / 100; }), niveis: niveisBarreiras(t) });
   // probabilidades (lognormal neutra ao risco)
   var sig = volProb(legs), Ty = Math.max(duE, 1) / 252, mu = Math.log(S) + (r - sig * sig / 2) * Ty, sd = sig * Math.sqrt(Ty);
   var pLucro = 0, M = 800;
@@ -941,6 +982,24 @@ function desenha() {
     g.fillStyle = COR; g.fillRect(bx0, Tp - 22, tw, 19);
     g.fillStyle = '#062a30'; g.textAlign = 'left'; g.fillText(lbl, bx0 + 7, Tp - 8);
     g.fillStyle = COR; g.textAlign = 'center'; g.font = 'bold 12px sans-serif'; g.fillText(fmt(c.S), sx, Tp + ph + 14);
+  }
+  // barreiras do scanner: linha vertical tracejada + etiqueta no topo (escalonadas para não se sobreporem)
+  var bvis = barreirasVis(t).filter(function (b) { return b.strike > x0 && b.strike < x1; }).sort(function (a, b) { return a.strike - b.strike; });
+  if (bvis.length) {
+    g.save(); g.setLineDash([4, 4]); g.strokeStyle = '#e879f9'; g.lineWidth = 1.2;
+    bvis.forEach(function (b) { var bx = X(b.strike); g.beginPath(); g.moveTo(bx, Tp); g.lineTo(bx, Tp + ph); g.stroke(); });
+    g.setLineDash([]); g.font = 'bold 11px sans-serif'; g.textAlign = 'left';
+    var fimLinha = [];                                   // última borda direita usada em cada linha de etiquetas
+    bvis.forEach(function (b) {
+      var txt = (b.lado === 'put' ? 'PUT ' : 'CALL ') + fmt(b.strike) + ' · IQ ' + fmt(b.iq), tw = g.measureText(txt).width + 10, bx = X(b.strike);
+      var x = Math.min(Math.max(bx - tw / 2, L + 2), L + pw - tw - 2), lin = 0;
+      while (fimLinha[lin] != null && x < fimLinha[lin] + 4) lin++;
+      fimLinha[lin] = x + tw;
+      var y = Tp + 6 + (lin % 6) * 19;
+      g.fillStyle = '#e879f9'; g.fillRect(x, y, tw, 16);
+      g.fillStyle = '#2a0a2e'; g.fillText(txt, x + 5, y + 12);
+    });
+    g.restore();
   }
   // probabilidades por região (abaixo, dentro e acima da faixa σ)
   var pr = function (s) { return ncdf((Math.log(s) - c.mu) / c.sd); };

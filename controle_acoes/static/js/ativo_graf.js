@@ -4,9 +4,10 @@
  *                               quote:  function () { return { price: 167.55, change: -0.48 }; } });
  *   // a cada redesenho do payoff da página:
  *   AtivoGraf.update({ bes: [171.57, 208.73] });
+ *   // outros níveis (ex.: barreiras do scanner), sempre desenhados: niveis: [{price, label, color}]
  * O checkbox "Mostrar breakevens" fica salvo no navegador (mesma chave das telas Payoff e Simulador). */
 (function () {
-    var _cfg = null, _el = null, _dados = { bes: [] };
+    var _cfg = null, _el = null, _dados = { bes: [], niveis: [] };
 
     function q(sel) { return _el ? _el.querySelector(sel) : null; }
     function aberto() { var h = q('.ag-host'); return !!(h && h.style.display !== 'none' && h.dataset.ativo); }
@@ -15,7 +16,8 @@
         if (!aberto() || !window.MyChart) return;
         var be = q('.ag-chk-be');
         if (MyChart.setLevels)
-            MyChart.setLevels(be && be.checked ? (_dados.bes || []).map(function (p) { return { price: p, label: 'BE' }; }) : []);
+            MyChart.setLevels((be && be.checked ? (_dados.bes || []).map(function (p) { return { price: p, label: 'BE' }; }) : [])
+                .concat(_dados.niveis || []));
     }
 
     function ticker() {
@@ -65,7 +67,7 @@
             be.addEventListener('change', function () { localStorage.setItem('graf-be', be.checked ? '1' : '0'); aplica(); });
         },
         update: function (d) {
-            _dados = { bes: (d && d.bes) || [] };
+            _dados = { bes: (d && d.bes) || [], niveis: (d && d.niveis) || [] };
             if (_el) {
                 var tk = q('.ag-tk'), t = ticker();
                 if (tk && !aberto()) tk.textContent = t;

@@ -78,6 +78,9 @@
     border-radius:5px; padding:.1rem .5rem; font-size:.74rem; cursor:pointer; }
 .br-bk-btn:hover, .br-bk-btn.on { border-color:#3b82f6; background:rgba(14,165,233,.14); }
 .br-alt-table tbody tr { cursor:pointer; }
+.br-alt-table .br-q { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.br-alt-table td.br-q.bid { color:#22c55e; }
+.br-alt-table td.br-q.ask { color:#ef4444; }
 .br-alt-table tbody tr:hover td { background:rgba(148,163,184,.08); }
 .br-alt-table tr.bk-sel td { box-shadow:inset 0 1px 0 #3b82f6, inset 0 -1px 0 #3b82f6; }
 .br-book { border:1px solid rgba(59,130,246,.45); border-radius:8px; padding:.6rem .8rem; margin:0 0 .8rem;
@@ -102,6 +105,24 @@
 .br-book-rod { font-size:.76rem; color:var(--text-secondary); margin-top:.3rem; }
 .br-book-exec { margin-top:.55rem; font-size:.82rem; display:flex; flex-direction:column; gap:.2rem; }
 .br-book-exec .aviso { color:#f59e0b; }
+.br-plano { margin-top:.7rem; border-top:1px dashed var(--border-color); padding-top:.6rem; font-size:.82rem; }
+.br-plano-top { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-bottom:.45rem; }
+.br-plano-top .cfg { margin-left:auto; display:flex; gap:.8rem; flex-wrap:wrap; align-items:center; font-size:.76rem; }
+.br-plano-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:.7rem; }
+.br-etapa { border:1px solid var(--border-color); border-radius:6px; padding:.45rem .6rem; min-width:0; }
+.br-etapa .tit { font-size:.74rem; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.03em; }
+.br-etapa .ord { font-weight:700; margin:.1rem 0 .35rem; }
+.br-etapa .ord .c { color:#22c55e; } .br-etapa .ord .v { color:#ef4444; }
+.br-etapa-campos { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.35rem; }
+.br-etapa-campos label { display:flex; flex-direction:column; gap:.1rem; font-size:.7rem; color:var(--text-secondary); min-width:0; }
+.br-etapa-campos input { width:100%; min-width:0; padding:.2rem .35rem; font-size:.82rem; text-align:right;
+    border:1px solid var(--border-color); border-radius:4px; background:var(--input-bg, var(--card-bg)); color:var(--text-primary); }
+.br-etapa pre { margin:.4rem 0 .3rem; padding:.3rem .45rem; font-size:.78rem; white-space:pre; overflow-x:auto;
+    background:rgba(148,163,184,.12); border-radius:4px; }
+.br-etapa .cols { font-size:.68rem; color:var(--text-secondary); }
+.br-etapa .aviso, .br-plano .aviso { color:#f59e0b; font-size:.76rem; }
+.br-plano-pior { margin-top:.55rem; display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+@media (max-width:520px) { .br-etapa-campos { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 .br-linhas { margin-top:1rem; }
 .br-tab { width:100%; border-collapse:collapse; font-size:.85rem; }
@@ -359,7 +380,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=7"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=8"></script>
 <script>
 (function () {
 'use strict';
@@ -551,6 +572,17 @@ function brFonte(f) {
 function brRenderResultados() {
     var wrap = document.getElementById('br-results');
     if (!BR_RESULTADOS.length) { wrap.innerHTML = ''; return; }
+    // O painel do book é redesenhado a cada atualização (10 s): guarda o campo do plano em edição para devolver o foco
+    var foco = document.activeElement, focoId = foco && foco.id && foco.id.indexOf('brp-') === 0 ? foco.id : null, sel = null;
+    if (focoId) { try { sel = [foco.selectionStart, foco.selectionEnd]; } catch (e) {} }
+    brRenderResultadosHtml(wrap);
+    if (focoId) {
+        var el = document.getElementById(focoId);
+        if (el) { el.focus(); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+    }
+}
+function brQ(v) { return v != null && v > 0 ? fmtNum(v) : '—'; }
+function brRenderResultadosHtml(wrap) {
     wrap.innerHTML = BR_RESULTADOS.map(function (res, ri) {
         var perna = res.perna_atual || {};
         var bk = BR_BOOK[ri];
@@ -602,6 +634,13 @@ function brRenderResultados() {
                        ? ' <span class="br-tag' + (a.tag.indexOf('crédito') >= 0 ? ' pos' : '') + '">' + escHtml(a.tag) + '</span>' : '') + '</td>'
                  + '<td>' + fmtBRL(a.strike) + '</td>'
                  + '<td>' + (a.dif_strike >= 0 ? '+' : '') + fmtNum(a.dif_strike) + '</td>'
+                 + '<td class="br-q bid">' + brQ(a.bid) + '</td>'
+                 + '<td class="br-q ask">' + brQ(a.ask) + '</td>'
+                 + '<td class="br-q">' + brQ(a.mid) + '</td>'
+                 + '<td class="br-q" title="' + escHtml(a.teorico != null
+                       ? 'Black-Scholes com VI de ' + fmtNum(a.teorico_iv) + '% (' + (a.teorico_fonte || '') + ')'
+                         + (a.ultimo ? ' · último R$ ' + fmtNum(a.ultimo) : '')
+                       : 'Não foi possível calcular: ' + (a.teorico_motivo || 'dados insuficientes')) + '">' + brQ(a.teorico) + '</td>'
                  + '<td>' + fmtBRL(a.close_price) + brFonte(a.fonte_fech) + '</td>'
                  + '<td>' + fmtBRL(a.open_price) + brFonte(a.fonte_abert) + '</td>'
                  + '<td class="' + (a.net_roll_total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(a.net_roll_total) + '</td>'
@@ -612,7 +651,12 @@ function brRenderResultados() {
         }).join('');
         return '<div class="br-result-card">' + head
              + '<div style="overflow-x:auto;"><table class="br-alt-table"><thead><tr>'
-             + '<th>Vencimento</th><th>Ticker</th><th>Strike</th><th>Dif.</th><th>Fecha</th><th>Abre</th><th>Crédito/déb.</th><th></th>'
+             + '<th>Vencimento</th><th>Ticker</th><th>Strike</th><th>Dif.</th>'
+             + '<th class="br-q" title="Melhor oferta de compra da substituta">Bid</th>'
+             + '<th class="br-q" title="Melhor oferta de venda da substituta">Ask</th>'
+             + '<th class="br-q" title="Meio do spread (bid + ask) / 2">Mid</th>'
+             + '<th class="br-q" title="Preço teórico Black-Scholes da substituta (passe o mouse no valor para ver a VI usada)">Teórico</th>'
+             + '<th>Fecha</th><th>Abre</th><th>Crédito/déb.</th><th></th>'
              + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
     }).join('');
 }
@@ -748,8 +792,162 @@ function brBookPainel(ri) {
         if (qty && qA && qA < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(alt.ticker) + ': só ' + brBookQtd(qA) + ' no melhor preço — a posição tem ' + brBookQtd(qty) + '.</span>');
         h += '<div class="br-book-exec">' + linhas.join('') + '</div>';
     }
+    if (alt) h += brPlanoHtml(ri, bk.ai);
     return h + '</div>';
 }
+
+// ── Plano de execução em 2 etapas (Pnt · Importação de Basket · Robô - Direcional / Price Hunter) ──
+// Etapa 1 fecha a atual (recompra a vendida subindo o preço até o teto; vende a comprada descendo até o piso);
+// etapa 2, depois da 1ª executada, abre a substituta no mesmo sentido da posição.
+// Os valores digitados ficam em BR_PLANO[atual>nova]; o que não foi digitado sai do book (ou da busca).
+var BR_PLANO = {};
+var BR_PLANO_CFG = (function () {
+    var c = { lim: false, tomar: true, neg: false };
+    try { var j = JSON.parse(localStorage.getItem('br-plano-cfg') || 'null'); if (j) { for (var k in c) if (k in j) c[k] = !!j[k]; } } catch (e) {}
+    return c;
+})();
+window.brPlanoCfg = function (k, on) {
+    BR_PLANO_CFG[k] = !!on;
+    try { localStorage.setItem('br-plano-cfg', JSON.stringify(BR_PLANO_CFG)); } catch (e) {}
+    brRenderResultados();
+};
+function brPlanoChave(ri, ai) {
+    var res = BR_RESULTADOS[ri], alt = res && (res.alternativas || [])[ai];
+    return ((res && res.perna_atual) || {}).ticker + '>' + (alt ? alt.ticker : '');
+}
+window.brPlanoEdita = function (ri, ai, campo, el) {
+    var k = brPlanoChave(ri, ai);
+    (BR_PLANO[k] = BR_PLANO[k] || {})[campo] = el.value;
+    if (el.value.trim() === '') delete BR_PLANO[k][campo];
+    brRenderResultados();
+};
+window.brPlanoReset = function (ri, ai) { delete BR_PLANO[brPlanoChave(ri, ai)]; brRenderResultados(); };
+
+// % da distância bid→ask até o limite (compra: 0% = bid, 100% = ask; venda invertida: 0% = ask, 100% = bid)
+function brPlanoPct(cv, lim, b) {
+    if (!b || !b.bid || !b.ask || b.ask <= b.bid || !lim) return null;
+    var p = cv === 'C' ? (lim - b.bid) / (b.ask - b.bid) : (b.ask - lim) / (b.ask - b.bid);
+    return Math.floor(p * 100 + 1e-9);
+}
+
+// Calcula as 2 etapas (valores digitados > book > preço da busca)
+function brPlanoCalc(ri, ai) {
+    var res = BR_RESULTADOS[ri], bk = BR_BOOK[ri] || { books: {} }, perna = res.perna_atual || {};
+    var alt = (res.alternativas || [])[ai], vende = perna.side === 'SELL', qty = Number(perna.qty) || 0;
+    var u = BR_PLANO[brPlanoChave(ri, ai)] || {};
+    function etapa(n, ticker, cv, b, ref) {
+        // compra: começa no bid e sobe até o ask; venda: começa no ask e desce até o bid
+        var iniBook = b ? (cv === 'C' ? b.bid : b.ask) : null, limBook = b ? (cv === 'C' ? b.ask : b.bid) : null;
+        var e = { n: n, ticker: ticker, cv: cv, qty: qty, b: b,
+                  ini: u['i' + n] != null ? parseVal(u['i' + n]) : (iniBook || ref || 0),
+                  passo: u['p' + n] != null ? parseVal(u['p' + n]) : 0.01,
+                  lim: u['l' + n] != null ? parseVal(u['l' + n]) : (limBook || ref || 0),
+                  semBook: !b || !b.bid || !b.ask };
+        e.pctAuto = brPlanoPct(cv, e.lim, b);
+        e.pct = u['t' + n] != null ? parseVal(u['t' + n]) : e.pctAuto;
+        e.passoTxt = fmtNum((cv === 'V' && BR_PLANO_CFG.neg ? -1 : 1) * e.passo);
+        var cols = [ticker, cv, String(qty)], nomes = ['Ativo', 'C/V', 'Qtd.'];
+        if (BR_PLANO_CFG.lim) { cols.push(fmtNum(e.lim)); nomes.push('Lim. pr.'); }
+        cols.push(e.passoTxt); nomes.push('Incr/Decr pr. busca');
+        if (BR_PLANO_CFG.tomar) { cols.push(e.pct != null ? fmtNum(e.pct, 0) : ''); nomes.push('Limite p/ tomar (% bid/ask)'); }
+        cols.push(fmtNum(e.ini)); nomes.push('Pr. da busca');
+        e.linha = cols.join('\t'); e.nomes = nomes;
+        return e;
+    }
+    var e1 = etapa(1, perna.ticker, vende ? 'C' : 'V', bk.books[perna.ticker], alt.close_price);
+    var e2 = etapa(2, alt.ticker, vende ? 'V' : 'C', bk.books[alt.ticker], alt.open_price);
+    // pior caso: as duas pontas executadas no limite (teto/piso)
+    var pior = (vende ? (e2.lim - e1.lim) : (e1.lim - e2.lim));
+    var melhor = (vende ? (e2.ini - e1.ini) : (e1.ini - e2.ini));
+    return { perna: perna, alt: alt, vende: vende, qty: qty, e1: e1, e2: e2, pior: pior, melhor: melhor };
+}
+
+function brPlanoHtml(ri, ai) {
+    var P = brPlanoCalc(ri, ai), u = BR_PLANO[brPlanoChave(ri, ai)] || {};
+    function campo(n, k, rot, val, tip, ph) {
+        var id = 'brp-' + ri + '-' + k + n, tem = u[k + n] != null;
+        return '<label title="' + escHtml(tip) + '">' + rot
+             + '<input id="' + id + '" type="text" inputmode="decimal" value="' + escHtml(tem ? u[k + n] : (val == null ? '' : val)) + '"'
+             + (ph ? ' placeholder="' + escHtml(ph) + '"' : '')
+             + ' oninput="brPlanoEdita(' + ri + ',' + ai + ',\'' + k + n + '\',this)"></label>';
+    }
+    function bloco(e, titulo) {
+        var compra = e.cv === 'C';
+        var h = '<div class="br-etapa"><div class="tit">' + titulo + '</div>'
+              + '<div class="ord"><span class="' + (compra ? 'c' : 'v') + '">' + (compra ? 'Compra' : 'Venda') + '</span> '
+              + e.qty.toLocaleString('pt-BR') + ' ' + escHtml(e.ticker) + '</div>'
+              + '<div class="br-etapa-campos">'
+              + campo(e.n, 'i', 'Preço inicial', fmtNum(e.ini), 'Preço por onde o robô começa (coluna Pr. da busca). Padrão: '
+                      + (compra ? 'o bid' : 'o ask') + ' atual — fica na fila sem cruzar o book.')
+              + campo(e.n, 'p', compra ? 'Incremento' : 'Decremento', fmtNum(e.passo), 'Passo do Price Hunter (coluna Incr/Decr pr. busca)')
+              + campo(e.n, 'l', compra ? 'Teto' : 'Piso', fmtNum(e.lim), (compra ? 'Preço máximo que aceito pagar' : 'Preço mínimo que aceito receber')
+                      + '. Padrão: ' + (compra ? 'o ask' : 'o bid') + ' atual. Vai na coluna Lim. pr. (se marcada) e serve de base para o % bid/ask.')
+              + campo(e.n, 't', '% bid/ask', e.pctAuto != null ? fmtNum(e.pctAuto, 0) : '', 'Limite p/ tomar (% bid/ask): '
+                      + (compra ? '0% = bid, 100% = ask' : '0% = ask, 100% = bid (venda invertida)') + '. Calculado pelo '
+                      + (compra ? 'teto' : 'piso') + ' com o book de agora; digite para fixar.', e.semBook ? 'sem book' : '')
+              + '</div>'
+              + '<pre>' + escHtml(e.linha.replace(/\t/g, '   ')) + '</pre>'
+              + '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;">'
+              + '<button type="button" class="btn btn-secondary btn-sm" style="padding:.15rem .6rem;font-size:.78rem;" onclick="brPlanoCopia('
+              + ri + ',' + ai + ',' + e.n + ')" title="Copia a linha (separada por TAB) para colar no Importação de Basket do Pnt">📋 Copiar etapa ' + e.n + '</button>'
+              + '<span class="cols">' + e.nomes.join(' · ') + '</span></div>';
+        if (e.semBook) h += '<div class="aviso">⚠️ Livro sem ' + (!e.b ? 'ofertas' : (!e.b.bid ? 'bid' : 'ask')) + ' para ' + escHtml(e.ticker)
+                          + ': o preço inicial veio da busca e o % bid/ask não tem referência. Confira no Pnt como o robô se comporta com o livro vazio.</div>';
+        if (e.ini && e.lim && (compra ? e.ini > e.lim : e.ini < e.lim))
+            h += '<div class="aviso">⚠️ O preço inicial já passa do ' + (compra ? 'teto' : 'piso') + '.</div>';
+        return h + '</div>';
+    }
+    var v = P.vende;
+    var h = '<div class="br-plano"><div class="br-plano-top"><strong>🧭 Plano de execução em 2 etapas</strong>'
+          + '<span class="br-hint">Pnt · Importação de Basket · Robô - Direcional (Price Hunter) · formato pt-BR · mande a 2ª só depois de a 1ª executar</span>'
+          + '<span class="cfg">'
+          + '<label class="br-chk-label" title="Inclui a coluna Lim. pr. (o teto/piso em R$) — marque a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'lim\',this.checked)"'
+          + (BR_PLANO_CFG.lim ? ' checked' : '') + '> Lim. pr.</label>'
+          + '<label class="br-chk-label" title="Inclui a coluna Limite p/ tomar (% bid/ask) — marque a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'tomar\',this.checked)"'
+          + (BR_PLANO_CFG.tomar ? ' checked' : '') + '> Limite p/ tomar (% bid/ask)</label>'
+          + '<label class="br-chk-label" title="Manda o decremento da venda negativo (ex.: -0,01), caso o Pnt espere o sinal"><input type="checkbox" onchange="brPlanoCfg(\'neg\',this.checked)"'
+          + (BR_PLANO_CFG.neg ? ' checked' : '') + '> decremento negativo</label>'
+          + '<button type="button" class="br-bk-btn" onclick="brPlanoReset(' + ri + ',' + ai + ')" title="Descarta o que foi digitado e volta aos valores do book">↺ do book</button>'
+          + '</span></div><div class="br-plano-grid">'
+          + bloco(P.e1, '1ª etapa · ' + (v ? 'recompra a vendida' : 'vende a comprada'))
+          + bloco(P.e2, '2ª etapa · ' + (v ? 'vende a substituta' : 'compra a substituta'))
+          + '</div>';
+    var cls = function (x) { return x >= 0 ? 'positive' : 'negative'; };
+    h += '<div class="br-plano-pior"><span>Pior caso (' + (v ? 'recompra no teto e vende no piso' : 'vende no piso e compra no teto') + '): <strong class="' + cls(P.pior) + '">'
+       + fmtBRLSigned(P.pior) + '</strong> por opção · <strong class="' + cls(P.pior) + '">' + fmtBRLSigned(P.pior * P.qty) + '</strong> no total'
+       + ' &nbsp;·&nbsp; pelos preços iniciais: <strong class="' + cls(P.melhor) + '">' + fmtBRLSigned(P.melhor * P.qty) + '</strong></span>'
+       + '<button type="button" class="btn btn-secondary btn-sm" style="padding:.15rem .6rem;font-size:.78rem;" onclick="brPlanoMultiLeg(' + ri + ',' + ai + ')"'
+       + ' title="Abre o envio ao Pnt (MultiLeg, as 2 pernas juntas) com o teto e o piso do plano">📋 MultiLeg com o pior caso</button></div>';
+    if (P.pior < 0) h += '<div class="aviso">⚠️ No pior caso a rolagem sai a débito de ' + fmtBRL(P.pior * P.qty) + '.</div>';
+    h += '<div class="br-hint" style="margin-top:.3rem;">As 2 ordens separadas correm risco de perna: a 2ª pode não executar depois da 1ª. '
+       + 'O MultiLeg manda as duas juntas e só executa a rolagem inteira.</div>';
+    return h + '</div>';
+}
+
+window.brPlanoCopia = function (ri, ai, n) {
+    var e = brPlanoCalc(ri, ai)['e' + n];
+    if (!e) return;
+    var txt = e.linha;
+    function fallback() { window.prompt('Copie a linha (Ctrl+C) e cole no Importação de Basket do Pnt:', txt); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () {
+            var b = document.activeElement;
+            if (b && b.tagName === 'BUTTON') { var t = b.textContent; b.textContent = '✅ Copiada'; setTimeout(function () { b.textContent = t; }, 1500); }
+        }, fallback);
+    } else fallback();
+};
+
+window.brPlanoMultiLeg = function (ri, ai) {
+    var P = brPlanoCalc(ri, ai);
+    if (!window.PntBoca) return;
+    PntBoca.rolagem({
+        titulo: '🔁 Rolagem ' + P.perna.ticker + ' → ' + P.alt.ticker + ' — Pnt (pior caso do plano)',
+        nomeRef: 'do plano (teto/piso)', rotuloRef: 'Pelo plano', alvoRef: 'o plano',
+        pares: [{ atual: { ticker: P.perna.ticker, side: P.perna.side, qty: P.qty, tipo: P.perna.opt_type,
+                           strike: P.perna.strike, exp: P.perna.exp, preco: P.e1.lim },
+                  nova:  { ticker: P.alt.ticker, tipo: P.perna.opt_type, strike: P.alt.strike, exp: P.alt.exp, preco: P.e2.lim } }]
+    });
+};
 
 // ── Enviar ao Pnt: a rolagem no formato do MultiLeg (modal compartilhado static/js/pnt_boca.js) ──
 // Cada rolagem = 2 pernas: fecha a atual (recompra a vendida / vende a comprada) e abre a substituta no mesmo sentido.

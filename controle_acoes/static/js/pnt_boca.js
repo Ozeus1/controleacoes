@@ -433,8 +433,10 @@
     // da posição original — tudo numa linha só do MultiLeg do Pnt.
     //   o = {titulo, pares:[{atual:{ticker, side:'BUY'|'SELL' (da POSIÇÃO), qty, tipo, strike, exp, preco (fechamento)},
     //                        nova:{ticker, qty (opcional: = atual.qty), tipo, strike, exp, preco (abertura)}}]}
+    //   Opcionais: nomeRef ('da busca'), rotuloRef ('Pela busca'), alvoRef ('a busca') — de onde vêm os preços.
     function rolagem(o) {
         var pernas = [], rotulos = [];
+        var nRef = o.nomeRef || 'da busca';
         (o.pares || []).forEach(function (p) {
             var a = p.atual || {}, n = p.nova || {}, q = a.qty > 0 ? a.qty : 0;
             if (!a.ticker || !n.ticker || !q) return;
@@ -449,29 +451,29 @@
         abrir({
             titulo: o.titulo || '🔁 Rolagem — Pnt',
             tituloOperacao: '1) Rolagem a executar — ' + (rotulos.length > 1 ? rotulos.length + ' rolagens numa ordem só' : 'fecha a atual e abre a substituta'),
-            tituloInfo: '2) Rolagem pelos preços da busca',
+            tituloInfo: '2) Rolagem pelos preços ' + nRef,
             infoHtml: function (x) {
-                return rotulos.join(' &nbsp;·&nbsp; ') + ' &nbsp;—&nbsp; saldo pelos preços da busca: <strong>' + x.cd(netSim) + '</strong>';
+                return rotulos.join(' &nbsp;·&nbsp; ') + ' &nbsp;—&nbsp; saldo pelos preços ' + nRef + ': <strong>' + x.cd(netSim) + '</strong>';
             },
             pernas: pernas,
             pagar: true,
             rotuloValor: 'Valor total da rolagem (R$)',
             quadro: {
                 modo: 'montagem', titulo: '📊 Quadro resumo — o que pago e o que recebo na rolagem',
-                rotulo: 'Preços da busca', rotuloNota: 'fechamento e abertura',
+                rotulo: 'Preços ' + nRef, rotuloNota: 'fechamento e abertura',
                 pago: pernas.reduce(function (a, l) { return a + (l.acao === 'BUY' ? l.qty * (l.cols[0] || 0) : 0); }, 0),
                 recebido: pernas.reduce(function (a, l) { return a + (l.acao === 'SELL' ? l.qty * (l.cols[0] || 0) : 0); }, 0)
             },
-            colunasPerna: [{ titulo: 'Preço da busca', tip: 'Fechamento (opção atual) e abertura (substituta) usados na busca' }],
-            rotuloRef: 'Pela busca',
+            colunasPerna: [{ titulo: 'Preço ' + nRef, tip: 'Fechamento (opção atual) e abertura (substituta) — preços ' + nRef }],
+            rotuloRef: o.rotuloRef || 'Pela busca',
             resumoColunas: [
                 { titulo: 'Rolagem (crédito/débito)', html: function (c, x) { return x.cd(x.cash(c)); } },
-                { titulo: 'Diferença p/ a busca', html: function (c, x) {
+                { titulo: 'Diferença p/ ' + (o.alvoRef || 'a busca'), html: function (c, x) {
                     var d = x.cash(c) - netSim;
                     return '<span style="color:' + (d > 0.004 ? 'var(--success-color,#34d399)' : d < -0.004 ? 'var(--danger-color,#f87171)' : 'inherit') + ';">' + x.sgn(d) + '</span>';
                 } }
             ],
-            notaResumo: 'Receber mais (ou pagar menos) que o saldo da busca melhora o resultado da rolagem na mesma medida.'
+            notaResumo: 'Receber mais (ou pagar menos) que o saldo ' + nRef + ' melhora o resultado da rolagem na mesma medida.'
         });
     }
 

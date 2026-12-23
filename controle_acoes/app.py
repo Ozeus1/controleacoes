@@ -4720,24 +4720,34 @@ def _busca_rolagem_alternativas(perna, cadeia, criterios):
             else:
                 alternativas.append(alt)
 
+    # Cotação da substituta: bid/ask/mid do book, último e teórico Black-Scholes
+    por_simbolo = {o['symbol']: o for o in options}
+    for a in alternativas:
+        serie = por_simbolo.get(a['ticker'])
+        if not serie:
+            continue
+        bid, ask = serie.get('bid') or 0, serie.get('ask') or 0
+        a['bid'] = bid or None
+        a['ask'] = ask or None
+        a['mid'] = round((bid + ask) / 2, 2) if bid > 0 and ask > 0 else None
+        a['ultimo'] = serie.get('close') or None
+        try:
+            a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'] = _busca_rolagem_bs(serie, cadeia)
+        except Exception:
+            app.logger.exception('teórico da alternativa %s', a['ticker'])
+
     ordem_tag = {'strike mais próximo': 0, 'strike mais próximo + crédito positivo': 0, 'crédito positivo': 1}
     alternativas.sort(key=lambda a: (a['exp'], ordem_tag.get(a.get('tag'), 2), -a['net_roll_total']))
     return alternativas
 
 
-def _busca_rolagem_cotacao_atual(perna, cadeia):
-    """Cotação da opção que será ROLADA: último, bid, ask e estimativa
-    Black-Scholes (com a VI da própria série; sem VI, a implícita do último)."""
+def _busca_rolagem_bs(serie, cadeia):
+    """Preço teórico Black-Scholes de uma série da cadeia plana: VI da própria
+    série; sem ela, a implícita do último; depois a da série vizinha do mesmo
+    vencimento e, na falta, a mediana da cadeia. Devolve (bs, iv, iv_fonte, motivo)."""
     from datetime import date as _date
     opcoes = cadeia.get('options') or []
-    # 1º pelo próprio ticker (strike ajustado por proventos pode divergir do da
-    # ficha); 2º por vencimento/tipo/strike.
-    atual = next((o for o in opcoes if o['symbol'] == (perna.get('ticker') or '').upper()), None)         or next((o for o in opcoes
-                 if o['exp'] == perna['exp'] and o['kind'] == perna['opt_type']
-                 and abs(o['strike'] - perna['strike']) < 0.011), None)
-    if not atual:
-        return None
-    perna_exp, perna_strike = atual['exp'], atual['strike']
+    perna_exp, perna_strike, kind = serie['exp'], serie['strike'], serie['kind']
     spot = cadeia.get('spot') or 0
     bs = iv = None
     iv_fonte = motivo = None
@@ -4752,13 +4762,13 @@ def _busca_rolagem_cotacao_atual(perna, cadeia):
     else:
         T = dc / 365.0
         r = math.log(1 + _selic() / 100.0)
-        is_call = perna['opt_type'] == 'CALL'
-        sigma = (atual.get('iv') or 0) / 100.0
+        is_call = kind == 'CALL'
+        sigma = (serie.get('iv') or 0) / 100.0
         if 0.005 < sigma < 4.9:
             iv_fonte = 'VI da própria série'
         else:
             sigma = 0
-            ult = atual.get('close') or 0
+            ult = serie.get('close') or 0
             if ult >= 0.05:
                 sg = _implied_vol(spot, perna_strike, T, r, ult, is_call)
                 if 0.005 < sg < 4.9:
@@ -4767,7 +4777,7 @@ def _busca_rolagem_cotacao_atual(perna, cadeia):
                 # Sem VI na série e sem solução pelo último (série sem negócio, ou último
                 # abaixo do valor intrínseco para este ativo): usa a VI da série vizinha
                 # do mesmo vencimento (strike mais próximo) e, na falta, a mediana da cadeia.
-                viz = sorted([o for o in opcoes if o['exp'] == perna_exp and o['kind'] == perna['opt_type']
+                viz = sorted([o for o in opcoes if o['exp'] == perna_exp and o['kind'] == kind
                               and o.get('iv') and 0.5 < o['iv'] < 490],
                              key=lambda o: abs(o['strike'] - perna_strike))
                 if viz:
@@ -4781,12 +4791,27 @@ def _busca_rolagem_cotacao_atual(perna, cadeia):
         if 0.005 < sigma < 4.9:
             iv = round(sigma * 100, 2)
             bs = round(_bs_price(spot, perna_strike, T, r, sigma, is_call), 2)
+    return bs, iv, iv_fonte, motivo
+
+
+def _busca_rolagem_cotacao_atual(perna, cadeia):
+    """Cotação da opção que será ROLADA: último, bid, ask e estimativa
+    Black-Scholes (com a VI da própria série; sem VI, a implícita do último)."""
+    opcoes = cadeia.get('options') or []
+    # 1º pelo próprio ticker (strike ajustado por proventos pode divergir do da
+    # ficha); 2º por vencimento/tipo/strike.
+    atual = next((o for o in opcoes if o['symbol'] == (perna.get('ticker') or '').upper()), None)         or next((o for o in opcoes
+                 if o['exp'] == perna['exp'] and o['kind'] == perna['opt_type']
+                 and abs(o['strike'] - perna['strike']) < 0.011), None)
+    if not atual:
+        return None
+    bs, iv, iv_fonte, motivo = _busca_rolagem_bs(atual, cadeia)
     return {
         'ticker': atual['symbol'],
         'ultimo': atual.get('close') or None,
         'bid': atual.get('bid') or None,
         'ask': atual.get('ask') or None,
-        'bs': bs, 'iv': iv, 'iv_fonte': iv_fonte, 'motivo': motivo, 'spot': spot or None,
+        'bs': bs, 'iv': iv, 'iv_fonte': iv_fonte, 'motivo': motivo, 'spot': cadeia.get('spot') or None,
     }
 
 

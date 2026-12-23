@@ -23405,6 +23405,66 @@ def api_payoff_reverter_books():
                     'market_open': bool(n.weekday() < 5 and (10, 0) <= (n.hour, n.minute) < _b3_fechamento())})
 
 
+def _book_nivel1_oplab(ticker, token):
+    """1ª linha do livro de ofertas de UMA opção pela OpLab (/market/instruments/{t}): melhor compra (bid) e
+    melhor venda (ask) com as quantidades ofertadas nesses preços, mais o último negócio. None quando falha.
+    A OpLab só expõe a 1ª linha do livro (bid/ask + bid_volume/ask_volume) — sem as linhas de baixo."""
+    try:
+        d = _oplab_get_json(f'/market/instruments/{ticker}', token, timeout=8, retries=0)
+    except Exception:
+        return None
+    if isinstance(d, list):
+        d = d[0] if d else {}
+    if not isinstance(d, dict):
+        return None
+    def _q(v):
+        try:
+            q = int(round(float(v)))
+        except (TypeError, ValueError):
+            return None
+        return q if q > 0 else None
+    return {'bid': _num_pos(d.get('bid')), 'ask': _num_pos(d.get('ask')),
+            'bid_qtd': _q(d.get('bid_volume')), 'ask_qtd': _q(d.get('ask_volume')),
+            'last': _num_pos(d.get('close')), 'fonte': 'OpLab', 'atualizado': ''}
+
+
+@app.route('/api/busca-rolagem/book', methods=['POST'])
+@login_required
+def api_busca_rolagem_book():
+    """Livro de ofertas (1ª linha, com quantidades) das opções da Busca de Rolagem Automática: a que será rolada
+    e a substituta. OpLab em paralelo; no modo MT5, o que a OpLab não devolver sai do último book do Radar
+    (sem quantidades)."""
+    body = request.get_json(silent=True) or {}
+    tickers = []
+    for t in (body.get('tickers') or [])[:6]:
+        t = re.sub(r'[^A-Z0-9]', '', str(t).upper())[:16]
+        if t and t not in tickers:
+            tickers.append(t)
+    uid = current_user.id
+    out = {}
+    token = Settings.get_value('oplab_token', user_id=uid)
+    if token and tickers:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for t, b in zip(tickers, ex.map(lambda x: _book_nivel1_oplab(x, token), tickers)):
+                if b and (b['bid'] or b['ask'] or b['last']):
+                    out[t] = b
+    faltando = [t for t in tickers if t not in out]
+    if faltando and _modo_mt5(uid):
+        rows = {r.symbol: r for r in Mt5Quote.query.filter(Mt5Quote.user_id == uid, Mt5Quote.symbol.in_(faltando)).all()}
+        for t in faltando:
+            r = rows.get(t)
+            if r and (_num_pos(r.bid) or _num_pos(r.ask) or _num_pos(r.last)):
+                txt, _idade = _mt5_atualizado(r)
+                out[t] = {'bid': _num_pos(r.bid), 'ask': _num_pos(r.ask), 'bid_qtd': None, 'ask_qtd': None,
+                          'last': _num_pos(r.last), 'fonte': 'MT5', 'atualizado': txt}
+    if not token and not out:
+        return jsonify({'error': 'Token OpLab não configurado.'}), 400
+    n = now_brt()
+    return jsonify({'ok': True, 'books': out,
+                    'market_open': bool(n.weekday() < 5 and (10, 0) <= (n.hour, n.minute) < _b3_fechamento())})
+
+
 @app.route('/api/payoff-leg/book_price/<ticker>')
 @login_required
 def api_payoff_leg_book_price(ticker):

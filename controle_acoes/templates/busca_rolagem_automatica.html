@@ -73,6 +73,36 @@
 .br-pick-btn:hover { border-color:#3b82f6; background:rgba(14,165,233,.14); }
 .br-pick-btn.escolhida { background:#3b82f6; border-color:#3b82f6; color:#fff; font-weight:700; }
 
+/* Book de ofertas (clique na opção a rolar ou numa substituta) */
+.br-bk-btn { border:1px solid var(--border-color); background:var(--card-bg); color:var(--text-primary);
+    border-radius:5px; padding:.1rem .5rem; font-size:.74rem; cursor:pointer; }
+.br-bk-btn:hover, .br-bk-btn.on { border-color:#3b82f6; background:rgba(14,165,233,.14); }
+.br-alt-table tbody tr { cursor:pointer; }
+.br-alt-table tbody tr:hover td { background:rgba(148,163,184,.08); }
+.br-alt-table tr.bk-sel td { box-shadow:inset 0 1px 0 #3b82f6, inset 0 -1px 0 #3b82f6; }
+.br-book { border:1px solid rgba(59,130,246,.45); border-radius:8px; padding:.6rem .8rem; margin:0 0 .8rem;
+    background:var(--card-bg); }
+.br-book-top { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-bottom:.5rem; font-size:.85rem; }
+.br-book-top .acoes { margin-left:auto; display:flex; gap:.35rem; }
+.br-book-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.7rem; }
+.br-book-card { border:1px solid var(--border-color); border-radius:6px; padding:.45rem .6rem; min-width:0; overflow:hidden; }
+.br-book-card .tit { font-size:.72rem; font-weight:700; color:var(--text-secondary); text-transform:uppercase;
+    letter-spacing:.03em; }
+.br-book-card .tk { font-weight:700; font-size:.92rem; margin:.1rem 0 .35rem; }
+/* !important: o CSS global de tabelas força largura/padding/alinhamento nas células */
+.br-book-tab { width:100% !important; min-width:0 !important; table-layout:fixed; border-collapse:collapse; font-size:.85rem; margin:0 !important; }
+.br-book-tab th { font-size:.7rem; color:var(--text-secondary); font-weight:600; padding:.2rem .3rem !important;
+    text-align:center !important; border-bottom:1px solid var(--border-color); width:auto !important; min-width:0 !important;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.br-book-tab td { padding:.3rem .3rem !important; text-align:center !important; font-variant-numeric:tabular-nums;
+    width:auto !important; min-width:0 !important; white-space:nowrap; }
+.br-book-tab td.bid { color:#22c55e; font-weight:700; }
+.br-book-tab td.ask { color:#ef4444; font-weight:700; }
+.br-book-tab td.usa { outline:2px solid #3b82f6; outline-offset:-2px; border-radius:4px; }
+.br-book-rod { font-size:.76rem; color:var(--text-secondary); margin-top:.3rem; }
+.br-book-exec { margin-top:.55rem; font-size:.82rem; display:flex; flex-direction:column; gap:.2rem; }
+.br-book-exec .aviso { color:#f59e0b; }
+
 .br-linhas { margin-top:1rem; }
 .br-tab { width:100%; border-collapse:collapse; font-size:.85rem; }
 .br-tab th { padding:.4rem .5rem; text-align:center; white-space:nowrap;
@@ -483,6 +513,7 @@ window.brBuscar = function () {
       .then(function (res) {
         if (!res.ok || res.j.error) { status.textContent = '⚠️ ' + (res.j.error || 'erro na busca'); return; }
         BR_RESULTADOS = res.j.resultados || [];
+        BR_BOOK = {};
         // Ticker manual: o backend descobre ativo, tipo, strike e vencimento
         // reais — grava de volta no input para o card mostrar os detalhes e
         // o Salvar/Gravar usarem o ativo certo (não a raiz "ASAI").
@@ -519,10 +550,14 @@ function brRenderResultados() {
     if (!BR_RESULTADOS.length) { wrap.innerHTML = ''; return; }
     wrap.innerHTML = BR_RESULTADOS.map(function (res, ri) {
         var perna = res.perna_atual || {};
+        var bk = BR_BOOK[ri];
         var head = '<div class="br-result-head"><strong>' + escHtml(perna.ticker || '?') + '</strong>'
             + '<span class="br-hint">' + (perna.side === 'SELL' ? 'Vendida' : 'Comprada') + ' '
             + escHtml(perna.opt_type || '') + (perna.strike ? ' K=' + fmtBRL(perna.strike) : '')
-            + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '') + '</span></div>';
+            + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '') + '</span>'
+            + (perna.ticker && !res.error ? '<button type="button" class="br-bk-btn' + (bk ? ' on' : '') + '" onclick="brBookAbre(' + ri + ',-1)"'
+               + ' title="Livro de ofertas da opção a ser rolada (clique numa linha abaixo para comparar com a substituta)">📖 Book</button>' : '')
+            + '</div>';
         if (res.error) {
             return '<div class="br-result-card">' + head + '<p class="br-hint">⚠️ ' + escHtml(res.error) + '</p></div>';
         }
@@ -550,12 +585,15 @@ function brRenderResultados() {
             head += '<div class="br-cots"><span class="br-hint">Cotação da opção atual indisponível na cadeia (série sem dados).</span></div>';
         }
         var alts = res.alternativas || [];
+        if (bk) head += brBookPainel(ri);
         if (!alts.length) {
             return '<div class="br-result-card">' + head + '<p class="br-hint">Nenhuma alternativa encontrada com os critérios escolhidos.</p></div>';
         }
         var rows = alts.map(function (a, ai) {
             var jaEscolhida = BR_LINHAS.some(function (l) { return l._ri === ri && l._ai === ai; });
-            return '<tr' + (jaEscolhida ? ' class="escolhida"' : '') + '>'
+            var cls = (jaEscolhida ? 'escolhida' : '') + (bk && bk.ai === ai ? ' bk-sel' : '');
+            return '<tr' + (cls ? ' class="' + cls.trim() + '"' : '') + ' onclick="brBookAbre(' + ri + ',' + ai + ')"'
+                 + ' title="Clique para ver o book desta opção ao lado da que será rolada">'
                  + '<td>' + dataBR(a.exp) + '</td>'
                  + '<td>' + escHtml(a.ticker) + (a.tag && a.tag !== 'critério'
                        ? ' <span class="br-tag' + (a.tag.indexOf('crédito') >= 0 ? ' pos' : '') + '">' + escHtml(a.tag) + '</span>' : '') + '</td>'
@@ -564,7 +602,7 @@ function brRenderResultados() {
                  + '<td>' + fmtBRL(a.close_price) + brFonte(a.fonte_fech) + '</td>'
                  + '<td>' + fmtBRL(a.open_price) + brFonte(a.fonte_abert) + '</td>'
                  + '<td class="' + (a.net_roll_total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(a.net_roll_total) + '</td>'
-                 + '<td><button class="br-pick-btn' + (jaEscolhida ? ' escolhida' : '') + '" onclick="brEscolheAlternativa(' + ri + ',' + ai + ')">'
+                 + '<td><button class="br-pick-btn' + (jaEscolhida ? ' escolhida' : '') + '" onclick="event.stopPropagation(); brEscolheAlternativa(' + ri + ',' + ai + ')">'
                  + (jaEscolhida ? '✓ Escolhida' : 'Escolher') + '</button></td></tr>';
         }).join('');
         return '<div class="br-result-card">' + head
@@ -572,6 +610,125 @@ function brRenderResultados() {
              + '<th>Vencimento</th><th>Ticker</th><th>Strike</th><th>Dif.</th><th>Fecha</th><th>Abre</th><th>Crédito/déb.</th><th></th>'
              + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
     }).join('');
+}
+
+// ── Book de ofertas: a opção a ser rolada × a substituta ─────────────
+// Clique no "📖 Book" do card (só a atual) ou numa linha de alternativa (atual + substituta lado a lado).
+// Mostra a 1ª linha do livro (melhor compra/venda e as quantidades ofertadas — a OpLab não expõe as linhas
+// de baixo) e quanto daria a rolagem executada pelo book agora.
+var BR_BOOK = {};   // ri → { ai, carregando, books, erro, market_open, hora }
+
+window.brBookAbre = function (ri, ai) {
+    var res = BR_RESULTADOS[ri];
+    if (!res) return;
+    var bk = BR_BOOK[ri];
+    if (bk && bk.ai === ai) { delete BR_BOOK[ri]; brRenderResultados(); return; }   // 2º clique fecha
+    BR_BOOK[ri] = { ai: ai, carregando: true, books: (bk && bk.books) || {} };
+    brRenderResultados();
+    brBookCarrega(ri);
+};
+window.brBookFecha = function (ri) { delete BR_BOOK[ri]; brRenderResultados(); };
+
+function brBookTickers(ri) {
+    var res = BR_RESULTADOS[ri], bk = BR_BOOK[ri];
+    var t = [(res.perna_atual || {}).ticker];
+    var alt = bk && bk.ai >= 0 ? (res.alternativas || [])[bk.ai] : null;
+    if (alt) t.push(alt.ticker);
+    return t.filter(Boolean);
+}
+
+window.brBookCarrega = function (ri) {
+    var bk = BR_BOOK[ri];
+    if (!bk) return;
+    bk.carregando = true; bk.erro = null;
+    var pedido = bk;
+    fetch('/api/busca-rolagem/book', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tickers: brBookTickers(ri) })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+          if (BR_BOOK[ri] !== pedido) return;                 // fechado ou trocado enquanto carregava
+          pedido.carregando = false;
+          if (!res.ok || res.j.error) { pedido.erro = res.j.error || 'erro ao buscar o book'; }
+          else {
+              Object.keys(res.j.books || {}).forEach(function (k) { pedido.books[k] = res.j.books[k]; });
+              pedido.vazios = brBookTickers(ri).filter(function (t) { return !(res.j.books || {})[t]; });
+              pedido.market_open = res.j.market_open;
+              pedido.hora = new Date().toLocaleTimeString('pt-BR');
+          }
+          brRenderResultados();
+      }).catch(function (e) {
+          if (BR_BOOK[ri] !== pedido) return;
+          pedido.carregando = false; pedido.erro = 'falha de rede: ' + e;
+          brRenderResultados();
+      });
+};
+
+function brBookQtd(q) { return q ? Number(q).toLocaleString('pt-BR') : '—'; }
+
+// Um quadro de book. `usa`: 'bid' ou 'ask' — o lado que a rolagem usaria (contornado em azul).
+function brBookCard(titulo, ticker, b, usa, vazio) {
+    var h = '<div class="br-book-card"><div class="tit">' + titulo + '</div><div class="tk">' + escHtml(ticker) + '</div>';
+    if (!b) {
+        return h + '<div class="br-hint">' + (vazio ? 'Sem ofertas no livro para esta série agora.' : '⏳ carregando…') + '</div></div>';
+    }
+    var spread = (b.bid && b.ask) ? b.ask - b.bid : null;
+    h += '<table class="br-book-tab"><thead><tr><th title="Quantidade ofertada no melhor preço de compra">Qtd.</th>'
+       + '<th>Compra (bid)</th><th>Venda (ask)</th><th title="Quantidade ofertada no melhor preço de venda">Qtd.</th></tr></thead><tbody><tr>'
+       + '<td>' + brBookQtd(b.bid_qtd) + '</td>'
+       + '<td class="bid' + (usa === 'bid' ? ' usa' : '') + '">' + (b.bid ? fmtNum(b.bid) : '—') + '</td>'
+       + '<td class="ask' + (usa === 'ask' ? ' usa' : '') + '">' + (b.ask ? fmtNum(b.ask) : '—') + '</td>'
+       + '<td>' + brBookQtd(b.ask_qtd) + '</td></tr></tbody></table>'
+       + '<div class="br-book-rod">Último ' + (b.last ? fmtBRL(b.last) : '—')
+       + (spread != null ? ' · spread ' + fmtBRL(spread) + (b.bid ? ' (' + fmtNum(spread / ((b.bid + b.ask) / 2) * 100, 1) + '%)' : '') : '')
+       + (b.fonte === 'MT5' ? ' · MT5 ' + escHtml(b.atualizado || '') + ' (sem quantidades)' : '') + '</div>';
+    return h + '</div>';
+}
+
+function brBookPainel(ri) {
+    var res = BR_RESULTADOS[ri], bk = BR_BOOK[ri], perna = res.perna_atual || {};
+    var alt = bk.ai >= 0 ? (res.alternativas || [])[bk.ai] : null;
+    var vende = perna.side === 'SELL';
+    // Rolagem de vendida: recompra a atual no ask e vende a nova no bid. De comprada: o contrário.
+    var usaAtual = vende ? 'ask' : 'bid', usaNova = vende ? 'bid' : 'ask';
+    var vazios = bk.vazios || [];
+    var bAtual = bk.books[perna.ticker], bNova = alt ? bk.books[alt.ticker] : null;
+    var h = '<div class="br-book"><div class="br-book-top"><strong>📖 Book de ofertas</strong>'
+          + '<span class="br-hint">1ª linha do livro (melhor compra e melhor venda) · '
+          + (bk.carregando ? '⏳ atualizando…' : (bk.hora ? 'às ' + bk.hora : ''))
+          + (bk.market_open === false ? ' · 🕐 pregão fechado: o livro pode estar vazio ou ser do fechamento' : '') + '</span>'
+          + '<span class="acoes"><button type="button" class="br-bk-btn" onclick="brBookCarrega(' + ri + ')" title="Buscar o book de novo">↻ Atualizar</button>'
+          + '<button type="button" class="br-bk-btn" onclick="brBookFecha(' + ri + ')" title="Fechar o book">✕</button></span></div>';
+    if (bk.erro) h += '<div class="br-hint" style="margin-bottom:.4rem;">⚠️ ' + escHtml(bk.erro) + '</div>';
+    h += '<div class="br-book-grid">'
+       + brBookCard('A ser rolada · ' + (vende ? 'recompra no ask' : 'venda no bid'), perna.ticker, bAtual, usaAtual,
+                    vazios.indexOf(perna.ticker) >= 0 && !bk.carregando)
+       + (alt ? brBookCard('Substituta · ' + dataBR(alt.exp) + ' K=' + fmtBRL(alt.strike) + ' · ' + (vende ? 'venda no bid' : 'compra no ask'),
+                           alt.ticker, bNova, usaNova, vazios.indexOf(alt.ticker) >= 0 && !bk.carregando)
+              : '<div class="br-book-card"><div class="tit">Substituta</div><div class="br-hint" style="margin-top:.4rem;">'
+                + 'Clique numa linha da tabela abaixo para ver o book da opção substituta ao lado.</div></div>')
+       + '</div>';
+    // Rolagem executada pelo book agora (preço por opção × quantidade da posição)
+    if (alt && bAtual && bNova) {
+        var pF = bAtual[usaAtual], pA = bNova[usaNova], qty = Number(perna.qty) || 0;
+        var linhas = [];
+        if (pF && pA) {
+            var liq = vende ? (pA - pF) : (pF - pA);
+            linhas.push('<span>Rolagem pelo book: ' + (vende ? 'recompra ' : 'vende ') + escHtml(perna.ticker) + ' a <strong>' + fmtBRL(pF)
+                + '</strong> e ' + (vende ? 'vende ' : 'compra ') + escHtml(alt.ticker) + ' a <strong>' + fmtBRL(pA) + '</strong> → '
+                + '<strong class="' + (liq >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(liq) + '</strong> por opção'
+                + (qty ? ' · <strong class="' + (liq >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(liq * qty) + '</strong> em ' + qty.toLocaleString('pt-BR') + ' opções' : '')
+                + '</span>');
+        } else {
+            linhas.push('<span class="aviso">⚠️ Falta ' + (!pF ? (vende ? 'o ask' : 'o bid') + ' de ' + escHtml(perna.ticker) : (vende ? 'o bid' : 'o ask') + ' de ' + escHtml(alt.ticker))
+                + ' no livro: não dá para rolar pelo book agora.</span>');
+        }
+        var qF = bAtual[usaAtual + '_qtd'], qA = bNova[usaNova + '_qtd'];
+        if (qty && qF && qF < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(perna.ticker) + ': só ' + brBookQtd(qF) + ' no melhor preço — a posição tem ' + brBookQtd(qty) + '.</span>');
+        if (qty && qA && qA < qty) linhas.push('<span class="aviso">⚠️ ' + escHtml(alt.ticker) + ': só ' + brBookQtd(qA) + ' no melhor preço — a posição tem ' + brBookQtd(qty) + '.</span>');
+        h += '<div class="br-book-exec">' + linhas.join('') + '</div>';
+    }
+    return h + '</div>';
 }
 
 window.brEscolheAlternativa = function (ri, ai) {
@@ -725,7 +882,7 @@ window.brAbrirSim = function (id) {
                 if (tab) brModoMudou(tab);
             }
             if (crit.strike_max_distancia) document.getElementById('br-strike-dist').value = crit.strike_max_distancia;
-            BR_RESULTADOS = [];
+            BR_RESULTADOS = []; BR_BOOK = {};
             brRenderInputs();
             brRenderResultados();
             brRenderLinhas();
@@ -738,7 +895,7 @@ window.brNova = function () {
     if ((BR_INPUTS.length || BR_LINHAS.length) && !confirm('Começar uma nova busca do zero? A tela atual será limpa.')) return;
     BR_SIM_ID = null;
     document.getElementById('br-nome').value = '';
-    BR_INPUTS = []; BR_RESULTADOS = []; BR_LINHAS = [];
+    BR_INPUTS = []; BR_RESULTADOS = []; BR_BOOK = {}; BR_LINHAS = [];
     brRenderInputs(); brRenderResultados(); brRenderLinhas();
 };
 

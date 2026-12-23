@@ -783,7 +783,9 @@ class VolDiariaJob(db.Model):
     primária (dia) é a trava entre os workers do gunicorn: só quem consegue
     inserir a linha do dia roda a carga."""
     __tablename__ = 'vol_diaria_job'
-    dia       = db.Column(db.String(10), primary_key=True)        # YYYY-MM-DD
+    # YYYY-MM-DD (rotina das 06h30), YYYY-MM-DD#2 (2ª tentativa das 18h30) ou
+    # YYYY-MM-DD#mHHMMSS (botão "Atualizar agora"). O SQLite não impõe o tamanho.
+    dia       = db.Column(db.String(20), primary_key=True)
     iniciado  = db.Column(db.DateTime, nullable=True)
     terminado = db.Column(db.DateTime, nullable=True)
     status    = db.Column(db.String(12), nullable=True)           # rodando | ok | erro

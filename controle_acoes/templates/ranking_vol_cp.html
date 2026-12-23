@@ -99,8 +99,13 @@
                 color:var(--text-primary);border-radius:6px;width:180px;font-size:.85rem">
   <span style="font-size:.8rem;color:var(--text-secondary)">
     {{ linhas|length }} papéis da lista Com liquidez
-    {% if job %} · rotina de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ job.status }}{% if job.terminado %} às {{ job.terminado.strftime('%H:%M') }}{% endif %}{% endif %}
+    <span id="cp-job">{% if job %} · {{ 'atualização manual' if '#m' in job.dia else ('2ª tentativa' if job.dia.endswith('#2') else 'rotina') }} de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ job.status }}{% if job.terminado %} às {{ job.terminado.strftime('%H:%M') }}{% endif %}{% endif %}</span>
   </span>
+  {% if current_user.is_admin %}
+  <button type="button" id="cp-btn-atu" class="btn btn-sm" onclick="cpAtualiza()"
+          style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
+          title="Busca agora na OpLab o último pregão publicado para os papéis da lista (a mesma carga da rotina diária; leva alguns minutos e o sistema continua respondendo)">🔄 Atualizar agora</button>
+  {% endif %}
   <button type="button" id="cp-btn-graf" class="btn btn-sm cp-btn-graf" onclick="cpAlternaGraf()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
           title="Mostrar ou ocultar o gráfico ao lado da tabela">📉 Ocultar gráfico</button>
@@ -520,6 +525,52 @@
       tr.style.display = (!q || tr.getAttribute('data-tk').indexOf(q) >= 0) ? '' : 'none';
     });
   };
+})();
+</script>
+<script>
+/* "Atualizar agora": roda a carga da rotina diária fora de hora e acompanha o progresso */
+(function () {
+  var timer = null, span = document.getElementById('cp-job'), btn = document.getElementById('cp-btn-atu');
+  function dm(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '—'; }
+  function mostra(j) {
+    if (!span || !j) return;
+    if (j.status === 'rodando') {
+      var p = j.progresso;
+      span.textContent = ' · ⏳ ' + (j.tipo === 'manual' ? 'atualização manual' : j.tipo) + ' em andamento'
+        + (p ? ': ' + (p[0] + 1) + ' de ' + p[1] + (j.ticker ? ' (' + j.ticker + ')' : '') : '…')
+        + ' · último pregão gravado ' + dm(j.ultimo_pregao);
+    } else {
+      span.textContent = ' · ' + (j.tipo === 'manual' ? 'atualização manual' : j.tipo) + ' ' + (j.status || '')
+        + (j.terminado ? ' às ' + j.terminado.slice(-5) : '') + ' · último pregão gravado ' + dm(j.ultimo_pregao);
+    }
+    if (btn) btn.disabled = j.status === 'rodando';
+  }
+  function acompanha() {
+    clearTimeout(timer);
+    fetch('/api/vol_diaria/job').then(function (r) { return r.json(); }).then(function (j) {
+      mostra(j);
+      if (j.status === 'rodando') { timer = setTimeout(acompanha, 3000); return; }
+      if (window.__cpAcompanhando) {           // terminou a que este botão disparou: recarrega a tabela
+        window.__cpAcompanhando = false;
+        span.textContent += ' · recarregando…';
+        setTimeout(function () { location.reload(); }, 1200);
+      }
+    }).catch(function () { timer = setTimeout(acompanha, 6000); });
+  }
+  window.cpAtualiza = function () {
+    if (!confirm('Buscar agora na OpLab o último pregão publicado para todos os papéis da lista?\n\n'
+        + 'Leva alguns minutos; o sistema continua respondendo e a tabela recarrega sozinha no fim.')) return;
+    if (btn) btn.disabled = true;
+    fetch('/api/vol_diaria/atualizar', { method: 'POST' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) alert('⚠️ ' + (res.j.error || 'erro ao iniciar'));
+        window.__cpAcompanhando = true;          // em andamento (desta ou de outra): acompanha até o fim
+        if (res.j.job) mostra(res.j.job);
+        acompanha();
+      }).catch(function (e) { alert('⚠️ falha de rede: ' + e); if (btn) btn.disabled = false; });
+  };
+  {% if job and job.status == 'rodando' %}window.__cpAcompanhando = true; acompanha();{% endif %}
 })();
 </script>
 {% endblock %}

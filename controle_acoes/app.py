@@ -33900,6 +33900,48 @@ def _vol_diaria_token():
     return None
 
 
+def _vol_diaria_progresso(chave, feitos, total, ticker):
+    """Grava no VolDiariaJob quantos papéis já foram (o botão "Atualizar agora"
+    da aba Calls × Puts acompanha por aqui — a consulta pode cair em outro worker)."""
+    from models import VolDiariaJob
+    try:
+        job = db.session.get(VolDiariaJob, chave)
+        if job:
+            job.detalhe = json.dumps({'progresso': [feitos, total], 'ticker': ticker}, ensure_ascii=False)
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
+def _b3_pregao_anterior(d):
+    """Último pregão da B3 ANTES do dia d (pula fim de semana e feriados)."""
+    d = d - timedelta(days=1)
+    while d.weekday() >= 5 or d in _b3_feriados(d.year):
+        d -= timedelta(days=1)
+    return d
+
+
+def _vol_diaria_rodando():
+    """Há uma carga em andamento? (ignora 'rodando' com mais de 3 h: worker reiniciado no meio)"""
+    from models import VolDiariaJob
+    limite = datetime.now() - timedelta(hours=3)
+    return VolDiariaJob.query.filter(VolDiariaJob.status == 'rodando', VolDiariaJob.iniciado >= limite).first()
+
+
+def _vol_diaria_dispara(chave, tickers=None):
+    """Insere a linha do job (trava entre os workers) e roda a carga numa thread.
+    Devolve False se outro worker já pegou a mesma chave."""
+    from models import VolDiariaJob
+    try:
+        db.session.add(VolDiariaJob(dia=chave, iniciado=datetime.now(), status='rodando'))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return False
+    threading.Thread(target=_vol_diaria_job, args=(chave, tickers), daemon=True).start()
+    return True
+
+
 def _vol_diaria_job(dia_iso, tickers=None):
     """Carga da VolDiaria (thread própria: a carga inicial de 1 ano leva minutos)."""
     from models import VolDiariaJob
@@ -33909,7 +33951,9 @@ def _vol_diaria_job(dia_iso, tickers=None):
             token = _vol_diaria_token()
             if not token:
                 raise RuntimeError('nenhum usuário com token OpLab')
-            for tk in (tickers or _vol_diaria_tickers()):
+            lista = list(tickers or _vol_diaria_tickers())
+            for n_tk, tk in enumerate(lista):
+                _vol_diaria_progresso(dia_iso, n_tk, len(lista), tk)
                 try:
                     r = _vol_diaria_atualiza(tk, token)
                 except Exception as e:
@@ -33946,20 +33990,29 @@ def _vol_diaria_sweep(now):
     """Roda 1×/dia a partir das 06h30 (inclusive fim de semana — é barato): o
     histórico da OpLab só publica o pregão depois do fechamento (em 22/12/26 às
     18h ainda terminava em 21/12), então de manhã o pregão anterior já está lá.
-    A linha do dia em VolDiariaJob é a trava entre os 3 workers do gunicorn."""
+    A linha do dia em VolDiariaJob é a trava entre os 3 workers do gunicorn.
+
+    2ª tentativa a partir das 18h30: se a rotina da manhã terminou e o último
+    pregão gravado ainda é anterior ao pregão de ontem (a OpLab atrasou a
+    publicação — em 23/12/26 às 09h31 o histórico ainda acabava em 21/12), roda
+    de novo uma vez (chave "<dia>#2")."""
     if (now.hour, now.minute) < (6, 30):
         return
-    from models import VolDiariaJob
+    from models import VolDiariaJob, VolDiaria
     dia = now.date().isoformat()
-    if db.session.get(VolDiariaJob, dia):
+    manha = db.session.get(VolDiariaJob, dia)
+    if not manha:
+        _vol_diaria_dispara(dia)
         return
-    try:
-        db.session.add(VolDiariaJob(dia=dia, iniciado=datetime.now(), status='rodando'))
-        db.session.commit()
-    except Exception:
-        db.session.rollback()       # outro worker pegou o dia
+    if (now.hour, now.minute) < (18, 30) or manha.status == 'rodando':
         return
-    threading.Thread(target=_vol_diaria_job, args=(dia,), daemon=True).start()
+    chave2 = dia + '#2'
+    if db.session.get(VolDiariaJob, chave2) or _vol_diaria_rodando():
+        return
+    ultimo = db.session.query(db.func.max(VolDiaria.dia)).scalar()
+    if ultimo and ultimo >= _b3_pregao_anterior(now.date()).isoformat() and manha.status == 'ok':
+        return              # o pregão de ontem já entrou: não precisa da 2ª tentativa
+    _vol_diaria_dispara(chave2)
 
 
 def _vol_diaria_tabela(tickers):
@@ -34022,9 +34075,49 @@ def ranking_vol_calls_puts():
     tickers = sorted({(r.ticker or '').strip().upper() for r in _tl_query(current_user.id, 'LIQ').all()
                       if (r.ticker or '').strip()})
     linhas = _vol_diaria_tabela(tickers)
-    job = VolDiariaJob.query.order_by(VolDiariaJob.dia.desc()).first()
+    job = VolDiariaJob.query.order_by(VolDiariaJob.iniciado.desc()).first()
     return render_template('ranking_vol_cp.html', linhas=linhas, listas=_ticker_lists_meta(current_user.id),
                            job=job, sem_dados=[l['ticker'] for l in linhas if not l['pregao']])
+
+
+def _vol_diaria_job_json(job):
+    from models import VolDiaria
+    det = {}
+    try:
+        det = json.loads(job.detalhe or '{}') if job else {}
+    except ValueError:
+        pass
+    tipo = 'manual' if job and '#m' in job.dia else ('2ª tentativa' if job and job.dia.endswith('#2') else 'rotina')
+    return {'chave': job.dia if job else None, 'tipo': tipo, 'status': job.status if job else None,
+            'iniciado': job.iniciado.strftime('%d/%m %H:%M') if job and job.iniciado else None,
+            'terminado': job.terminado.strftime('%d/%m %H:%M') if job and job.terminado else None,
+            'progresso': det.get('progresso'), 'ticker': det.get('ticker'), 'erro': det.get('erro'),
+            'ultimo_pregao': db.session.query(db.func.max(VolDiaria.dia)).scalar()}
+
+
+@app.route('/api/vol_diaria/atualizar', methods=['POST'])
+@login_required
+def api_vol_diaria_atualizar():
+    """Botão "Atualizar agora" da aba Calls × Puts: roda a mesma carga da rotina
+    diária fora de hora (só admin — usa o token OpLab do servidor para a lista toda)."""
+    if not current_user.is_admin:
+        return jsonify({'error': 'Só o administrador pode disparar a atualização.'}), 403
+    rodando = _vol_diaria_rodando()
+    if rodando:
+        return jsonify({'error': 'Já há uma atualização em andamento.', 'job': _vol_diaria_job_json(rodando)}), 409
+    chave = now_brt().strftime('%Y-%m-%d#m%H%M%S')
+    if not _vol_diaria_dispara(chave):
+        return jsonify({'error': 'Não consegui iniciar a atualização (tente de novo).'}), 409
+    from models import VolDiariaJob
+    return jsonify({'ok': True, 'job': _vol_diaria_job_json(db.session.get(VolDiariaJob, chave))})
+
+
+@app.route('/api/vol_diaria/job')
+@login_required
+def api_vol_diaria_job():
+    """Situação da última carga da VolDiaria (rotina, 2ª tentativa ou manual)."""
+    from models import VolDiariaJob
+    return jsonify(_vol_diaria_job_json(VolDiariaJob.query.order_by(VolDiariaJob.iniciado.desc()).first()))
 
 
 @app.route('/api/vol_diaria/<ticker>')

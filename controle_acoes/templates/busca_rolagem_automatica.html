@@ -262,6 +262,8 @@
               display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;">
     <button class="btn btn-sm" onclick="brPntLinhas()" style="background:#ef4444;border:1px solid #ef4444;color:#fff;font-weight:700;"
             title="Monta a ordem das linhas confirmadas no formato do Pnt (MultiLeg): recompra/venda das atuais e abertura das novas numa linha só, com a boca que não cruza o book">📋 Enviar ao Pnt</button>
+    <button class="btn btn-sm btn-secondary" onclick="brPlanoLinhas()" style="font-weight:700;"
+            title="Abre o plano em 2 ordens separadas (Pnt · Robô Direcional / Price Hunter) de cada linha confirmada: 1ª fecha a atual, 2ª abre a nova">🧭 Enviar em 2 ordens</button>
     <button class="btn btn-warning" onclick="brSalvarProducao()"
             title="Grava de fato cada linha confirmada na posição real correspondente">🚀 Salvar em produção</button>
     <span class="br-hint">Enviar ao Pnt copia a ordem para colar no robô; Salvar em produção atualiza a carteira (encerra/substitui as pernas roladas).</span>
@@ -591,7 +593,7 @@ function brRenderResultadosHtml(wrap) {
             + escHtml(perna.opt_type || '') + (perna.strike ? ' K=' + fmtBRL(perna.strike) : '')
             + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '') + '</span>'
             + (perna.ticker && !res.error ? '<button type="button" class="br-bk-btn' + (bk ? ' on' : '') + '" onclick="brBookAbre(' + ri + ',-1)"'
-               + ' title="Livro de ofertas da opção a ser rolada (clique numa linha abaixo para comparar com a substituta)">📖 Book</button>' : '')
+               + ' title="Livro de ofertas da opção a ser rolada, com a substituta escolhida (ou a 1ª da lista) ao lado e o plano em 2 ordens; clique numa linha abaixo para trocar a substituta">📖 Book</button>' : '')
             + '</div>';
         if (res.error) {
             return '<div class="br-result-card">' + head + '<p class="br-hint">⚠️ ' + escHtml(res.error) + '</p></div>';
@@ -646,6 +648,8 @@ function brRenderResultadosHtml(wrap) {
                  + '<td class="' + (a.net_roll_total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(a.net_roll_total) + '</td>'
                  + '<td><button class="br-pick-btn" style="margin-right:.3rem;" onclick="event.stopPropagation(); brPntAlt(' + ri + ',' + ai + ')"'
                  + ' title="Ordem desta rolagem no formato do Pnt (recompra/venda da atual + abertura desta), com a boca que não cruza o book">📋 Pnt</button>'
+                 + '<button class="br-pick-btn" style="margin-right:.3rem;" onclick="event.stopPropagation(); brPlanoAbre(' + ri + ',' + ai + ')"'
+                 + ' title="Plano em 2 ordens separadas (Pnt · Robô Direcional / Price Hunter): 1ª fecha a atual, 2ª abre esta">🧭 2 ordens</button>'
                  + '<button class="br-pick-btn' + (jaEscolhida ? ' escolhida' : '') + '" onclick="event.stopPropagation(); brEscolheAlternativa(' + ri + ',' + ai + ')">'
                  + (jaEscolhida ? '✓ Escolhida' : 'Escolher') + '</button></td></tr>';
         }).join('');
@@ -682,11 +686,45 @@ window.brBookAuto = function (on) {
 window.brBookAbre = function (ri, ai) {
     var res = BR_RESULTADOS[ri];
     if (!res) return;
+    // Botão 📖 Book (ai = -1): já mostra ao lado a alternativa escolhida nas linhas confirmadas, ou a 1ª da lista
+    if (ai < 0) ai = brAltPadrao(ri);
     var bk = BR_BOOK[ri];
     if (bk && bk.ai === ai) { delete BR_BOOK[ri]; brRenderResultados(); return; }   // 2º clique fecha
     BR_BOOK[ri] = { ai: ai, carregando: true, books: (bk && bk.books) || {} };
     brRenderResultados();
     brBookCarrega(ri);
+};
+function brAltPadrao(ri) {
+    var l = BR_LINHAS.filter(function (x) { return x._ri === ri; })[0];
+    if (l) return l._ai;
+    return ((BR_RESULTADOS[ri] || {}).alternativas || []).length ? 0 : -1;
+}
+// Abre o book com a alternativa e leva a tela até o plano de 2 ordens (não fecha se já estiver aberto)
+function brPlanoRola(ri) {
+    var el = document.getElementById('br-plano-' + ri);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+window.brPlanoAbre = function (ri, ai) {
+    var bk = BR_BOOK[ri];
+    if (!(bk && bk.ai === ai)) {
+        BR_BOOK[ri] = { ai: ai, carregando: true, books: (bk && bk.books) || {}, rolar: true };
+        brRenderResultados();
+        brBookCarrega(ri);
+    }
+    setTimeout(function () { brPlanoRola(ri); }, 60);
+};
+window.brPlanoLinhas = function () {
+    if (!BR_LINHAS.length) { alert('Nenhuma linha confirmada: escolha uma alternativa em cada posição que quer rolar.'); return; }
+    var primeira = null;
+    BR_LINHAS.forEach(function (l) {
+        var bk = BR_BOOK[l._ri];
+        if (bk && bk.ai === l._ai) return;
+        BR_BOOK[l._ri] = { ai: l._ai, carregando: true, books: (bk && bk.books) || {} };
+    });
+    brRenderResultados();
+    BR_LINHAS.forEach(function (l) { if (BR_BOOK[l._ri].carregando) brBookCarrega(l._ri); if (primeira == null) primeira = l._ri; });
+    if (BR_BOOK[primeira]) BR_BOOK[primeira].rolar = true;
+    setTimeout(function () { brPlanoRola(primeira); }, 60);
 };
 window.brBookFecha = function (ri) { delete BR_BOOK[ri]; brRenderResultados(); };
 
@@ -718,6 +756,7 @@ window.brBookCarrega = function (ri) {
               pedido.hora = new Date().toLocaleTimeString('pt-BR');
           }
           brRenderResultados();
+          if (pedido.rolar) { pedido.rolar = false; brPlanoRola(ri); }
       }).catch(function (e) {
           if (BR_BOOK[ri] !== pedido) return;
           pedido.carregando = false; pedido.erro = 'falha de rede: ' + e;
@@ -898,7 +937,7 @@ function brPlanoHtml(ri, ai) {
         return h + '</div>';
     }
     var v = P.vende;
-    var h = '<div class="br-plano"><div class="br-plano-top"><strong>🧭 Plano de execução em 2 etapas</strong>'
+    var h = '<div class="br-plano" id="br-plano-' + ri + '"><div class="br-plano-top"><strong>🧭 Plano de execução em 2 etapas</strong>'
           + '<span class="br-hint">Pnt · Importação de Basket · Robô - Direcional (Price Hunter) · formato pt-BR · mande a 2ª só depois de a 1ª executar</span>'
           + '<span class="cfg">'
           + '<label class="br-chk-label" title="Inclui a coluna Lim. pr. (o teto/piso em R$) — marque a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'lim\',this.checked)"'

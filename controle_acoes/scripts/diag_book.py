@@ -4,8 +4,11 @@ A Busca de Rolagem mostra só a 1ª linha do book (melhor compra/venda e as
 quantidades), que é o que /market/instruments/{opção} da OpLab traz. Este
 script lista TODOS os campos que cada API devolve para a opção e destaca os
 que falam de book (bid/ask/oferta/profundidade/nível), para saber se dá para
-mostrar mais linhas. Também testa alguns caminhos possíveis de "book" da OpLab
-(tentativas: um 404 só quer dizer que o caminho não existe).
+mostrar mais linhas. Na OpLab (testado em 23/12/2026) só há a 1ª linha: bid, ask,
+bid_volume e ask_volume, também em /market/quote e /market/options/details; os
+caminhos /market/book, /market/instruments/{t}/book e /market/realtime/book não
+existem. Na BRAPI consulta a cadeia (/api/v2/options/chain) e o analytics do
+vencimento da série.
 
 Não imprime os tokens (qualquer texto que contenha um token é mascarado).
 Uso (na VPS, na raiz do repositório, onde fica o venv/), com o pregão ABERTO:
@@ -80,7 +83,7 @@ def _brapi(url, params, token):
     except requests.exceptions.RequestException as e:
         return None, _limpa(e)[:200]
     if r.status_code != 200:
-        return None, f'HTTP {r.status_code}: ' + _limpa(r.text)[:200]
+        return None, f'HTTP {r.status_code}: ' + _limpa(r.text)[:600]
     try:
         return r.json(), None
     except ValueError:
@@ -89,7 +92,7 @@ def _brapi(url, params, token):
 
 def diagnostico(tk, oplab, brapi):
     print(f'\n==================== {tk} ====================')
-    und = ''
+    und = venc = ''
     if oplab:
         d, err = _oplab(f'/market/instruments/{tk}', oplab)
         if err:
@@ -97,14 +100,8 @@ def diagnostico(tk, oplab, brapi):
         else:
             d = d[0] if isinstance(d, list) and d else d
             und = str((d or {}).get('parent_symbol') or (d or {}).get('underlying') or '')
+            venc = str((d or {}).get('due_date') or '')[:10]
             _mostra(f'OpLab /market/instruments/{tk}', d)
-        for path in (f'/market/book/{tk}', f'/market/instruments/{tk}/book', f'/market/quote?tickers={tk}',
-                     f'/market/options/details/{tk}', f'/market/realtime/book/{tk}'):
-            d, err = _oplab(path, oplab)
-            if err:
-                print(f'\n[OpLab {path}] (tentativa) {err}')
-            else:
-                _mostra(f'OpLab {path} (tentativa)', d)
     else:
         print('Token OpLab não configurado.')
 
@@ -114,16 +111,38 @@ def diagnostico(tk, oplab, brapi):
             print(f'\n[BRAPI /api/quote/{tk}] {err}')
         else:
             _mostra(f'BRAPI /api/quote/{tk}', (d or {}).get('results') or d)
-        if und:
-            # módulo de opções: a série dentro da lista do vencimento (analytics traz uma linha por série)
-            d, err = _brapi('https://brapi.dev/api/v2/options/analytics', {'underlying': und}, brapi)
-            if err:
-                print(f'\n[BRAPI /api/v2/options/analytics?underlying={und}] {err}')
-            else:
-                itens = (d or {}).get('analytics') or []
-                serie = next((x for x in itens if str(x.get('symbol') or x.get('ticker') or '').upper() == tk), None)
-                _mostra(f'BRAPI /api/v2/options/analytics ({und}) — série {tk}' + ('' if serie else ' NÃO encontrada; 1ª série da lista'),
-                        serie or (itens[0] if itens else d))
+        if und and venc:
+            # módulo de opções da BRAPI: cadeia e analytics do vencimento da série (a resposta traz uma linha por série)
+            for path in ('/chain', '/analytics'):
+                d, err = _brapi('https://brapi.dev/api/v2/options' + path, {'underlying': und, 'expirationDate': venc}, brapi)
+                rot = f'BRAPI /api/v2/options{path}?underlying={und}&expirationDate={venc}'
+                if err:
+                    print(f'\n[{rot}] {err}')
+                    continue
+                serie = _acha(d, tk)
+                _mostra(rot + (f' — série {tk}' if serie else f' — série {tk} NÃO encontrada; resposta inteira'), serie or d)
+        elif brapi is not None:
+            print('\n[BRAPI opções] sem ativo/vencimento da série (a OpLab não respondeu) — pulado')
+
+
+def _acha(d, tk, prof=0):
+    """A série `tk` em qualquer lista da resposta (procura um dicionário cujo símbolo seja o ticker)."""
+    if prof > 5:
+        return None
+    if isinstance(d, dict):
+        for k in ('symbol', 'ticker', 'code', 'option', 'optionSymbol'):
+            if str(d.get(k) or '').upper() == tk:
+                return d
+        for v in d.values():
+            r = _acha(v, tk, prof + 1)
+            if r:
+                return r
+    elif isinstance(d, list):
+        for v in d:
+            r = _acha(v, tk, prof + 1)
+            if r:
+                return r
+    return None
 
 
 def main():

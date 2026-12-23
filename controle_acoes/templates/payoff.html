@@ -1964,7 +1964,7 @@ window.pfAplicaBE = function () {
 </script>
 {% endif %}
 {# ── Reverter: ordem inversa da montagem, no formato do Pnt (modal compartilhado: static/js/pnt_boca.js) ── #}
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=9"></script>
 <script>
 (function () {
     var ROLL_ADJ = {{ roll_adjustment|default(0)|tojson }};
@@ -1973,7 +1973,7 @@ window.pfAplicaBE = function () {
     // a ação de lastro não entra na ordem do Pnt. A cotação atual é a que está na tela (editável).
     function lerPernas() {
         var out = [];
-        REV_LEGS.forEach(function (l) {
+        REV_LEGS.forEach(function (l, idx) {
             var tk = String(l.ticker || '').trim().toUpperCase();
             if (l.opt_type === 'STOCK' || !tk) return;
             var entry = parseFloat(l.entry_price) || 0, cur = parseFloat(l.current_price) || 0;
@@ -1981,44 +1981,81 @@ window.pfAplicaBE = function () {
             var inp = tr ? tr.querySelector('.leg-current-input') : null;
             if (inp) { var v = parseFloat(String(inp.value).replace(',', '.')); if (v > 0) cur = v; }
             if (!(cur > 0)) cur = entry;
-            out.push({ ticker: tk, origem: l.side, acao: l.side === 'SELL' ? 'BUY' : 'SELL', qty: parseFloat(l.quantity) || 0, tipo: l.opt_type,
+            out.push({ idx: idx, ticker: tk, origem: l.side, acao: l.side === 'SELL' ? 'BUY' : 'SELL', qty: parseFloat(l.quantity) || 0, tipo: l.opt_type,
                        strike: parseFloat(l.strike) || 0, exp: l.expiration_date || '', ref: cur, cols: [entry, cur] });
         });
         return out;
     }
-    window.abrirReverter = function () {
-        var legs = lerPernas();
-        if (!legs.length) { alert('Esta operação não tem pernas de opção para reverter.'); return; }
-        var nOpen = legs.reduce(function (a, l) { return a + (l.origem === 'SELL' ? 1 : -1) * l.qty * l.cols[0]; }, 0);   // fluxo da montagem (+ = crédito)
-        PntBoca.abrir({
-            titulo: '↩ Reverter operação — ' + {{ title|tojson }},
-            tituloOperacao: '1) Operação a executar — inversa da montagem',
-            tituloInfo: '2) Montagem original',
+    // Payoff no vencimento do que FICA aberto (pernas não revertidas + ação de lastro), pelos preços de entrada — reversão parcial.
+    function payoffQueFica(fica) {
+        var cv = window.__pfCurva; if (!cv || !cv.S || cv.S.length < 4 || !fica.length) return null;
+        var P = cv.S.map(function (s) {
+            return fica.reduce(function (a, l) {
+                var sg = l.side === 'BUY' ? 1 : -1, q = parseFloat(l.quantity) || 0, e = parseFloat(l.entry_price) || 0, k = parseFloat(l.strike) || 0;
+                var v = l.opt_type === 'STOCK' ? s : l.opt_type === 'CALL' ? Math.max(0, s - k) : Math.max(0, k - s);
+                return a + sg * q * (v - e);
+            }, 0);
+        });
+        var be = [];
+        for (var j = 0; j < P.length - 1; j++) if (P[j] * P[j + 1] < 0) be.push(Math.round((cv.S[j] + (-P[j]) * (cv.S[j + 1] - cv.S[j]) / (P[j + 1] - P[j])) * 100) / 100);
+        return { S: cv.S, P: P, spot: cv.spot, be: be };
+    }
+    // Opções do modal para as pernas marcadas (todas = reversão completa; parte = só essas pernas, as outras ficam abertas)
+    function opcoesReverter(sel, todas) {
+        var parcial = sel.length < todas.length, adj = parcial ? 0 : ROLL_ADJ;
+        var nOpen = sel.reduce(function (a, l) { return a + (l.origem === 'SELL' ? 1 : -1) * l.qty * l.cols[0]; }, 0);   // fluxo da montagem (+ = crédito)
+        var nTodas = todas.reduce(function (a, l) { return a + (l.origem === 'SELL' ? 1 : -1) * l.qty * l.cols[0]; }, 0);
+        var marcadas = {}; sel.forEach(function (l) { marcadas[l.idx] = 1; });
+        var fica = REV_LEGS.filter(function (l, i) { return String(l.ticker || '').trim() && (l.opt_type === 'STOCK' || !marcadas[i]); });
+        var ficaTxt = todas.filter(function (l) { return !marcadas[l.idx]; }).map(function (l) { return (l.origem === 'SELL' ? 'V ' : 'C ') + l.qty + ' ' + l.ticker; });
+        var pf = parcial ? payoffQueFica(fica) : (window.__pfCurva || null);
+        return {
+            tituloInfo: parcial ? '2) Montagem das pernas selecionadas' : '2) Montagem original',
             infoHtml: function (x) {
-                return 'Saldo da montagem: <strong>' + x.cd(nOpen) + '</strong>' +
+                if (!parcial) return 'Saldo da montagem: <strong>' + x.cd(nOpen) + '</strong>' +
                     (ROLL_ADJ ? ' &nbsp;·&nbsp; Resultado carregado das rolagens: <strong>' + x.cd(ROLL_ADJ) + '</strong> (entra no resultado total)' : '');
+                return 'Saldo da montagem das pernas selecionadas: <strong>' + x.cd(nOpen) + '</strong> <span style="color:var(--text-secondary);">(estrutura inteira: ' + x.cd(nTodas) + ')</span>' +
+                    '<br><span style="color:#fbbf24;">↩ Reversão parcial</span> — ficam abertas: <strong>' + ficaTxt.join(' · ') + '</strong>' +
+                    (ROLL_ADJ ? '<br><span style="color:var(--text-secondary);font-size:.8rem;">O resultado das rolagens (' + x.cd(ROLL_ADJ) + ') é da estrutura inteira e não entra no resultado parcial.</span>' : '');
             },
-            pernas: legs,
-            // ganho desejado → boca: resultado total = saldo da montagem + rolagens + encerramento; ganho máximo = o "Lucro máx." da tela
-            alvo: { base: nOpen + ROLL_ADJ, maximo: PntBoca.lerBRL('m-max-gain', false) },
+            // ganho desejado → boca: resultado = saldo da montagem (das pernas marcadas) + rolagens (só na reversão completa) + encerramento;
+            // o % do ganho máximo (o "Lucro máx." da tela) só vale para a estrutura inteira
+            alvo: { base: nOpen + adj, maximo: parcial ? null : PntBoca.lerBRL('m-max-gain', false) },
             // quadro resumo: o que foi pago nas compras e recebido nas vendas da montagem (a saída é calculada na boca)
             quadro: {
-                pago: legs.reduce(function (a, l) { return a + (l.origem === 'BUY' ? l.qty * l.cols[0] : 0); }, 0),
-                recebido: legs.reduce(function (a, l) { return a + (l.origem === 'SELL' ? l.qty * l.cols[0] : 0); }, 0),
-                rolagens: ROLL_ADJ
+                titulo: parcial ? '📊 Quadro resumo — entrada e saída das pernas selecionadas' : null,
+                pago: sel.reduce(function (a, l) { return a + (l.origem === 'BUY' ? l.qty * l.cols[0] : 0); }, 0),
+                recebido: sel.reduce(function (a, l) { return a + (l.origem === 'SELL' ? l.qty * l.cols[0] : 0); }, 0),
+                rolagens: adj
             },
-            payoff: window.__pfCurva || null,
-            colunasPerna: [{ titulo: 'Entrada', tip: 'Preço da montagem (entrada)' }, { titulo: 'Atual', tip: 'Cotação atual da tela' }],
-            rotuloRef: 'Pelo atual',
+            payoff: pf,
+            tituloPayoff: parcial ? '📈 Payoff no vencimento do que fica aberto' : null,
             resumoColunas: [
                 { titulo: 'Encerramento (crédito/débito)', html: function (c, x) { return x.cd(x.cash(c)); } },
-                { titulo: 'Resultado total (R$ e % do saldo da montagem)', html: function (c, x) {
-                    var total = nOpen + ROLL_ADJ + x.cash(c), p = nOpen !== 0 ? total / Math.abs(nOpen) * 100 : null;
+                { titulo: (parcial ? 'Resultado das pernas revertidas' : 'Resultado total') + ' (R$ e % do saldo da montagem)', html: function (c, x) {
+                    var total = nOpen + adj + x.cash(c), p = nOpen !== 0 ? total / Math.abs(nOpen) * 100 : null;
                     return '<span style="font-weight:700;color:' + (total >= 0 ? 'var(--success-color,#34d399)' : 'var(--danger-color,#f87171)') + ';">' + x.sgn(total) + '</span>' + (p != null ? ' (' + x.pct(p) + ')' : '');
                 } }
             ],
-            notaResumo: 'Resultado total = saldo da montagem' + (ROLL_ADJ ? ' + resultado das rolagens' : '') + ' + fluxo do encerramento. O % é sobre o valor absoluto do saldo da montagem.'
-        });
+            notaResumo: parcial
+                ? 'Resultado = saldo da montagem das pernas selecionadas + fluxo do encerramento delas. O % é sobre o valor absoluto desse saldo.'
+                : 'Resultado total = saldo da montagem' + (ROLL_ADJ ? ' + resultado das rolagens' : '') + ' + fluxo do encerramento. O % é sobre o valor absoluto do saldo da montagem.'
+        };
+    }
+    window.abrirReverter = function () {
+        var legs = lerPernas();
+        if (!legs.length) { alert('Esta operação não tem pernas de opção para reverter.'); return; }
+        var o = {
+            titulo: '↩ Reverter operação — ' + {{ title|tojson }},
+            tituloOperacao: '1) Operação a executar — inversa da montagem',
+            pernas: legs,
+            selecionar: opcoesReverter,
+            colunasPerna: [{ titulo: 'Entrada', tip: 'Preço da montagem (entrada)' }, { titulo: 'Atual', tip: 'Cotação atual da tela' }],
+            rotuloRef: 'Pelo atual'
+        };
+        var ini = opcoesReverter(legs, legs);
+        for (var k in ini) o[k] = ini[k];
+        PntBoca.abrir(o);
     };
 })();
 </script>

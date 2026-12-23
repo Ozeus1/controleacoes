@@ -19,13 +19,16 @@
  *   payoff: {S:[...], P:[...], spot, be:[...]}   // opcional: payoff da operação no vencimento (mostra um gráfico simplificado)
  *   alvo: {base, maximo}                    // opcional: permite definir a boca pelo ganho desejado (R$ ou % do ganho máximo);
  *                                           // resultado total na boca c = base + cash(c); maximo = ganho máximo em R$ (ou null)
+ *   selecionar: function(pernasSel, todas)  // opcional: mostra uma caixa por perna para executar só parte delas (ex.: reverter
+ *                                           // parte da estrutura). Devolve as opções que mudam com a seleção (quadro, alvo,
+ *                                           // infoHtml, payoff, resumoColunas…), que são aplicadas por cima das originais.
  * })
  * ctx = {qty1, cash(c), nf, brl, cd, sgn, pct}   cash(c) = fluxo de caixa total da ordem na boca c (+ recebe)
  */
 (function (global) {
     'use strict';
     var TAB = String.fromCharCode(9);
-    var S = { o: null, legs: [], books: null, meta: null, B: null, ativo: null };
+    var S = { o: null, base: null, todas: [], sel: [], legs: [], books: null, meta: null, B: null, ativo: null };
 
     function $(id) { return document.getElementById(id); }
     function nf(v, d) { d = d == null ? 2 : d; return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -178,15 +181,21 @@
         if (M != null && B != null && M >= B) M = null;                  // ponto médio que já cruzaria: não sugere
         var x = ctx(), h = '';
         // 1) operação a executar
-        h += '<div style="margin-bottom:.35rem;font-weight:700;">' + esc(o.tituloOperacao || '1) Operação a executar') + '</div>';
+        var comSel = typeof S.base.selecionar === 'function' && S.todas.length > 1;
+        h += '<div style="margin-bottom:.35rem;font-weight:700;">' + esc(o.tituloOperacao || '1) Operação a executar') +
+             (comSel ? ' <span style="font-weight:400;color:var(--text-secondary);font-size:.78rem;">— ' + (legs.length < S.todas.length
+                 ? '<span style="color:#fbbf24;font-weight:700;">parcial: ' + legs.length + ' de ' + S.todas.length + ' pernas</span>'
+                 : 'todas as ' + S.todas.length + ' pernas') + ' · desmarque as que devem ficar abertas</span>' : '') + '</div>';
         h += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:.82rem;"><thead><tr style="color:var(--text-secondary);text-align:right;">' +
+             (comSel ? '<th style="text-align:center;padding:.25rem .3rem;" title="Marque as pernas que entram na ordem">✔</th>' : '') +
              '<th style="text-align:left;padding:.25rem .4rem;">Ordem</th><th>Qtd</th><th style="text-align:left;">Ticker</th><th>Tipo</th><th>Strike</th><th>Venc.</th>';
         (o.colunasPerna || []).forEach(function (c) { h += '<th title="' + esc(c.tip || '') + '">' + esc(c.titulo) + '</th>'; });
         h += '<th>Bid</th><th>Ask</th><th title="Preço de execução imediata: compra no ask, venda no bid">Boca (imediata)</th></tr></thead><tbody>';
-        legs.forEach(function (l) {
-            var b = bk(l), imed = l.acao === 'BUY' ? pos(b.ask) : pos(b.bid);
+        (comSel ? S.todas : legs).forEach(function (l, k) {
+            var b = bk(l), imed = l.acao === 'BUY' ? pos(b.ask) : pos(b.bid), on = !comSel || S.sel[k];
             var venc = l.exp ? String(l.exp).slice(8, 10) + '/' + String(l.exp).slice(5, 7) + '/' + String(l.exp).slice(0, 4) : '—';
-            h += '<tr style="border-top:1px solid var(--border-color);text-align:right;">' +
+            h += '<tr style="border-top:1px solid var(--border-color);text-align:right;' + (on ? '' : 'opacity:.45;') + '"' + (on ? '' : ' title="Fica aberta: não entra na ordem"') + '>' +
+                 (comSel ? '<td style="text-align:center;padding:.3rem .3rem;"><input type="checkbox" data-pbsel="' + k + '"' + (on ? ' checked' : '') + ' style="width:1.05rem;height:1.05rem;cursor:pointer;"></td>' : '') +
                  '<td style="text-align:left;padding:.3rem .4rem;"><span style="display:inline-block;min-width:1.5rem;text-align:center;padding:.1rem .45rem;border-radius:4px;font-weight:700;background:' +
                  (l.acao === 'SELL' ? 'rgba(239,68,68,.18);color:#f87171' : 'rgba(16,185,129,.18);color:#34d399') + ';">' + (l.acao === 'SELL' ? 'V' : 'C') + '</span>' +
                  (l.origem ? ' <span style="color:var(--text-secondary);font-size:.72rem;">(era ' + (l.origem === 'SELL' ? 'V' : 'C') + ')</span>' : '') + '</td>' +
@@ -210,7 +219,7 @@
         if (o.quadro || (o.payoff && o.payoff.S && o.payoff.S.length > 3)) {
             h += '<div style="display:flex;gap:1.2rem;flex-wrap:wrap;align-items:flex-start;margin:.2rem 0 1rem;">';
             if (o.quadro) h += quadroHtml(o.quadro, B);
-            if (o.payoff && o.payoff.S && o.payoff.S.length > 3) h += '<div style="flex:1 1 300px;min-width:260px;max-width:440px;"><div style="margin-bottom:.2rem;font-weight:700;">📈 Payoff no vencimento <span style="font-weight:400;color:var(--text-secondary);font-size:.74rem;">(simplificado)</span></div>' + svgPayoff(o.payoff) + '</div>';
+            if (o.payoff && o.payoff.S && o.payoff.S.length > 3) h += '<div style="flex:1 1 300px;min-width:260px;max-width:440px;"><div style="margin-bottom:.2rem;font-weight:700;">' + esc(o.tituloPayoff || '📈 Payoff no vencimento') + ' <span style="font-weight:400;color:var(--text-secondary);font-size:.74rem;">(simplificado)</span></div>' + svgPayoff(o.payoff) + '</div>';
             h += '</div>';
         }
 
@@ -272,6 +281,13 @@
         // 5) linha do Pnt
         h += '<div style="margin:.8rem 0 .35rem;font-weight:700;">5) Linha para o Pnt</div><pre id="pb-linha" style="margin:0;background:var(--bg-color,#0f172a);border:1px solid var(--border-color);border-radius:6px;padding:.55rem .7rem;overflow-x:auto;font-size:.82rem;"></pre>';
         $('pb-body').innerHTML = h;
+        $('pb-body').querySelectorAll('[data-pbsel]').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                var k = +cb.dataset.pbsel;
+                if (!cb.checked && S.sel.filter(Boolean).length <= 1) { cb.checked = true; alert('Deixe ao menos uma perna marcada.'); return; }
+                S.sel[k] = cb.checked; aplicaSelecao(); S.ativo = null; render();
+            });
+        });
         $('pb-body').querySelectorAll('[data-sug]').forEach(function (b) { b.addEventListener('click', function () { $('pb-coef').value = b.dataset.sug; atualiza(); }); });
         $('pb-coef').addEventListener('input', function () { S.ativo = null; atualiza(); });
         if (o.alvo) {
@@ -348,7 +364,7 @@
     }
 
     function carrega() {
-        var tk = S.legs.map(function (l) { return l.ticker; });
+        var tk = S.todas.map(function (l) { return l.ticker; });
         $('pb-body').innerHTML = '<div style="padding:1rem;color:var(--text-secondary);">⏳ buscando o book das pernas…</div>';
         fetch('/api/payoff-reverter/books', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tickers: tk }), credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
@@ -365,9 +381,23 @@
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(linha).then(ok, fail); else fail();
     }
 
+    // Pernas marcadas → S.legs; as opções que dependem da seleção (quadro, alvo, payoff…) vêm de o.selecionar e cobrem as originais.
+    function aplicaSelecao() {
+        var b = S.base, o = {}, k;
+        S.legs = S.todas.filter(function (l, i) { return S.sel[i]; });
+        for (k in b) if (Object.prototype.hasOwnProperty.call(b, k)) o[k] = b[k];
+        if (typeof b.selecionar === 'function') {
+            var extra = b.selecionar(S.legs.slice(), S.todas.slice()) || {};
+            for (k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) o[k] = extra[k];
+        }
+        S.o = o;
+    }
+
     function abrir(o) {
-        S.o = o; S.legs = (o.pernas || []).filter(function (l) { return l.ticker && l.qty > 0; }); S.books = null; S.meta = null; S.B = null;
-        if (!S.legs.length) { alert('Preencha ao menos uma perna de opção com ticker e quantidade.'); return; }
+        S.base = o; S.todas = (o.pernas || []).filter(function (l) { return l.ticker && l.qty > 0; });
+        S.sel = S.todas.map(function () { return true; }); S.books = null; S.meta = null; S.B = null; S.ativo = null;
+        if (!S.todas.length) { alert('Preencha ao menos uma perna de opção com ticker e quantidade.'); return; }
+        aplicaSelecao();
         montaModal();
         if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
         $('pb-titulo').textContent = o.titulo || 'Enviar para o Pnt';

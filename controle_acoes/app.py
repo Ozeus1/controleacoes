@@ -34010,27 +34010,15 @@ def _vol_diaria_sweep(now):
     18h ainda terminava em 21/12), então de manhã o pregão anterior já está lá.
     A linha do dia em VolDiariaJob é a trava entre os 3 workers do gunicorn.
 
-    2ª tentativa a partir das 18h30: se a rotina da manhã terminou e o último
-    pregão gravado ainda é anterior ao pregão de ontem (a OpLab atrasou a
-    publicação — em 23/12/26 às 09h31 o histórico ainda acabava em 21/12), roda
-    de novo uma vez (chave "<dia>#2")."""
+    Uma tentativa só por dia: se a OpLab atrasar a publicação (em 23/12/26 o
+    histórico ainda acabava em 21/12 às 18h30), a carga do dia seguinte refaz
+    os últimos 7 dias e pega o que tiver saído; fora de hora, "Atualizar agora"."""
     if (now.hour, now.minute) < (6, 30):
         return
-    from models import VolDiariaJob, VolDiaria
+    from models import VolDiariaJob
     dia = now.date().isoformat()
-    manha = db.session.get(VolDiariaJob, dia)
-    if not manha:
+    if not db.session.get(VolDiariaJob, dia):
         _vol_diaria_dispara(dia)
-        return
-    if (now.hour, now.minute) < (18, 30) or manha.status == 'rodando':
-        return
-    chave2 = dia + '#2'
-    if db.session.get(VolDiariaJob, chave2) or _vol_diaria_rodando():
-        return
-    ultimo = db.session.query(db.func.max(VolDiaria.dia)).scalar()
-    if ultimo and ultimo >= _b3_pregao_anterior(now.date()).isoformat() and manha.status == 'ok':
-        return              # o pregão de ontem já entrou: não precisa da 2ª tentativa
-    _vol_diaria_dispara(chave2)
 
 
 def _vol_diaria_tabela(tickers):
@@ -34095,7 +34083,17 @@ def ranking_vol_calls_puts():
     linhas = _vol_diaria_tabela(tickers)
     job = VolDiariaJob.query.order_by(VolDiariaJob.iniciado.desc()).first()
     return render_template('ranking_vol_cp.html', linhas=linhas, listas=_ticker_lists_meta(current_user.id),
-                           job=job, sem_dados=[l['ticker'] for l in linhas if not l['pregao']])
+                           job=job, jj=_vol_diaria_job_json(job) if job else None, sem_dados=[l['ticker'] for l in linhas if not l['pregao']])
+
+
+def _hora_brt(dt):
+    """Data/hora gravada com datetime.now() (relógio do servidor — UTC na VPS)
+    convertida para o horário de Brasília."""
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()        # sem fuso = hora local do servidor
+    return dt.astimezone(_BRT)
 
 
 def _vol_diaria_job_json(job):
@@ -34105,12 +34103,31 @@ def _vol_diaria_job_json(job):
         det = json.loads(job.detalhe or '{}') if job else {}
     except ValueError:
         pass
+    if not isinstance(det, dict):
+        det = {}
+    ultimo = db.session.query(db.func.max(VolDiaria.dia)).scalar()
     tipo = 'manual' if job and '#m' in job.dia else ('2ª tentativa' if job and job.dia.endswith('#2') else 'rotina')
+    status_txt = job.status if job else None
+    if job and job.status == 'ok':
+        # "ok" só quer dizer que a carga terminou sem erro: avisa quando nenhum pregão novo entrou
+        tks = [t for t in (det.get('tickers') or []) if isinstance(t, dict)]
+        if tks and not sum(int(t.get('novos') or 0) for t in tks):
+            try:
+                esperado = _b3_pregao_anterior(date.fromisoformat(job.dia[:10])).isoformat()
+            except ValueError:
+                esperado = None
+            if ultimo and esperado and ultimo >= esperado:
+                status_txt = 'ok · sem pregão novo (já em dia)'
+            else:
+                status_txt = 'ok · sem pregão novo (OpLab ainda em %s)' % (
+                    ultimo[8:10] + '/' + ultimo[5:7] if ultimo else '—')
+    ini, fim = _hora_brt(job.iniciado) if job else None, _hora_brt(job.terminado) if job else None
     return {'chave': job.dia if job else None, 'tipo': tipo, 'status': job.status if job else None,
-            'iniciado': job.iniciado.strftime('%d/%m %H:%M') if job and job.iniciado else None,
-            'terminado': job.terminado.strftime('%d/%m %H:%M') if job and job.terminado else None,
+            'status_txt': status_txt,
+            'iniciado': ini.strftime('%d/%m %H:%M') if ini else None,
+            'terminado': fim.strftime('%d/%m %H:%M') if fim else None,
             'progresso': det.get('progresso'), 'ticker': det.get('ticker'), 'erro': det.get('erro'),
-            'ultimo_pregao': db.session.query(db.func.max(VolDiaria.dia)).scalar()}
+            'ultimo_pregao': ultimo}
 
 
 @app.route('/api/vol_diaria/atualizar', methods=['POST'])

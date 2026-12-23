@@ -68,7 +68,7 @@ def main():
             print(f'[nosso] pontos sem HV    : {sem_hv} de {len(serie)}')
 
         # 3) Os candles que alimentam a HV
-        cc = ChartCache.query.get(tk)
+        cc = A.db.session.get(ChartCache, tk)
         if cc:
             print(f'\n[candles] cache existe, último dia: {cc.last_date}')
             atraso_c = (date.today() - date.fromisoformat(cc.last_date)).days

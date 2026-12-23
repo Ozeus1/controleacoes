@@ -99,7 +99,7 @@
                 color:var(--text-primary);border-radius:6px;width:180px;font-size:.85rem">
   <span style="font-size:.8rem;color:var(--text-secondary)">
     {{ linhas|length }} papéis da lista Com liquidez
-    <span id="cp-job">{% if job %} · {{ 'atualização manual' if '#m' in job.dia else ('2ª tentativa' if job.dia.endswith('#2') else 'rotina') }} de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ job.status }}{% if job.terminado %} às {{ job.terminado.strftime('%H:%M') }}{% endif %}{% endif %}</span>
+    <span id="cp-job">{% if jj %} · {{ 'atualização manual' if jj.tipo == 'manual' else jj.tipo }} de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ jj.status_txt }}{% if jj.terminado %} às {{ jj.terminado[-5:] }}{% endif %}{% if jj.ultimo_pregao %} · último pregão gravado {{ jj.ultimo_pregao[8:10] }}/{{ jj.ultimo_pregao[5:7] }}{% endif %}{% endif %}</span>
   </span>
   {% if current_user.is_admin %}
   <button type="button" id="cp-btn-atu" class="btn btn-sm" onclick="cpAtualiza()"
@@ -540,7 +540,7 @@
         + (p ? ': ' + (p[0] + 1) + ' de ' + p[1] + (j.ticker ? ' (' + j.ticker + ')' : '') : '…')
         + ' · último pregão gravado ' + dm(j.ultimo_pregao);
     } else {
-      span.textContent = ' · ' + (j.tipo === 'manual' ? 'atualização manual' : j.tipo) + ' ' + (j.status || '')
+      span.textContent = ' · ' + (j.tipo === 'manual' ? 'atualização manual' : j.tipo) + ' ' + (j.status_txt || j.status || '')
         + (j.terminado ? ' às ' + j.terminado.slice(-5) : '') + ' · último pregão gravado ' + dm(j.ultimo_pregao);
     }
     if (btn) btn.disabled = j.status === 'rodando';

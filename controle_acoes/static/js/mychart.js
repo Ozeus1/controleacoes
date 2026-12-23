@@ -26,6 +26,19 @@ var CSRF        = '';
 var _rafPending = false;
 var MyChart     = {};
 
+// Cores da moldura (cabeçalho, botões, barras) por tema: os estilos inline usam var(--mc-*), então a
+// troca de tema vale na hora, sem recriar nada. O desenho dos candles (canvas) fica com tema_canvas.js.
+(function () {
+    if (document.getElementById('mc-tema-css')) return;
+    var st = document.createElement('style');
+    st.id = 'mc-tema-css';
+    st.textContent = ':root{--mc-bg:#0f172a;--mc-btn:#1e293b;--mc-bd:#334155;--mc-bd2:#1e293b;--mc-tx:#e2e8f0;'
+        + '--mc-tx2:#94a3b8;--mc-tx3:#64748b;--mc-tx4:#475569;--mc-title:#f1f5f9}'
+        + '[data-theme="light"]{--mc-bg:#ffffff;--mc-btn:#eef2f7;--mc-bd:#cbd5e1;--mc-bd2:#e2e8f0;--mc-tx:#1e293b;'
+        + '--mc-tx2:#475569;--mc-tx3:#5b6b80;--mc-tx4:#64748b;--mc-title:#0f172a}';
+    (document.head || document.documentElement).appendChild(st);
+})();
+
 // ── fetch com credenciais ──────────────────────────────────────────────────────
 function _fetch(url, opts) {
     opts = opts || {};
@@ -202,16 +215,16 @@ function btnStyle(active) {
     return 'padding:' + (COARSE ? '.5rem .8rem' : '.2rem .55rem') + ';border-radius:'
         + (COARSE ? '6px' : '4px') + ';font-size:' + (COARSE ? '.95rem' : '.78rem')
         + ';cursor:pointer;border:none;'
-        + 'background:' + (active ? '#3b82f6' : '#1e293b') + ';'
-        + 'color:'      + (active ? '#fff'    : '#94a3b8') + ';'
+        + 'background:' + (active ? '#3b82f6' : 'var(--mc-btn)') + ';'
+        + 'color:'      + (active ? '#fff'    : 'var(--mc-tx2)') + ';'
         + 'font-weight:'+ (active ? '600'     : '400')     + ';';
 }
 function toolBtn(active) {
     return 'padding:' + (COARSE ? '.5rem .8rem' : '.2rem .55rem') + ';border-radius:'
         + (COARSE ? '6px' : '4px') + ';font-size:' + (COARSE ? '1.05rem' : '.88rem')
         + ';cursor:pointer;border:none;'
-        + 'background:' + (active ? '#3b82f6' : '#1e293b') + ';'
-        + 'color:'      + (active ? '#fff'    : '#94a3b8') + ';';
+        + 'background:' + (active ? '#3b82f6' : 'var(--mc-btn)') + ';'
+        + 'color:'      + (active ? '#fff'    : 'var(--mc-tx2)') + ';';
 }
 
 // ── Dropdowns genéricos (Intervalo / Período / Médias) ──────────────────────
@@ -231,7 +244,7 @@ function _buildDropdown(btn, panelHTML, onOpen) {
         if (_openDropdown) { _closeDropdowns(); return; }
         var panel = document.createElement('div');
         panel.className = 'mc-dropdown-panel';
-        panel.style.cssText = 'position:absolute;background:#1e293b;border:1px solid #334155;'
+        panel.style.cssText = 'position:absolute;background:var(--mc-btn);border:1px solid var(--mc-bd);'
             + 'border-radius:6px;padding:.4rem;z-index:19100;min-width:150px;'
             + 'box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:.8rem;';
         panel.innerHTML = panelHTML;
@@ -258,8 +271,8 @@ function _cardStyle(expanded) {
     var size = expanded
         ? 'width:98vw;height:96vh;'
         : 'width:min(98vw,1200px);';
-    return 'background:#0f172a;border-radius:10px;' + size
-        + 'display:flex;flex-direction:column;margin:auto;border:1px solid #1e293b;overflow:hidden;';
+    return 'background:var(--mc-bg);border-radius:10px;' + size
+        + 'display:flex;flex-direction:column;margin:auto;border:1px solid var(--mc-bd2);overflow:hidden;';
 }
 
 // ── Ferramenta ────────────────────────────────────────────────────────────────
@@ -277,13 +290,13 @@ function _setTool(t) {
     var lin  = document.getElementById('mc-tool-line');
     var zm   = document.getElementById('mc-tool-zoom');
     if (!cur || !lin) return;
-    cur.style.background = t === 'cursor' ? '#3b82f6' : '#1e293b';
-    cur.style.color      = t === 'cursor' ? '#fff'    : '#94a3b8';
-    lin.style.background = t === 'line'   ? '#3b82f6' : '#1e293b';
-    lin.style.color      = t === 'line'   ? '#fff'    : '#94a3b8';
+    cur.style.background = t === 'cursor' ? '#3b82f6' : 'var(--mc-btn)';
+    cur.style.color      = t === 'cursor' ? '#fff'    : 'var(--mc-tx2)';
+    lin.style.background = t === 'line'   ? '#3b82f6' : 'var(--mc-btn)';
+    lin.style.color      = t === 'line'   ? '#fff'    : 'var(--mc-tx2)';
     if (zm) {
-        zm.style.background = t === 'zoom' ? '#3b82f6' : '#1e293b';
-        zm.style.color      = t === 'zoom' ? '#fff'    : '#94a3b8';
+        zm.style.background = t === 'zoom' ? '#3b82f6' : 'var(--mc-btn)';
+        zm.style.color      = t === 'zoom' ? '#fff'    : 'var(--mc-tx2)';
     }
     _canvas.style.cursor = t === 'line' ? 'crosshair' : (t === 'zoom' ? 'crosshair' : (t === 'pan' ? 'grab' : 'default'));
 }
@@ -746,11 +759,11 @@ function _updateHoverUI() {
         var tip = document.getElementById('mc-tooltip');
         if (!tip || !he) return;
         tip.innerHTML = '<strong>' + fmtDate(c.t) + '</strong>'
-            + '  A:<span style="color:#94a3b8">' + fmtPrice(c.o) + '</span>'
+            + '  A:<span style="color:var(--mc-tx2)">' + fmtPrice(c.o) + '</span>'
             + '  H:<span style="color:#34d399">' + fmtPrice(c.h) + '</span>'
             + '  L:<span style="color:#f87171">' + fmtPrice(c.l) + '</span>'
             + '  F:<strong>' + fmtPrice(c.c) + '</strong>'
-            + '  V:<span style="color:#94a3b8">'
+            + '  V:<span style="color:var(--mc-tx2)">'
             + (c.v >= 1e6 ? (c.v/1e6).toFixed(1)+'M' : c.v >= 1e3 ? (c.v/1e3).toFixed(0)+'k' : c.v)
             + '</span>';
         var rect = _canvas.getBoundingClientRect();
@@ -780,8 +793,8 @@ MyChart._toggleLines = function() {
         var hidden = !!_linesHidden[tk];
         btn.textContent = hidden ? '👁‍🗨' : '👁';
         btn.title = hidden ? 'Mostrar linhas' : 'Ocultar linhas';
-        btn.style.background = hidden ? '#3b82f6' : '#1e293b';
-        btn.style.color      = hidden ? '#fff'    : '#94a3b8';
+        btn.style.background = hidden ? '#3b82f6' : 'var(--mc-btn)';
+        btn.style.color      = hidden ? '#fff'    : 'var(--mc-tx2)';
     }
     _draw();
 };
@@ -806,71 +819,73 @@ function ensureModal() {
     // Header
     var hdr = document.createElement('div');
     hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;'
-        + 'padding:.7rem 1rem;background:#0f172a;border-bottom:1px solid #1e293b;flex-wrap:wrap;gap:.5rem;';
+        + 'padding:.7rem 1rem;background:var(--mc-bg);border-bottom:1px solid var(--mc-bd2);flex-wrap:wrap;gap:.5rem;';
     hdr.innerHTML =
         '<div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">'
-        + '<span id="mc-title" style="font-weight:700;font-size:1rem;color:#f1f5f9"></span>'
-        + '<span id="mc-price" style="font-size:1.1rem;font-weight:700;color:#f1f5f9"></span>'
+        + '<span id="mc-title" style="font-weight:700;font-size:1rem;color:var(--mc-title)"></span>'
+        + '<span id="mc-price" style="font-size:1.1rem;font-weight:700;color:var(--mc-title)"></span>'
         + '<span id="mc-change" style="font-size:.85rem"></span>'
         + '</div>'
         + '<div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">'
         + '<button id="mc-interval-btn" style="' + toolBtn(false) + '">Intervalo: D ▾</button>'
         + '<button id="mc-period-btn"   style="' + toolBtn(false) + '">Período: 2S ▾</button>'
-        + '<span class="mc-sep" style="width:1px;height:16px;background:#334155;margin:0 .25rem"></span>'
-        + '<span class="mc-lbl" style="font-size:.78rem;color:#64748b">Zoom:</span>'
+        + '<span class="mc-sep" style="width:1px;height:16px;background:var(--mc-bd);margin:0 .25rem"></span>'
+        + '<span class="mc-lbl" style="font-size:.78rem;color:var(--mc-tx3)">Zoom:</span>'
         + '<button id="mc-zoom-in"  title="Aumentar zoom (+)"           style="' + toolBtn(false) + '">🔍+</button>'
         + '<button id="mc-zoom-out" title="Diminuir zoom (−)"           style="' + toolBtn(false) + '">🔍−</button>'
         + '<button id="mc-zoom-reset" title="Resetar zoom"              style="' + toolBtn(false) + '">↺</button>'
-        + '<span class="mc-sep" style="width:1px;height:16px;background:#334155;margin:0 .25rem"></span>'
-        + '<span class="mc-lbl" style="font-size:.78rem;color:#64748b">Ferramenta:</span>'
+        + '<span class="mc-sep" style="width:1px;height:16px;background:var(--mc-bd);margin:0 .25rem"></span>'
+        + '<span class="mc-lbl" style="font-size:.78rem;color:var(--mc-tx3)">Ferramenta:</span>'
         + '<button id="mc-tool-cursor" title="Cursor (pan com Shift+drag)"  style="' + toolBtn(true)  + '">↖</button>'
         + '<button id="mc-tool-line"   title="Linha (L)"                    style="' + toolBtn(false) + '">╱</button>'
         + '<button id="mc-tool-zoom"   title="Zoom por área (arraste um retângulo)" style="' + toolBtn(false) + '">▭</button>'
         + '<button id="mc-del-lines"   title="Ocultar linhas"               style="' + toolBtn(false) + '" onclick="MyChart._toggleLines()">👁</button>'
-        + '<span class="mc-sep" style="width:1px;height:16px;background:#334155;margin:0 .25rem"></span>'
+        + '<span class="mc-sep" style="width:1px;height:16px;background:var(--mc-bd);margin:0 .25rem"></span>'
         + '<button id="mc-tv-btn" title="Abrir gráfico completo" style="' + toolBtn(false) + '">📊 Graf</button>'
         + '<button id="mc-i10-btn" title="Abrir no Investidor10" style="' + toolBtn(false) + '">📋 Investidor10</button>'
-        + '<span class="mc-sep" style="width:1px;height:16px;background:#334155;margin:0 .25rem"></span>'
+        + '<span class="mc-sep" style="width:1px;height:16px;background:var(--mc-bd);margin:0 .25rem"></span>'
         + '<button id="mc-expand-btn" title="Expandir em tela cheia (E)" style="' + toolBtn(false) + '">⛶</button>'
-        + '<button id="mc-close-btn" onclick="MyChart._close()" style="background:none;border:none;font-size:1.4rem;color:#94a3b8;cursor:pointer;line-height:1;">&times;</button>'
+        + '<button id="mc-close-btn" onclick="MyChart._close()" style="background:none;border:none;font-size:1.4rem;color:var(--mc-tx2);cursor:pointer;line-height:1;">&times;</button>'
         + '</div>';
     card.appendChild(hdr);
 
     // MA toolbar
     var maRow = document.createElement('div');
     maRow.style.cssText = 'display:flex;gap:.5rem;align-items:center;padding:.4rem 1rem;'
-        + 'background:#0f172a;border-bottom:1px solid #1e293b;flex-wrap:wrap;';
+        + 'background:var(--mc-bg);border-bottom:1px solid var(--mc-bd2);flex-wrap:wrap;';
     maRow.innerHTML =
         '<button id="mc-ma-btn" style="' + toolBtn(false) + '">Médias ▾</button>'
-        + '<span class="mc-hint" style="font-size:.72rem;color:#475569;margin-left:.5rem">'
+        + '<span class="mc-hint" style="font-size:.72rem;color:var(--mc-tx4);margin-left:.5rem">'
         + (COARSE ? '👆 1 dedo=mover  ✌️ pinça=zoom  ╱=desenhar linha'
                   : '🖱 scroll=zoom horiz.  Ctrl+scroll=zoom vert.  Shift+drag=pan  ▭=zoom por área  E=expandir')
         + '</span>'
-        + '<span id="mc-crosshair-info" style="font-size:.75rem;color:#94a3b8;margin-left:auto"></span>';
+        + '<span id="mc-crosshair-info" style="font-size:.75rem;color:var(--mc-tx2);margin-left:auto"></span>';
     card.appendChild(maRow);
 
     // Canvas
     var cwrap = document.createElement('div');
-    cwrap.style.cssText = 'position:relative;width:100%;background:#0f172a;';
+    cwrap.style.cssText = 'position:relative;width:100%;background:var(--mc-bg);';
     cwrap.id = 'mc-canvas-wrap';
     _canvas = document.createElement('canvas');
     _canvas.id = 'mc-canvas';
+    _canvas.setAttribute('data-tema-canvas', '');   // tema claro: cores traduzidas por tema_canvas.js
     // touch-action:none — gestos de toque no gráfico não rolam/ampliam a página
     _canvas.style.cssText = 'display:block;width:100%;cursor:default;touch-action:none;';
     cwrap.appendChild(_canvas);
 
     var tooltip = document.createElement('div');
     tooltip.id = 'mc-tooltip';
-    tooltip.style.cssText = 'display:none;position:absolute;background:#1e293b;border:1px solid #334155;'
+    tooltip.style.cssText = 'display:none;position:absolute;background:var(--mc-btn);border:1px solid var(--mc-bd);'
         + 'border-radius:6px;padding:.4rem .7rem;font-size:.78rem;pointer-events:none;z-index:10;'
-        + 'white-space:nowrap;color:#e2e8f0;';
+        + 'white-space:nowrap;color:var(--mc-tx);';
     cwrap.appendChild(tooltip);
 
     // Volume
     var vcwrap = document.createElement('div');
-    vcwrap.style.cssText = 'width:100%;background:#0f172a;border-top:1px solid #1e293b;';
+    vcwrap.style.cssText = 'width:100%;background:var(--mc-bg);border-top:1px solid var(--mc-bd2);';
     var vcvs = document.createElement('canvas');
     vcvs.id = 'mc-vol-canvas';
+    vcvs.setAttribute('data-tema-canvas', '');
     vcvs.style.cssText = 'display:block;width:100%;';
     vcwrap.appendChild(vcvs);
 
@@ -880,7 +895,7 @@ function ensureModal() {
     // Status
     var sbar = document.createElement('div');
     sbar.id = 'mc-status';
-    sbar.style.cssText = 'padding:.35rem 1rem;font-size:.75rem;color:#64748b;border-top:1px solid #1e293b;background:#0f172a;min-height:28px;';
+    sbar.style.cssText = 'padding:.35rem 1rem;font-size:.75rem;color:var(--mc-tx3);border-top:1px solid var(--mc-bd2);background:var(--mc-bg);min-height:28px;';
     card.appendChild(sbar);
 
     _modal.appendChild(card);
@@ -941,10 +956,10 @@ function ensureModal() {
     var PERIOD_SHORT = { '2w': '2S', '3mo': '3M', '6mo': '6M', '12mo': '12M', '36mo': '36M' };
     _buildDropdown(document.getElementById('mc-period-btn'), PERIOD_OPTS.map(function(o) {
         return '<div class="mc-dd-item" data-v="' + o.v + '" style="padding:.35rem .6rem;'
-            + 'border-radius:4px;cursor:pointer;color:#e2e8f0;white-space:nowrap;">' + o.label + '</div>';
+            + 'border-radius:4px;cursor:pointer;color:var(--mc-tx);white-space:nowrap;">' + o.label + '</div>';
     }).join(''), function(panel) {
         panel.querySelectorAll('.mc-dd-item').forEach(function(it) {
-            it.onmouseenter = function() { it.style.background = '#334155'; };
+            it.onmouseenter = function() { it.style.background = 'var(--mc-bd)'; };
             it.onmouseleave = function() { it.style.background = ''; };
             it.onclick = function() {
                 var v = it.dataset.v;
@@ -972,13 +987,13 @@ function ensureModal() {
         var dis = o.disabled;
         return '<div class="mc-dd-item" data-v="' + o.v + '" style="padding:.35rem .6rem;'
             + 'border-radius:4px;white-space:nowrap;'
-            + (dis ? 'color:#475569;cursor:not-allowed;' : 'color:#e2e8f0;cursor:pointer;') + '">'
+            + (dis ? 'color:var(--mc-tx4);cursor:not-allowed;' : 'color:var(--mc-tx);cursor:pointer;') + '">'
             + o.label + (dis ? ' <span style="font-size:.68rem">(em breve)</span>' : '') + '</div>';
     }).join(''), function(panel) {
         panel.querySelectorAll('.mc-dd-item').forEach(function(it) {
             var opt = INTERVAL_OPTS.filter(function(o) { return o.v === it.dataset.v; })[0];
             if (opt.disabled) return;
-            it.onmouseenter = function() { it.style.background = '#334155'; };
+            it.onmouseenter = function() { it.style.background = 'var(--mc-bd)'; };
             it.onmouseleave = function() { it.style.background = ''; };
             it.onclick = function() {
                 document.getElementById('mc-interval-btn').textContent = 'Intervalo: ' + it.dataset.v + ' ▾';
@@ -1177,8 +1192,8 @@ MyChart.embed = function(host, ticker, isIntl, quote, opts) {
 };
 
 function _cardStyleEmbed() {
-    return 'background:#0f172a;border-radius:10px;width:100%;display:flex;flex-direction:column;'
-        + 'border:1px solid #1e293b;overflow:hidden;';
+    return 'background:var(--mc-bg);border-radius:10px;width:100%;display:flex;flex-direction:column;'
+        + 'border:1px solid var(--mc-bd2);overflow:hidden;';
 }
 
 function _abrir(ticker, isIntl, quote) {
@@ -1277,8 +1292,8 @@ function _abrir(ticker, isIntl, quote) {
         var hiddenNow = !!_linesHidden[ticker];
         linesBtn.textContent = hiddenNow ? '👁‍🗨' : '👁';
         linesBtn.title = hiddenNow ? 'Mostrar linhas' : 'Ocultar linhas';
-        linesBtn.style.background = hiddenNow ? '#3b82f6' : '#1e293b';
-        linesBtn.style.color      = hiddenNow ? '#fff'    : '#94a3b8';
+        linesBtn.style.background = hiddenNow ? '#3b82f6' : 'var(--mc-btn)';
+        linesBtn.style.color      = hiddenNow ? '#fff'    : 'var(--mc-tx2)';
     }
 
     // Linhas salvas
@@ -1340,8 +1355,8 @@ MyChart._toggleExpand = function() {
     if (btn) {
         btn.textContent = _expanded ? '⛶' : '⛶';
         btn.title = _expanded ? 'Recolher' : 'Expandir em tela cheia';
-        btn.style.background = _expanded ? '#3b82f6' : '#1e293b';
-        btn.style.color      = _expanded ? '#fff'    : '#94a3b8';
+        btn.style.background = _expanded ? '#3b82f6' : 'var(--mc-btn)';
+        btn.style.color      = _expanded ? '#fff'    : 'var(--mc-tx2)';
     }
     // O card mudou de tamanho — recalcula canvas e redesenha na próxima
     // repintura (o navegador ainda não aplicou o novo layout neste frame).
@@ -1632,7 +1647,7 @@ MyChart.openInline = function(containerId, ticker, isIntl) {
     ticker = (ticker || '').toUpperCase().trim();
     var wrap = document.getElementById(containerId);
     if (!wrap) return;
-    wrap.innerHTML = '<p style="color:#94a3b8;padding:.5rem;font-size:.8rem">⏳ Carregando ' + ticker + '…</p>';
+    wrap.innerHTML = '<p style="color:var(--mc-tx2);padding:.5rem;font-size:.8rem">⏳ Carregando ' + ticker + '…</p>';
 
     var doRender = function(candles) {
         candles = sanitizeCandles(candles);
@@ -1650,6 +1665,7 @@ MyChart.openInline = function(containerId, ticker, isIntl) {
         var cvs = document.createElement('canvas');
         cvs.width = W*dpr; cvs.height = H*dpr;
         cvs.style.cssText = 'display:block;width:100%;height:'+H+'px;';
+        cvs.setAttribute('data-tema-canvas', '');
         wrap.appendChild(cvs);
         var ctx = cvs.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

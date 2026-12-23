@@ -259,7 +259,7 @@
   <!-- Gráfico ----------------------------------------------------- -->
   <div id="curvas-ctrl-sim"></div>
   <div id="chart-wrap">
-    <canvas id="payoff-canvas"></canvas>
+    <canvas id="payoff-canvas" data-tema-canvas></canvas>
     <div id="chart-tooltip"></div>
   </div>
   <p class="sim-hint" style="margin-top:.4rem;">
@@ -342,7 +342,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>
 AtivoGraf.mount(document.getElementById('simu-ativo-graf'), {

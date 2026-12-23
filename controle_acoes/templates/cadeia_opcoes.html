@@ -249,7 +249,7 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
     <!-- Gráfico -->
     <div id="curvas-ctrl-c"></div>
     <div id="chart-wrap-c">
-      <canvas id="payoff-canvas-c"></canvas>
+      <canvas id="payoff-canvas-c" data-tema-canvas></canvas>
       <div id="chart-tooltip-c"></div>
     </div>
     <p style="margin:.3rem 0 0; font-size:.72rem; color:var(--text-secondary);">
@@ -262,7 +262,7 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
 
 </div><!-- /card -->
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=2"></script>
 <script>

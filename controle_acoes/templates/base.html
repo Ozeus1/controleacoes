@@ -722,6 +722,8 @@
             }
             var themeColors = getThemeColors();
         </script>
+        {# antes do conteúdo: os gráficos em canvas das telas pegam o contexto 2D já com a tradução do tema claro #}
+        <script src="{{ url_for('static', filename='js/tema_canvas.js') }}?v=1"></script>
 
         {% block content %}{% endblock %}
         </div>{# /app-main #}
@@ -849,7 +851,7 @@
             });
         });
     </script>
-    <script src="{{ url_for('static', filename='js/mychart.js') }}?v=9"></script>
+    <script src="{{ url_for('static', filename='js/mychart.js') }}?v=10"></script>
     <script src="{{ url_for('static', filename='js/ticker_browser.js') }}?v=3"></script>
     {# Tema claro: troca por um tom escuro equivalente o texto pastel (feito para o tema escuro) que fica ilegível no branco #}
     <script src="{{ url_for('static', filename='js/tema_claro.js') }}?v=3"></script>
@@ -919,10 +921,19 @@
 
         function toggleTheme() {
             const current = document.documentElement.getAttribute('data-theme') || 'dark';
-            const next = current === 'dark' ? 'light' : 'dark';
+            aplicaTema(current === 'dark' ? 'light' : 'dark', true);
+        }
+        // A troca feita numa janela vale nas outras na hora: sub-abas do aplicativo (quadros) e outras guias
+        // recebem o evento 'storage' do localStorage e aplicam o mesmo tema, sem precisar recarregar.
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'theme' || !e.newValue) return;
+            if (e.newValue !== (document.documentElement.getAttribute('data-theme') || 'dark')) aplicaTema(e.newValue, false);
+        });
+
+        function aplicaTema(next, salvar) {
             document.documentElement.setAttribute('data-theme', next);
             document.documentElement.setAttribute('data-bs-theme', next);
-            localStorage.setItem('theme', next);
+            if (salvar) localStorage.setItem('theme', next);
             // Update themeColors and redraw all Chart.js instances
             themeColors = getThemeColors();
             if (typeof Chart !== 'undefined') {

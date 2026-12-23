@@ -239,7 +239,7 @@
   <!-- Gráfico --------------------------------------------------------- -->
   <div id="curvas-ctrl-mg"></div>
   <div id="mg-chart-wrap">
-    <canvas id="mg-payoff-canvas"></canvas>
+    <canvas id="mg-payoff-canvas" data-tema-canvas></canvas>
     <div id="mg-chart-tooltip"></div>
   </div>
   <p class="mg-hint" style="margin-top:.4rem;">
@@ -477,7 +477,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 <script>
 (function () {
 'use strict';

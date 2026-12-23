@@ -251,7 +251,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         {# Gráfico de payoff #}
         <div id="e-chart-wrap" style="display:none; position:relative; margin-top:1.25rem;
              background:var(--hover-bg); border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">
-            <canvas id="e-chart" style="display:block; width:100%;"></canvas>
+            <canvas id="e-chart" data-tema-canvas style="display:block; width:100%;"></canvas>
             <div id="e-chart-tip" class="pf-tip"></div>
         </div>
 
@@ -656,6 +656,8 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
                        '<span style="color:' + o[1] + '">┆</span> ' + o[0] + 'σ</label>';
             }).join('') + '<span class="pf-sig-info" style="font-size:.76rem;"></span>';
             wrap.insertBefore(sigBox, canvas);
+            // troca de tema (tema_canvas.js): redesenha com as cores do tema novo
+            window.addEventListener('temachange', function() { if (sigBox._args) drawPayoff.apply(null, sigBox._args); });
             sigBox.addEventListener('change', function() {
                 var ks = [].filter.call(sigBox.querySelectorAll('input'), function(i) { return i.checked; }).map(function(i) { return +i.value; });
                 try { localStorage.setItem('ps-sigmas', JSON.stringify(ks)); } catch (eS2) {}
@@ -2345,5 +2347,5 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
 })();
 </script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 {% endblock %}

@@ -40,8 +40,15 @@
     faixa:     'rgba(120, 150, 200, 0.07)'   // realce entre marcos
   };
 
-  /** Pílula de rótulo (Spot / Break Even / K=...) como na referência. */
+  /** Pílula de rótulo (Spot / Break Even / K=...) como na referência.
+   *  Fundo e texto próprios: no tema claro fica fora da tradução de cores do tema_canvas.js. */
   function pilula(ctx, texto, x, y, corFundo, corTexto, opts) {
+    if (global.TemaCanvas) return global.TemaCanvas.semTraducao(ctx, function () {
+      _pilula(ctx, texto, x, y, corFundo, corTexto, opts);
+    });
+    _pilula(ctx, texto, x, y, corFundo, corTexto, opts);
+  }
+  function _pilula(ctx, texto, x, y, corFundo, corTexto, opts) {
     opts = opts || {};
     var fonte = opts.fonte || 'bold 10px sans-serif';
     ctx.save();

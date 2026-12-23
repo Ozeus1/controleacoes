@@ -627,7 +627,7 @@
     {# Gráfico #}
   <div id="curvas-ctrl-so"></div>
     <div id="chart-wrap">
-        <canvas id="payoff-canvas"></canvas>
+        <canvas id="payoff-canvas" data-tema-canvas></canvas>
         <div id="chart-tooltip"></div>
     </div>
     <p style="margin:.3rem 0 0; font-size:.72rem; color:var(--text-secondary);">
@@ -673,7 +673,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script>
 // ── Seletor de opções da cadeia (botão 🔎 em cada perna) ─────────────────────

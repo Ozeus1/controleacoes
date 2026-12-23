@@ -116,6 +116,23 @@
   .sf-obs { white-space:pre-wrap; background:var(--sf-bg2); border:1px dashed var(--sf-line); border-radius:6px; padding:.6rem .8rem; font-size:.82rem; }
   @media (max-width: 900px) { .sf-hgrid { grid-template-columns:1fr; } }
   @media (max-width: 900px) { .sf-main { flex-direction:column; } .sf-stats { width:auto; } }
+  /* Tema claro: a tela foi desenhada no escuro (#1f1f1f); aqui as mesmas variáveis com a paleta clara.
+     O gráfico (canvas) é traduzido pelo tema_canvas.js. */
+  [data-theme="light"] .sf { --sf-bg:#ffffff; --sf-bg2:#f8fafc; --sf-line:#d9e0ea; --sf-orange:#b45309; --sf-blue:#2563eb;
+                             --sf-red:#dc2626; --sf-green:#047857; --sf-txt:#1e293b; --sf-mut:#5b6b80; }
+  [data-theme="light"] .sf-in, [data-theme="light"] .sf-t input.n, [data-theme="light"] .sf-t select { background:#fff; border-color:#cbd5e1; }
+  [data-theme="light"] table.sf-t td { border-bottom-color:#e8edf3; }
+  [data-theme="light"] .sf-btn.gray { background:#64748b; }
+  [data-theme="light"] .sf-menu, [data-theme="light"] .sf-dd .pane { background:#fff; box-shadow:0 6px 20px rgba(15,23,42,.15); }
+  [data-theme="light"] .sf-menu div:hover, [data-theme="light"] .sf-list tr:hover td { background:#f1f5f9; }
+  [data-theme="light"] .sf-tp.call { background:rgba(59,130,246,.14); color:#1d4ed8; }
+  [data-theme="light"] .sf-tp.put { background:rgba(248,113,113,.16); color:#b91c1c; }
+  [data-theme="light"] .sf-tp.acao { background:rgba(251,191,36,.22); color:#92400e; }
+  [data-theme="light"] .sf-sig span { color:#334155; }
+  [data-theme="light"] .sf-ev .bd { color:#334155; }
+  [data-theme="light"] .sf-leg.c, [data-theme="light"] .sf-hist h4 .tag { color:#1d4ed8; }
+  [data-theme="light"] .sf-leg.v { color:#b91c1c; }
+  [data-theme="light"] .sf-eq .box.tot, [data-theme="light"] .sf-ev[style*="60a5fa"] { border-color:#2563eb !important; }
 </style>
 
 <div class="sf" id="sf">
@@ -454,7 +471,7 @@ function renderAba() {
     '<div class="sf-main"><div class="sf-chartbox" id="sf-cbox">' +
       '<div class="sf-sig" id="sf-sig">' + [1, 2, 3].map(function (n) { return '<span data-s="' + n + '"' + (GL.sig === n ? ' class="on"' : '') + '>' + n + 'σ</span>'; }).join('') + '</div>' +
       '<button class="sf-shot" id="sf-shot" title="Salvar imagem do gráfico">📷</button>' +
-      '<canvas id="sf-cv" style="width:100%;height:560px;display:block;"></canvas></div>' +
+      '<canvas id="sf-cv" data-tema-canvas style="width:100%;height:560px;display:block;"></canvas></div>' +
       '<div class="sf-stats" id="sf-stats"></div></div>';
   $('sf-body').innerHTML = h;
   renderLegs(); bindAba(); calcula(); renderHist();

@@ -1964,7 +1964,7 @@ window.pfAplicaBE = function () {
 </script>
 {% endif %}
 {# ── Reverter: ordem inversa da montagem, no formato do Pnt (modal compartilhado: static/js/pnt_boca.js) ── #}
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=9"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=10"></script>
 <script>
 (function () {
     var ROLL_ADJ = {{ roll_adjustment|default(0)|tojson }};
@@ -1986,41 +1986,48 @@ window.pfAplicaBE = function () {
         });
         return out;
     }
-    // Payoff no vencimento do que FICA aberto (pernas não revertidas + ação de lastro), pelos preços de entrada — reversão parcial.
-    function payoffQueFica(fica) {
-        var cv = window.__pfCurva; if (!cv || !cv.S || cv.S.length < 4 || !fica.length) return null;
-        var P = cv.S.map(function (s) {
-            return fica.reduce(function (a, l) {
+    // Payoff no vencimento SÓ das pernas marcadas (reversão parcial), pelos preços de entrada: as pernas desmarcadas
+    // ficam totalmente fora (entrada, saída, gráfico e ganho máximo). maximo = maior resultado no vencimento (null se ilimitado).
+    function payoffPernas(pernas) {
+        var cv = window.__pfCurva; if (!cv || !cv.S || cv.S.length < 4 || !pernas.length) return null;
+        function valor(s) {
+            return pernas.reduce(function (a, l) {
                 var sg = l.side === 'BUY' ? 1 : -1, q = parseFloat(l.quantity) || 0, e = parseFloat(l.entry_price) || 0, k = parseFloat(l.strike) || 0;
                 var v = l.opt_type === 'STOCK' ? s : l.opt_type === 'CALL' ? Math.max(0, s - k) : Math.max(0, k - s);
                 return a + sg * q * (v - e);
             }, 0);
-        });
+        }
+        // no vencimento o payoff é linear entre os strikes: os strikes entram na grade para o gráfico e o máximo saírem exatos
+        var lo = cv.S[0], hi = cv.S[cv.S.length - 1], Sg = cv.S.slice();
+        pernas.forEach(function (l) { var k = parseFloat(l.strike) || 0; if (k > lo && k < hi && Sg.indexOf(k) < 0) Sg.push(k); });
+        Sg.sort(function (a, b) { return a - b; });
+        var P = Sg.map(valor);
         var be = [];
-        for (var j = 0; j < P.length - 1; j++) if (P[j] * P[j + 1] < 0) be.push(Math.round((cv.S[j] + (-P[j]) * (cv.S[j + 1] - cv.S[j]) / (P[j + 1] - P[j])) * 100) / 100);
-        return { S: cv.S, P: P, spot: cv.spot, be: be };
+        for (var j = 0; j < P.length - 1; j++) if (P[j] * P[j + 1] < 0) be.push(Math.round((Sg[j] + (-P[j]) * (Sg[j + 1] - Sg[j]) / (P[j + 1] - P[j])) * 100) / 100);
+        var n = P.length, mx = Math.max.apply(null, P);
+        if (P[n - 1] >= mx - 1e-6 && P[n - 1] > P[n - 2] + 1e-6) mx = null;          // ainda subindo na ponta direita: ganho ilimitado
+        return { S: Sg, P: P, spot: cv.spot, be: be, maximo: mx != null && mx > 0 ? mx : null };
     }
     // Opções do modal para as pernas marcadas (todas = reversão completa; parte = só essas pernas, as outras ficam abertas)
     function opcoesReverter(sel, todas) {
         var parcial = sel.length < todas.length, adj = parcial ? 0 : ROLL_ADJ;
         var nOpen = sel.reduce(function (a, l) { return a + (l.origem === 'SELL' ? 1 : -1) * l.qty * l.cols[0]; }, 0);   // fluxo da montagem (+ = crédito)
-        var nTodas = todas.reduce(function (a, l) { return a + (l.origem === 'SELL' ? 1 : -1) * l.qty * l.cols[0]; }, 0);
         var marcadas = {}; sel.forEach(function (l) { marcadas[l.idx] = 1; });
-        var fica = REV_LEGS.filter(function (l, i) { return String(l.ticker || '').trim() && (l.opt_type === 'STOCK' || !marcadas[i]); });
         var ficaTxt = todas.filter(function (l) { return !marcadas[l.idx]; }).map(function (l) { return (l.origem === 'SELL' ? 'V ' : 'C ') + l.qty + ' ' + l.ticker; });
-        var pf = parcial ? payoffQueFica(fica) : (window.__pfCurva || null);
+        var pf = parcial ? payoffPernas(REV_LEGS.filter(function (l, i) { return marcadas[i]; })) : (window.__pfCurva || null);
         return {
             tituloInfo: parcial ? '2) Montagem das pernas selecionadas' : '2) Montagem original',
             infoHtml: function (x) {
                 if (!parcial) return 'Saldo da montagem: <strong>' + x.cd(nOpen) + '</strong>' +
                     (ROLL_ADJ ? ' &nbsp;·&nbsp; Resultado carregado das rolagens: <strong>' + x.cd(ROLL_ADJ) + '</strong> (entra no resultado total)' : '');
-                return 'Saldo da montagem das pernas selecionadas: <strong>' + x.cd(nOpen) + '</strong> <span style="color:var(--text-secondary);">(estrutura inteira: ' + x.cd(nTodas) + ')</span>' +
-                    '<br><span style="color:#fbbf24;">↩ Reversão parcial</span> — ficam abertas: <strong>' + ficaTxt.join(' · ') + '</strong>' +
+                return 'Saldo da montagem das pernas selecionadas: <strong>' + x.cd(nOpen) + '</strong>' +
+                    (pf && pf.maximo ? ' &nbsp;·&nbsp; Ganho máximo delas no vencimento: <strong>' + x.brl(pf.maximo) + '</strong>' : '') +
+                    '<br><span style="color:#fbbf24;">↩ Reversão parcial</span> — ficam abertas e fora dos cálculos: <strong>' + ficaTxt.join(' · ') + '</strong>' +
                     (ROLL_ADJ ? '<br><span style="color:var(--text-secondary);font-size:.8rem;">O resultado das rolagens (' + x.cd(ROLL_ADJ) + ') é da estrutura inteira e não entra no resultado parcial.</span>' : '');
             },
             // ganho desejado → boca: resultado = saldo da montagem (das pernas marcadas) + rolagens (só na reversão completa) + encerramento;
-            // o % do ganho máximo (o "Lucro máx." da tela) só vale para a estrutura inteira
-            alvo: { base: nOpen + adj, maximo: parcial ? null : PntBoca.lerBRL('m-max-gain', false) },
+            // ganho máximo: o "Lucro máx." da tela (estrutura inteira) ou o das pernas marcadas no vencimento (reversão parcial)
+            alvo: { base: nOpen + adj, maximo: parcial ? (pf ? pf.maximo : null) : PntBoca.lerBRL('m-max-gain', false) },
             // quadro resumo: o que foi pago nas compras e recebido nas vendas da montagem (a saída é calculada na boca)
             quadro: {
                 titulo: parcial ? '📊 Quadro resumo — entrada e saída das pernas selecionadas' : null,
@@ -2029,7 +2036,7 @@ window.pfAplicaBE = function () {
                 rolagens: adj
             },
             payoff: pf,
-            tituloPayoff: parcial ? '📈 Payoff no vencimento do que fica aberto' : null,
+            tituloPayoff: parcial ? '📈 Payoff no vencimento das pernas selecionadas' : null,
             resumoColunas: [
                 { titulo: 'Encerramento (crédito/débito)', html: function (c, x) { return x.cd(x.cash(c)); } },
                 { titulo: (parcial ? 'Resultado das pernas revertidas' : 'Resultado total') + ' (R$ e % do saldo da montagem)', html: function (c, x) {

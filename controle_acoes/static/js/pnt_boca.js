@@ -81,7 +81,8 @@
     // Payoff simplificado (SVG): curva do resultado no vencimento, lucro (verde) e prejuízo (vermelho), spot e breakevens.
     function svgPayoff(p) {
         var W = 440, H = 180, L = 52, Rr = 14, T = 16, Bt = 30, n = p.S.length, passo = Math.max(1, Math.floor(n / 160)), S = [], P = [];
-        for (var i = 0; i < n; i += passo) { S.push(p.S[i]); P.push(p.P[i]); }
+        var iMx = p.P.indexOf(Math.max.apply(null, p.P)), iMn = p.P.indexOf(Math.min.apply(null, p.P));   // o pico e o fundo sempre entram
+        for (var i = 0; i < n; i++) if (i % passo === 0 || i === iMx || i === iMn) { S.push(p.S[i]); P.push(p.P[i]); }
         if (S[S.length - 1] !== p.S[n - 1]) { S.push(p.S[n - 1]); P.push(p.P[n - 1]); }
         var xs = S[0], xe = S[S.length - 1], ymin = Math.min(0, Math.min.apply(null, P)), ymax = Math.max(0, Math.max.apply(null, P));
         if (ymax - ymin < 1e-9) { ymax += 1; ymin -= 1; }

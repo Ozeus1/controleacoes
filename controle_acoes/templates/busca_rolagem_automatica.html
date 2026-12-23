@@ -630,6 +630,16 @@ function brRenderResultados() {
     }
 }
 function brQ(v) { return v != null && v > 0 ? fmtNum(v) : '—'; }
+// Dica do delta: atual → substituta, e a variação na posição (vendida inverte o sinal; × quantidade a rolar)
+function brDeltaTip(dNova, dAtual, perna) {
+    if (dNova == null) return 'Delta indisponível (sem VI para calcular)';
+    var t = 'Delta da substituta ' + fmtNum(dNova);
+    if (dAtual == null) return t;
+    var sinal = perna.side === 'SELL' ? -1 : 1;
+    t += ' · da atual ' + fmtNum(dAtual) + ' · variação por opção ' + (dNova - dAtual >= 0 ? '+' : '') + fmtNum(dNova - dAtual)
+       + ' · na posição (' + (sinal < 0 ? 'vendida' : 'comprada') + '): ' + fmtNum(sinal * dAtual) + ' → ' + fmtNum(sinal * dNova) + ' por opção';
+    return t;
+}
 function brQtdHtml(ri) {
     var p = BR_RESULTADOS[ri].perna_atual || {}, tot = Number(p.qty) || 0, q = brQtd(ri);
     return '<label class="br-qtd" title="Quantidade de opções a rolar agora (rolagem parcial). Vale para o crédito/débito, o book, o Pnt e as 2 ordens.">'
@@ -669,6 +679,8 @@ function brRenderResultadosHtml(wrap) {
                        ? 'Preço teórico Black-Scholes com VI de ' + fmtNum(cq.iv) + '% (' + escHtml(cq.iv_fonte || '') + ')'
                          + (cq.spot ? ' e ativo a R$ ' + fmtNum(cq.spot) : '')
                        : 'Não foi possível calcular: ' + escHtml(cq.motivo || 'dados insuficientes'))
+                + (cq.delta != null ? '<span class="br-cot" title="Delta Black-Scholes da opção a ser rolada (mesma VI e mesmo ativo da estimativa BS)">'
+                   + '<span class="br-hint">Delta</span> <strong>' + fmtNum(cq.delta) + '</strong></span>' : '')
                 + (cq.iv != null ? '<span class="br-hint" title="' + escHtml(cq.iv_fonte || '') + '">VI ' + fmtNum(cq.iv) + '%'
                        + (cq.iv_fonte && cq.iv_fonte.indexOf('própria') < 0 && cq.iv_fonte.indexOf('último') < 0 ? ' (estimada)' : '') + '</span>'
                    : (cq.motivo ? '<span class="br-hint">' + escHtml(cq.motivo) + '</span>' : ''))
@@ -699,6 +711,8 @@ function brRenderResultadosHtml(wrap) {
                        ? 'Black-Scholes com VI de ' + fmtNum(a.teorico_iv) + '% (' + (a.teorico_fonte || '') + ')'
                          + (a.ultimo ? ' · último R$ ' + fmtNum(a.ultimo) : '')
                        : 'Não foi possível calcular: ' + (a.teorico_motivo || 'dados insuficientes')) + '">' + brQ(a.teorico) + '</td>'
+                 + '<td class="br-q" title="' + escHtml(brDeltaTip(a.delta, (res.cotacao_atual || {}).delta, perna)) + '">'
+                 + (a.delta != null ? fmtNum(a.delta) : '—') + '</td>'
                  + '<td>' + fmtBRL(a.close_price) + brFonte(a.fonte_fech) + '</td>'
                  + '<td>' + fmtBRL(a.open_price) + brFonte(a.fonte_abert) + '</td>'
                  + '<td class="' + (brAltTotal(a, ri) >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(brAltTotal(a, ri)) + '</td>'
@@ -716,6 +730,7 @@ function brRenderResultadosHtml(wrap) {
              + '<th class="br-q" title="Melhor oferta de venda da substituta">Ask</th>'
              + '<th class="br-q" title="Meio do spread (bid + ask) / 2">Mid</th>'
              + '<th class="br-q" title="Preço teórico Black-Scholes da substituta (passe o mouse no valor para ver a VI usada)">Teórico</th>'
+             + '<th class="br-q" title="Delta Black-Scholes da substituta (o da opção a ser rolada está na linha de cotação acima); passe o mouse para ver a variação">Delta</th>'
              + '<th>Fecha</th><th>Abre</th><th>Crédito/déb.</th><th></th>'
              + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
     }).join('');

@@ -4620,7 +4620,7 @@ def _busca_rolagem_enriquece(alternativas, cadeia):
         a['mid'] = round((bid + ask) / 2, 2) if bid > 0 and ask > 0 else None
         a['ultimo'] = serie.get('close') or None
         try:
-            a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'] = _busca_rolagem_bs(serie, cadeia)
+            a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'], a['delta'] = _busca_rolagem_bs(serie, cadeia)
         except Exception:
             app.logger.exception('teórico da alternativa %s', a['ticker'])
 
@@ -4748,12 +4748,13 @@ def _busca_rolagem_alternativas(perna, cadeia, criterios):
 def _busca_rolagem_bs(serie, cadeia):
     """Preço teórico Black-Scholes de uma série da cadeia plana: VI da própria
     série; sem ela, a implícita do último; depois a da série vizinha do mesmo
-    vencimento e, na falta, a mediana da cadeia. Devolve (bs, iv, iv_fonte, motivo)."""
+    vencimento e, na falta, a mediana da cadeia. Devolve (bs, iv, iv_fonte, motivo, delta) — o
+    delta Black-Scholes sai com a mesma VI e o mesmo spot do teórico."""
     from datetime import date as _date
     opcoes = cadeia.get('options') or []
     perna_exp, perna_strike, kind = serie['exp'], serie['strike'], serie['kind']
     spot = cadeia.get('spot') or 0
-    bs = iv = None
+    bs = iv = delta = None
     iv_fonte = motivo = None
     try:
         dc = (_date.fromisoformat(perna_exp) - _date.today()).days
@@ -4795,7 +4796,9 @@ def _busca_rolagem_bs(serie, cadeia):
         if 0.005 < sigma < 4.9:
             iv = round(sigma * 100, 2)
             bs = round(_bs_price(spot, perna_strike, T, r, sigma, is_call), 2)
-    return bs, iv, iv_fonte, motivo
+            dl = _bs_greeks(spot, perna_strike, T, r, sigma, 'CALL' if is_call else 'PUT').get('delta')
+            delta = round(dl, 2) if dl is not None else None
+    return bs, iv, iv_fonte, motivo, delta
 
 
 def _busca_rolagem_cotacao_atual(perna, cadeia):
@@ -4809,13 +4812,13 @@ def _busca_rolagem_cotacao_atual(perna, cadeia):
                  and abs(o['strike'] - perna['strike']) < 0.011), None)
     if not atual:
         return None
-    bs, iv, iv_fonte, motivo = _busca_rolagem_bs(atual, cadeia)
+    bs, iv, iv_fonte, motivo, delta = _busca_rolagem_bs(atual, cadeia)
     return {
         'ticker': atual['symbol'],
         'ultimo': atual.get('close') or None,
         'bid': atual.get('bid') or None,
         'ask': atual.get('ask') or None,
-        'bs': bs, 'iv': iv, 'iv_fonte': iv_fonte, 'motivo': motivo, 'spot': cadeia.get('spot') or None,
+        'bs': bs, 'iv': iv, 'iv_fonte': iv_fonte, 'motivo': motivo, 'spot': cadeia.get('spot') or None, 'delta': delta,
     }
 
 

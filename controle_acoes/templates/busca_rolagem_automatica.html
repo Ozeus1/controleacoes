@@ -899,7 +899,8 @@ var BR_PLANO = {};
 var BR_PLANO_CFG = (function () {
     // Layout do Pnt (Robô - Direcional / Price Hunter), 6 colunas: Ativo, C/V, Qtd., Lim. pr. = PREÇO INICIAL,
     // Incr/Decr pr. busca (sempre positivo: na venda o Pnt decresce sozinho), Pr. da busca = preço máximo (compra) / mínimo (venda).
-    // Opcional: Limite p/ tomar (% bid/ask), entre o Incr/Decr e o Pr. da busca.
+    // + Intervalo (s) antes do Pr. da busca: o Pnt exige essa coluna junto com o Pr. da busca (padrão 10 s) → 7 colunas.
+    // Opcional: Limite p/ tomar (% bid/ask), entre o Incr/Decr e o Intervalo (mesma ordem da lista de colunas do Pnt).
     var c = { tomar: false };
     try { var j = JSON.parse(localStorage.getItem('br-plano-cfg3') || 'null'); if (j) { for (var k in c) if (k in j) c[k] = !!j[k]; } } catch (e) {}
     return c;
@@ -944,6 +945,7 @@ function brPlanoCalc(ri, ai) {
         var e = { n: n, ticker: ticker, cv: cv, qty: qty, b: b,
                   ini: u['i' + n] != null ? parseVal(u['i' + n]) : (iniBook || ref || 0),
                   passo: u['p' + n] != null ? parseVal(u['p' + n]) : 0.01,
+                  intervalo: u['s' + n] != null ? (parseInt(String(u['s' + n]).replace(/\D/g, ''), 10) || 10) : 10,
                   lim: u['l' + n] != null ? parseVal(u['l' + n]) : (limBook || ref || 0),
                   semBook: !b || !b.bid || !b.ask, ult: ult || null, teo: teo || null };
         e.pctAuto = brPlanoPct(cv, e.lim, b);
@@ -951,6 +953,7 @@ function brPlanoCalc(ri, ai) {
         e.passoTxt = fmtNum(Math.abs(e.passo));
         var cols = [ticker, cv, String(qty), fmtNum(e.ini), e.passoTxt], nomes = ['Ativo', 'C/V', 'Qtd.', 'Lim. pr.', 'Incr/Decr pr. busca'];
         if (BR_PLANO_CFG.tomar) { cols.push(e.pct != null ? fmtNum(e.pct, 0) : ''); nomes.push('Limite p/ tomar (% bid/ask)'); }
+        cols.push(String(e.intervalo)); nomes.push('Intervalo (s)');
         cols.push(fmtNum(e.lim)); nomes.push('Pr. da busca');
         e.linha = cols.join('\t'); e.nomes = nomes;
         return e;
@@ -1001,12 +1004,13 @@ function brPlanoHtml(ri, ai) {
         var h = '<div class="br-etapa"><div class="tit">' + titulo + '</div>'
               + '<div class="ord"><span class="' + (compra ? 'c' : 'v') + '">' + (compra ? 'Compra' : 'Venda') + '</span> '
               + e.qty.toLocaleString('pt-BR') + ' ' + escHtml(e.ticker) + '</div>'
-              + '<div class="br-etapa-campos"' + (BR_PLANO_CFG.tomar ? '' : ' style="grid-template-columns:repeat(3,minmax(0,1fr));"') + '>'
+              + '<div class="br-etapa-campos"' + (BR_PLANO_CFG.tomar ? ' style="grid-template-columns:repeat(5,minmax(0,1fr));"' : '') + '>'
               + campo(e.n, 'i', 'Preço inicial', fmtNum(e.ini), 'Preço que o robô apregoa primeiro (coluna Lim. pr. do Pnt). Padrão: '
                       + (compra ? 'o bid' : 'o ask') + ' atual — fica na fila sem cruzar o book.')
               + campo(e.n, 'p', compra ? 'Incremento' : 'Decremento', fmtNum(e.passo), 'Passo do Price Hunter a cada intervalo (coluna Incr/Decr pr. busca). Sempre positivo: na venda o Pnt diminui o preço sozinho.')
               + campo(e.n, 'l', compra ? 'Teto' : 'Piso', fmtNum(e.lim), (compra ? 'Preço máximo que aceito pagar' : 'Preço mínimo que aceito receber')
                       + '. Padrão: ' + (compra ? 'o ask' : 'o bid') + ' atual. Vai na coluna Pr. da busca do Pnt (preço ' + (compra ? 'máximo' : 'mínimo') + ' da busca).')
+              + campo(e.n, 's', 'Intervalo (s)', String(e.intervalo), 'Segundos entre uma substituição e outra da oferta: a cada intervalo o robô sobe (compra) ou desce (venda) o preço um passo. Coluna Intervalo (s) do Pnt — obrigatória junto com o Pr. da busca.')
               + (!BR_PLANO_CFG.tomar ? '' : campo(e.n, 't', '% bid/ask', e.pctAuto != null ? fmtNum(e.pctAuto, 0) : '', 'Limite p/ tomar (% bid/ask): '
                       + (compra ? '0% = bid, 100% = ask' : '0% = ask, 100% = bid (venda invertida)') + '. Calculado pelo '
                       + (compra ? 'teto' : 'piso') + ' com o book de agora; digite para fixar.', e.semBook ? 'sem book' : ''))

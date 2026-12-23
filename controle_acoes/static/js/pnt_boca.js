@@ -116,9 +116,9 @@
         var vazio = '<span style="color:var(--text-secondary);">—</span>';
         var mont = q.modo === 'montagem';       // montagem: preços da tela × boca agora × preço enviado (sem "saída")
         var h = '<div style="flex:1 1 440px;min-width:0;overflow-x:auto;"><div style="margin-bottom:.35rem;font-weight:700;">' +
-            (mont ? '📊 Quadro resumo — o que pago e o que recebo para montar' : '📊 Quadro resumo — entrada e saída') + '</div>' +
+            (q.titulo ? esc(q.titulo) : mont ? '📊 Quadro resumo — o que pago e o que recebo para montar' : '📊 Quadro resumo — entrada e saída') + '</div>' +
             '<table style="width:100%;min-width:0;border-collapse:collapse;font-size:.82rem;white-space:normal;"><thead><tr><th style="text-align:left;padding:.25rem .5rem;"></th><th ' + th + '>Paguei</th><th ' + th + '>Recebi</th><th ' + th + '>Saldo</th></tr></thead><tbody>' +
-            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">' + (mont ? '<strong>Preços informados</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(tela)</span>' : '<strong>Entrada</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(montagem)</span>') + '</td>' +
+            '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">' + (mont ? '<strong>' + esc(q.rotulo || 'Preços informados') + '</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(' + esc(q.rotuloNota || 'tela') + ')</span>' : '<strong>Entrada</strong> <span style="color:var(--text-secondary);font-size:.72rem;">(montagem)</span>') + '</td>' +
             '<td ' + td + '>' + brl(q.pago) + '</td><td ' + td + '>' + brl(q.recebido) + '</td><td ' + td + '><strong>' + cd(q.recebido - q.pago) + '</strong></td></tr>' +
             '<tr style="border-top:1px solid var(--border-color);"><td style="padding:.3rem .5rem;">' + (mont ? 'Na boca agora' : 'Saída na boca agora') + ' <span style="color:var(--text-secondary);font-size:.72rem;">(imediata)</span></td>' +
             '<td ' + td + '>' + (temBook ? brl(pagoB) : vazio) + '</td><td ' + td + '>' + (temBook ? brl(recB) : vazio) + '</td><td ' + td + '>' + (B != null ? cd(-B * qty1()) : vazio) + '</td></tr>' +
@@ -251,7 +251,7 @@
                  '<div><div style="font-size:.78rem;font-weight:700;margin-bottom:.15rem;">Quero</div>' +
                  '<select id="pb-modo" style="font-size:1.05rem;font-weight:700;background:var(--input-bg,#0f172a);color:var(--text-primary);border:2px solid var(--accent-color,#34d399);border-radius:8px;padding:.5rem .6rem;">' +
                  '<option value="pagar">Pagar (débito)</option><option value="receber">Receber (crédito)</option></select></div>' +
-                 '<div><div style="font-size:.78rem;font-weight:700;margin-bottom:.15rem;" title="Valor líquido da montagem inteira (todas as pernas juntas)">Valor total da montagem (R$)</div>' +
+                 '<div><div style="font-size:.78rem;font-weight:700;margin-bottom:.15rem;" title="Valor líquido da ordem inteira (todas as pernas juntas)">' + esc(o.rotuloValor || 'Valor total da montagem (R$)') + '</div>' +
                  '<input id="pb-valor" type="text" inputmode="decimal" placeholder="ex.: 16" style="' + estP + '"></div>' +
                  '</div><div id="pb-pagar-info" style="font-size:.84rem;margin-top:.5rem;color:var(--text-secondary);"></div></div>';
         }
@@ -429,5 +429,51 @@
         });
     }
 
-    global.PntBoca = { abrir: abrir, fechar: fechar, montagem: montagem, lerBRL: lerBRL, unidade: unidade };
+    // Rolagem: cada par fecha a opção atual (recompra a vendida / vende a comprada) e abre a substituta no mesmo sentido
+    // da posição original — tudo numa linha só do MultiLeg do Pnt.
+    //   o = {titulo, pares:[{atual:{ticker, side:'BUY'|'SELL' (da POSIÇÃO), qty, tipo, strike, exp, preco (fechamento)},
+    //                        nova:{ticker, qty (opcional: = atual.qty), tipo, strike, exp, preco (abertura)}}]}
+    function rolagem(o) {
+        var pernas = [], rotulos = [];
+        (o.pares || []).forEach(function (p) {
+            var a = p.atual || {}, n = p.nova || {}, q = a.qty > 0 ? a.qty : 0;
+            if (!a.ticker || !n.ticker || !q) return;
+            pernas.push({ ticker: String(a.ticker).toUpperCase(), origem: a.side, acao: a.side === 'SELL' ? 'BUY' : 'SELL', qty: q,
+                          tipo: a.tipo, strike: a.strike || 0, exp: a.exp || '', ref: a.preco, cols: [a.preco] });
+            pernas.push({ ticker: String(n.ticker).toUpperCase(), origem: null, acao: a.side === 'SELL' ? 'SELL' : 'BUY', qty: n.qty > 0 ? n.qty : q,
+                          tipo: n.tipo || a.tipo, strike: n.strike || 0, exp: n.exp || '', ref: n.preco, cols: [n.preco] });
+            rotulos.push(esc(a.ticker) + ' → ' + esc(n.ticker));
+        });
+        if (!pernas.length) { alert('Nenhuma rolagem para enviar.'); return; }
+        var netSim = pernas.reduce(function (a, l) { return a + (l.acao === 'SELL' ? 1 : -1) * l.qty * (l.cols[0] || 0); }, 0);   // + = crédito
+        abrir({
+            titulo: o.titulo || '🔁 Rolagem — Pnt',
+            tituloOperacao: '1) Rolagem a executar — ' + (rotulos.length > 1 ? rotulos.length + ' rolagens numa ordem só' : 'fecha a atual e abre a substituta'),
+            tituloInfo: '2) Rolagem pelos preços da busca',
+            infoHtml: function (x) {
+                return rotulos.join(' &nbsp;·&nbsp; ') + ' &nbsp;—&nbsp; saldo pelos preços da busca: <strong>' + x.cd(netSim) + '</strong>';
+            },
+            pernas: pernas,
+            pagar: true,
+            rotuloValor: 'Valor total da rolagem (R$)',
+            quadro: {
+                modo: 'montagem', titulo: '📊 Quadro resumo — o que pago e o que recebo na rolagem',
+                rotulo: 'Preços da busca', rotuloNota: 'fechamento e abertura',
+                pago: pernas.reduce(function (a, l) { return a + (l.acao === 'BUY' ? l.qty * (l.cols[0] || 0) : 0); }, 0),
+                recebido: pernas.reduce(function (a, l) { return a + (l.acao === 'SELL' ? l.qty * (l.cols[0] || 0) : 0); }, 0)
+            },
+            colunasPerna: [{ titulo: 'Preço da busca', tip: 'Fechamento (opção atual) e abertura (substituta) usados na busca' }],
+            rotuloRef: 'Pela busca',
+            resumoColunas: [
+                { titulo: 'Rolagem (crédito/débito)', html: function (c, x) { return x.cd(x.cash(c)); } },
+                { titulo: 'Diferença p/ a busca', html: function (c, x) {
+                    var d = x.cash(c) - netSim;
+                    return '<span style="color:' + (d > 0.004 ? 'var(--success-color,#34d399)' : d < -0.004 ? 'var(--danger-color,#f87171)' : 'inherit') + ';">' + x.sgn(d) + '</span>';
+                } }
+            ],
+            notaResumo: 'Receber mais (ou pagar menos) que o saldo da busca melhora o resultado da rolagem na mesma medida.'
+        });
+    }
+
+    global.PntBoca = { abrir: abrir, fechar: fechar, montagem: montagem, rolagem: rolagem, lerBRL: lerBRL, unidade: unidade };
 })(window);

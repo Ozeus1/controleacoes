@@ -83,7 +83,7 @@
 .br-book { border:1px solid rgba(59,130,246,.45); border-radius:8px; padding:.6rem .8rem; margin:0 0 .8rem;
     background:var(--card-bg); }
 .br-book-top { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-bottom:.5rem; font-size:.85rem; }
-.br-book-top .acoes { margin-left:auto; display:flex; gap:.35rem; }
+.br-book-top .acoes { margin-left:auto; display:flex; gap:.5rem; align-items:center; }
 .br-book-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.7rem; }
 .br-book-card { border:1px solid var(--border-color); border-radius:6px; padding:.45rem .6rem; min-width:0; overflow:hidden; }
 .br-book-card .tit { font-size:.72rem; font-weight:700; color:var(--text-secondary); text-transform:uppercase;
@@ -239,9 +239,11 @@
 
   <div style="margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border-color);
               display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;">
+    <button class="btn btn-sm" onclick="brPntLinhas()" style="background:#ef4444;border:1px solid #ef4444;color:#fff;font-weight:700;"
+            title="Monta a ordem das linhas confirmadas no formato do Pnt (MultiLeg): recompra/venda das atuais e abertura das novas numa linha só, com a boca que não cruza o book">📋 Enviar ao Pnt</button>
     <button class="btn btn-warning" onclick="brSalvarProducao()"
             title="Grava de fato cada linha confirmada na posição real correspondente">🚀 Salvar em produção</button>
-    <span class="br-hint">Atualiza a carteira: encerra/substitui as pernas roladas nas operações reais.</span>
+    <span class="br-hint">Enviar ao Pnt copia a ordem para colar no robô; Salvar em produção atualiza a carteira (encerra/substitui as pernas roladas).</span>
   </div>
 </div>
 
@@ -357,6 +359,7 @@
   </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=7"></script>
 <script>
 (function () {
 'use strict';
@@ -602,7 +605,9 @@ function brRenderResultados() {
                  + '<td>' + fmtBRL(a.close_price) + brFonte(a.fonte_fech) + '</td>'
                  + '<td>' + fmtBRL(a.open_price) + brFonte(a.fonte_abert) + '</td>'
                  + '<td class="' + (a.net_roll_total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLSigned(a.net_roll_total) + '</td>'
-                 + '<td><button class="br-pick-btn' + (jaEscolhida ? ' escolhida' : '') + '" onclick="event.stopPropagation(); brEscolheAlternativa(' + ri + ',' + ai + ')">'
+                 + '<td><button class="br-pick-btn" style="margin-right:.3rem;" onclick="event.stopPropagation(); brPntAlt(' + ri + ',' + ai + ')"'
+                 + ' title="Ordem desta rolagem no formato do Pnt (recompra/venda da atual + abertura desta), com a boca que não cruza o book">📋 Pnt</button>'
+                 + '<button class="br-pick-btn' + (jaEscolhida ? ' escolhida' : '') + '" onclick="event.stopPropagation(); brEscolheAlternativa(' + ri + ',' + ai + ')">'
                  + (jaEscolhida ? '✓ Escolhida' : 'Escolher') + '</button></td></tr>';
         }).join('');
         return '<div class="br-result-card">' + head
@@ -617,6 +622,18 @@ function brRenderResultados() {
 // Mostra a 1ª linha do livro (melhor compra/venda e as quantidades ofertadas — a OpLab não expõe as linhas
 // de baixo) e quanto daria a rolagem executada pelo book agora.
 var BR_BOOK = {};   // ri → { ai, carregando, books, erro, market_open, hora }
+// Atualização automática do book (escolha guardada no navegador): a cada 10 s, os painéis abertos buscam de novo.
+var BR_BOOK_AUTO = false;
+try { BR_BOOK_AUTO = localStorage.getItem('br-book-auto') === '1'; } catch (e) {}
+setInterval(function () {
+    if (!BR_BOOK_AUTO || document.hidden) return;
+    Object.keys(BR_BOOK).forEach(function (ri) { if (BR_BOOK[ri] && !BR_BOOK[ri].carregando) brBookCarrega(+ri); });
+}, 10000);
+window.brBookAuto = function (on) {
+    BR_BOOK_AUTO = !!on;
+    try { localStorage.setItem('br-book-auto', on ? '1' : '0'); } catch (e) {}
+    brRenderResultados();
+};
 
 window.brBookAbre = function (ri, ai) {
     var res = BR_RESULTADOS[ri];
@@ -697,7 +714,10 @@ function brBookPainel(ri) {
           + '<span class="br-hint">1ª linha do livro (melhor compra e melhor venda) · '
           + (bk.carregando ? '⏳ atualizando…' : (bk.hora ? 'às ' + bk.hora : ''))
           + (bk.market_open === false ? ' · 🕐 pregão fechado: o livro pode estar vazio ou ser do fechamento' : '') + '</span>'
-          + '<span class="acoes"><button type="button" class="br-bk-btn" onclick="brBookCarrega(' + ri + ')" title="Buscar o book de novo">↻ Atualizar</button>'
+          + '<span class="acoes"><label class="br-chk-label" style="font-size:.78rem;" title="Atualiza o book sozinho a cada 10 segundos enquanto o painel estiver aberto">'
+          + '<input type="checkbox" onchange="brBookAuto(this.checked)"' + (BR_BOOK_AUTO ? ' checked' : '') + '> automático (10 s)</label>'
+          + '<button type="button" class="btn btn-primary btn-sm" style="padding:.15rem .6rem;font-size:.78rem;" onclick="brBookCarrega(' + ri + ')"'
+          + (bk.carregando ? ' disabled' : '') + ' title="Buscar o book de novo agora">↻ Atualizar book</button>'
           + '<button type="button" class="br-bk-btn" onclick="brBookFecha(' + ri + ')" title="Fechar o book">✕</button></span></div>';
     if (bk.erro) h += '<div class="br-hint" style="margin-bottom:.4rem;">⚠️ ' + escHtml(bk.erro) + '</div>';
     h += '<div class="br-book-grid">'
@@ -730,6 +750,36 @@ function brBookPainel(ri) {
     }
     return h + '</div>';
 }
+
+// ── Enviar ao Pnt: a rolagem no formato do MultiLeg (modal compartilhado static/js/pnt_boca.js) ──
+// Cada rolagem = 2 pernas: fecha a atual (recompra a vendida / vende a comprada) e abre a substituta no mesmo sentido.
+window.brPntAlt = function (ri, ai) {
+    var res = BR_RESULTADOS[ri], perna = (res && res.perna_atual) || {}, alt = res && (res.alternativas || [])[ai];
+    if (!alt || !window.PntBoca) return;
+    PntBoca.rolagem({
+        titulo: '🔁 Rolagem ' + perna.ticker + ' → ' + alt.ticker + ' — Pnt',
+        pares: [{ atual: { ticker: perna.ticker, side: perna.side, qty: Number(perna.qty) || 0, tipo: perna.opt_type,
+                           strike: perna.strike, exp: perna.exp, preco: alt.close_price },
+                  nova:  { ticker: alt.ticker, tipo: perna.opt_type, strike: alt.strike, exp: alt.exp, preco: alt.open_price } }]
+    });
+};
+window.brPntLinhas = function () {
+    if (!BR_LINHAS.length) { alert('Nenhuma linha confirmada: escolha uma alternativa em cada posição que quer rolar.'); return; }
+    if (!window.PntBoca) return;
+    var ativos = {};
+    BR_LINHAS.forEach(function (l) { var u = (BR_INPUTS[l._ri] || {}).underlying || ''; if (u) ativos[u] = 1; });
+    var lista = Object.keys(ativos);
+    if (lista.length > 1 && !confirm('As linhas confirmadas são de ativos diferentes (' + lista.join(', ') + ').\n\n'
+            + 'Elas vão numa ordem só do Pnt. Continuar? (Para mandar separado, use o 📋 Pnt de cada alternativa.)')) return;
+    PntBoca.rolagem({
+        titulo: '🔁 Rolagem — ' + BR_LINHAS.length + ' linha(s) confirmada(s) — Pnt',
+        pares: BR_LINHAS.map(function (l) {
+            return { atual: { ticker: l.current_ticker, side: l.side, qty: Number(l.qty) || 0, tipo: l.opt_type,
+                              strike: l.current_strike, exp: l.current_exp, preco: l.close_price },
+                     nova:  { ticker: l.new_ticker, tipo: l.opt_type, strike: l.new_strike, exp: l.new_exp, preco: l.open_price } };
+        })
+    });
+};
 
 window.brEscolheAlternativa = function (ri, ai) {
     var res = BR_RESULTADOS[ri];

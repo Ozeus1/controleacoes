@@ -897,13 +897,16 @@ function brBookPainel(ri) {
 // Os valores digitados ficam em BR_PLANO[atual>nova]; o que não foi digitado sai do book (ou da busca).
 var BR_PLANO = {};
 var BR_PLANO_CFG = (function () {
-    var c = { lim: false, tomar: false, neg: false };   // padrão = 5 colunas: Ativo, C/V, Qtd., Incr/Decr, Pr. da busca
-    try { var j = JSON.parse(localStorage.getItem('br-plano-cfg2') || 'null'); if (j) { for (var k in c) if (k in j) c[k] = !!j[k]; } } catch (e) {}
+    // Layout do Pnt (Robô - Direcional / Price Hunter), 6 colunas: Ativo, C/V, Qtd., Lim. pr. = PREÇO INICIAL,
+    // Incr/Decr pr. busca (sempre positivo: na venda o Pnt decresce sozinho), Pr. da busca = preço máximo (compra) / mínimo (venda).
+    // Opcional: Limite p/ tomar (% bid/ask), entre o Incr/Decr e o Pr. da busca.
+    var c = { tomar: false };
+    try { var j = JSON.parse(localStorage.getItem('br-plano-cfg3') || 'null'); if (j) { for (var k in c) if (k in j) c[k] = !!j[k]; } } catch (e) {}
     return c;
 })();
 window.brPlanoCfg = function (k, on) {
     BR_PLANO_CFG[k] = !!on;
-    try { localStorage.setItem('br-plano-cfg2', JSON.stringify(BR_PLANO_CFG)); } catch (e) {}
+    try { localStorage.setItem('br-plano-cfg3', JSON.stringify(BR_PLANO_CFG)); } catch (e) {}
     brRenderResultados();
 };
 function brPlanoChave(ri, ai) {
@@ -945,12 +948,10 @@ function brPlanoCalc(ri, ai) {
                   semBook: !b || !b.bid || !b.ask, ult: ult || null, teo: teo || null };
         e.pctAuto = brPlanoPct(cv, e.lim, b);
         e.pct = u['t' + n] != null ? parseVal(u['t' + n]) : e.pctAuto;
-        e.passoTxt = fmtNum((cv === 'V' && BR_PLANO_CFG.neg ? -1 : 1) * e.passo);
-        var cols = [ticker, cv, String(qty)], nomes = ['Ativo', 'C/V', 'Qtd.'];
-        if (BR_PLANO_CFG.lim) { cols.push(fmtNum(e.lim)); nomes.push('Lim. pr.'); }
-        cols.push(e.passoTxt); nomes.push('Incr/Decr pr. busca');
+        e.passoTxt = fmtNum(Math.abs(e.passo));
+        var cols = [ticker, cv, String(qty), fmtNum(e.ini), e.passoTxt], nomes = ['Ativo', 'C/V', 'Qtd.', 'Lim. pr.', 'Incr/Decr pr. busca'];
         if (BR_PLANO_CFG.tomar) { cols.push(e.pct != null ? fmtNum(e.pct, 0) : ''); nomes.push('Limite p/ tomar (% bid/ask)'); }
-        cols.push(fmtNum(e.ini)); nomes.push('Pr. da busca');
+        cols.push(fmtNum(e.lim)); nomes.push('Pr. da busca');
         e.linha = cols.join('\t'); e.nomes = nomes;
         return e;
     }
@@ -1001,11 +1002,11 @@ function brPlanoHtml(ri, ai) {
               + '<div class="ord"><span class="' + (compra ? 'c' : 'v') + '">' + (compra ? 'Compra' : 'Venda') + '</span> '
               + e.qty.toLocaleString('pt-BR') + ' ' + escHtml(e.ticker) + '</div>'
               + '<div class="br-etapa-campos"' + (BR_PLANO_CFG.tomar ? '' : ' style="grid-template-columns:repeat(3,minmax(0,1fr));"') + '>'
-              + campo(e.n, 'i', 'Preço inicial', fmtNum(e.ini), 'Preço por onde o robô começa (coluna Pr. da busca). Padrão: '
+              + campo(e.n, 'i', 'Preço inicial', fmtNum(e.ini), 'Preço que o robô apregoa primeiro (coluna Lim. pr. do Pnt). Padrão: '
                       + (compra ? 'o bid' : 'o ask') + ' atual — fica na fila sem cruzar o book.')
-              + campo(e.n, 'p', compra ? 'Incremento' : 'Decremento', fmtNum(e.passo), 'Passo do Price Hunter (coluna Incr/Decr pr. busca)')
+              + campo(e.n, 'p', compra ? 'Incremento' : 'Decremento', fmtNum(e.passo), 'Passo do Price Hunter a cada intervalo (coluna Incr/Decr pr. busca). Sempre positivo: na venda o Pnt diminui o preço sozinho.')
               + campo(e.n, 'l', compra ? 'Teto' : 'Piso', fmtNum(e.lim), (compra ? 'Preço máximo que aceito pagar' : 'Preço mínimo que aceito receber')
-                      + '. Padrão: ' + (compra ? 'o ask' : 'o bid') + ' atual. Vai na coluna Lim. pr. (se marcada) e serve de base para o % bid/ask.')
+                      + '. Padrão: ' + (compra ? 'o ask' : 'o bid') + ' atual. Vai na coluna Pr. da busca do Pnt (preço ' + (compra ? 'máximo' : 'mínimo') + ' da busca).')
               + (!BR_PLANO_CFG.tomar ? '' : campo(e.n, 't', '% bid/ask', e.pctAuto != null ? fmtNum(e.pctAuto, 0) : '', 'Limite p/ tomar (% bid/ask): '
                       + (compra ? '0% = bid, 100% = ask' : '0% = ask, 100% = bid (venda invertida)') + '. Calculado pelo '
                       + (compra ? 'teto' : 'piso') + ' com o book de agora; digite para fixar.', e.semBook ? 'sem book' : ''))
@@ -1031,13 +1032,10 @@ function brPlanoHtml(ri, ai) {
     var v = P.vende;
     var h = '<div class="br-plano" id="br-plano-' + ri + '"><div class="br-plano-top"><strong>🧭 Plano de execução em 2 etapas</strong>'
           + '<span class="br-hint">Pnt · Importação de Basket · Robô - Direcional (Price Hunter) · formato pt-BR · mande a 2ª só depois de a 1ª executar</span>'
-          + '<span class="cfg"><span class="br-hint" title="As colunas marcadas aqui têm de ser as mesmas marcadas no Pnt">Colunas extras (iguais às do Pnt):</span>'
-          + '<label class="br-chk-label" title="Inclui a coluna Lim. pr. (o teto/piso em R$) — marque a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'lim\',this.checked)"'
-          + (BR_PLANO_CFG.lim ? ' checked' : '') + '> Lim. pr.</label>'
-          + '<label class="br-chk-label" title="Inclui a coluna Limite p/ tomar (% bid/ask) — marque a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'tomar\',this.checked)"'
-          + (BR_PLANO_CFG.tomar ? ' checked' : '') + '> Limite p/ tomar (% bid/ask)</label>'
-          + '<label class="br-chk-label" title="Manda o decremento da venda negativo (ex.: -0,01), caso o Pnt espere o sinal"><input type="checkbox" onchange="brPlanoCfg(\'neg\',this.checked)"'
-          + (BR_PLANO_CFG.neg ? ' checked' : '') + '> decremento negativo</label>'
+          + '<span class="cfg"><span class="br-hint" title="No Pnt marque: C/V, Qtd., Lim. pr., Incr/Decr pr. busca e Pr. da busca">'
+          + 'No Pnt: Lim. pr. = preço inicial · Pr. da busca = teto/piso</span>'
+          + '<label class="br-chk-label" title="Coluna extra opcional — só marque se marcar a mesma coluna no Pnt"><input type="checkbox" onchange="brPlanoCfg(\'tomar\',this.checked)"'
+          + (BR_PLANO_CFG.tomar ? ' checked' : '') + '> + Limite p/ tomar (% bid/ask)</label>'
           + '<button type="button" class="br-bk-btn" onclick="brPlanoReset(' + ri + ',' + ai + ')" title="Descarta o que foi digitado e volta aos valores do book">↺ do book</button>'
           + '</span></div><div class="br-plano-grid">'
           + bloco(P.e1, '1ª etapa · ' + (v ? 'recompra a vendida' : 'vende a comprada'))

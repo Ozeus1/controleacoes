@@ -27139,15 +27139,30 @@ def api_dia_resultado(dia):
         strat = t.strategy or 'Outros'
         if cat and strat != cat:
             continue
+        try:
+            det = json.loads(t.details) if t.details else {}
+        except (ValueError, TypeError):
+            det = {}
         rows.append({
+            'id': t.id,
             'ticker': t.ticker,
+            # subjacente nas opções (coluna ou o gravado no detalhamento); o próprio papel nas demais
+            'ativo': (t.underlying or '').strip() or (str(det.get('underlying') or '').strip() if isinstance(det, dict) else '') or t.ticker,
             'strategy': strat,
             'quantity': t.quantity,
+            'entry_date': t.entry_date.isoformat() if t.entry_date else None,
+            'exit_date': t.exit_date.isoformat() if t.exit_date else None,
+            'days_held': t.days_held,
+            'buy_price': t.buy_price,
+            'sell_price': t.sell_price,
             'profit_value': t.profit_value,
             'profit_pct': t.profit_pct,
             'reason': t.reason,
+            'notes': t.notes,
+            'n_pernas': len(det.get('legs') or []) if isinstance(det, dict) else 0,
+            'tem_detalhe': bool(isinstance(det, dict) and (det.get('legs') or det.get('events'))),
         })
-    rows.sort(key=lambda r: r['ticker'])
+    rows.sort(key=lambda r: (r['ativo'], r['ticker']))
     return jsonify({
         'dia': dia,
         'trades': rows,

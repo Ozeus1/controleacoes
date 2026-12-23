@@ -103,6 +103,29 @@
 .bo-op-val.pos{color:#34d399;font-weight:700;}
 .bo-op-val.neg{color:#f87171;font-weight:700;}
 .bo-op-val.warn{color:#fbbf24;font-weight:600;}
+/* Gerar Pnt */
+#bo-pnt-btn{margin-top:.45rem;background:#ef4444;border:1px solid #ef4444;color:#fff;border-radius:7px;
+  padding:.3rem .8rem;font-size:.8rem;font-weight:700;cursor:pointer;}
+#bo-pnt-btn:hover{background:#dc2626;}
+#bo-pnt{background:#1e293b;border:1px solid #ef4444;border-radius:9px;padding:.75rem .9rem;margin-bottom:1rem;}
+.bo-pnt-tit{font-weight:700;font-size:.9rem;color:#f1f5f9;margin-bottom:.55rem;display:flex;align-items:center;gap:.4rem;}
+.bo-pnt-tit span{font-weight:400;font-size:.74rem;color:#94a3b8;flex:1;}
+.bo-pnt-x{background:none;border:none;color:#94a3b8;font-size:1.3rem;line-height:1;cursor:pointer;}
+.bo-pnt-campos{display:flex;flex-wrap:wrap;gap:.55rem;}
+.bo-pnt-campos label{display:flex;flex-direction:column;gap:.15rem;font-size:.72rem;color:#94a3b8;font-weight:600;}
+.bo-pnt-campos input,.bo-pnt-campos select{background:#0f172a;border:1px solid #334155;color:#f1f5f9;border-radius:6px;
+  padding:.3rem .5rem;font-size:.88rem;width:96px;text-align:right;}
+#pnt-ticker{width:118px;text-align:left;text-transform:uppercase;}
+#pnt-lado{width:122px;text-align:left;}
+.bo-pnt-sug{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;font-size:.72rem;color:#94a3b8;margin-top:.45rem;}
+.bo-pnt-sug button{background:#334155;border:1px solid #475569;color:#e2e8f0;border-radius:5px;font-size:.72rem;padding:.12rem .45rem;cursor:pointer;}
+.bo-pnt-sug button.on{border-color:#34d399;color:#34d399;}
+#pnt-aviso div{font-size:.76rem;color:#fbbf24;margin-top:.35rem;}
+#pnt-linha{margin:.55rem 0 .45rem;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:.5rem .7rem;
+  font-size:.82rem;color:#f1f5f9;overflow-x:auto;white-space:pre;}
+.bo-pnt-rod{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;}
+#pnt-copiar{background:#ef4444;border:1px solid #ef4444;color:#fff;border-radius:6px;padding:.3rem .85rem;font-size:.82rem;font-weight:700;cursor:pointer;}
+#pnt-cols{font-size:.72rem;color:#94a3b8;}
 .bo-op-sep{font-size:.65rem;text-transform:uppercase;letter-spacing:.07em;
   color:#475569;font-weight:700;padding:.35rem 0 .1rem 0;grid-column:1/-1;}
 </style>
@@ -165,6 +188,29 @@
         <div><span class="bo-price" id="f-last">—</span><span class="bo-chg" id="f-var"></span></div>
         <div class="bo-bid-ask" id="f-bid-ask"></div>
         <div class="bo-bid-ask" id="f-bid-ask-vol"></div>
+        <button type="button" id="bo-pnt-btn" onclick="pntAbre()" title="Monta a linha do Robô Direcional (Iceberg / Price hunter) do Pnt para esta opção">🧭 Gerar Pnt</button>
+      </div>
+    </div>
+
+    <!-- Gerar Pnt: linha do Basket do Robô Direcional (mesmo formato do plano em 2 ordens da Busca de Rolagem) -->
+    <div id="bo-pnt" style="display:none;">
+      <div class="bo-pnt-tit">🧭 Gerar Pnt <span>— Robô Direcional (Iceberg / Price hunter) · Importação de Basket</span>
+        <button type="button" class="bo-pnt-x" onclick="pntFecha()" title="Fechar">&times;</button></div>
+      <div class="bo-pnt-campos">
+        <label>Ticker<input id="pnt-ticker" type="text" maxlength="12" oninput="this.value=this.value.toUpperCase();pntAtualiza()"></label>
+        <label>Lado<select id="pnt-lado" onchange="pntLado()"><option value="C">C — compra</option><option value="V">V — venda</option></select></label>
+        <label title="Mínimo 100">Qtd.<input id="pnt-qtd" type="number" min="100" step="100" value="100" oninput="pntAtualiza()" onblur="pntQtdMin()"></label>
+        <label id="pnt-l-base" title="Lim. pr. no Pnt: preço em que o robô começa">Preço base<input id="pnt-base" type="text" inputmode="decimal" oninput="PNT.editou.base=1;pntAtualiza()"></label>
+        <label title="Incr/Decr pr. busca: passo de cada ajuste (sempre positivo; na venda o Pnt decrementa)">Incremento<input id="pnt-passo" type="text" inputmode="decimal" value="0,01" oninput="pntAtualiza()"></label>
+        <label title="Intervalo (s) entre os ajustes (o Pr. da busca exige esta coluna)">Intervalo (s)<input id="pnt-int" type="number" min="1" step="1" value="10" oninput="pntAtualiza()"></label>
+        <label id="pnt-l-alvo" title="Pr. da busca: preço máximo (compra) ou mínimo (venda) que o robô aceita">Alvo<input id="pnt-alvo" type="text" inputmode="decimal" oninput="PNT.editou.alvo=1;pntAtualiza()"></label>
+      </div>
+      <div id="pnt-sug" class="bo-pnt-sug"></div>
+      <div id="pnt-aviso"></div>
+      <pre id="pnt-linha"></pre>
+      <div class="bo-pnt-rod">
+        <button type="button" id="pnt-copiar" onclick="pntCopia()">📋 Copiar para o Pnt</button>
+        <span id="pnt-cols"></span>
       </div>
     </div>
 
@@ -329,6 +375,101 @@ function removeSearched(ticker){
   .then(function(){ rtdGerar(); }).catch(function(){});
 }
 
+/* ── Gerar Pnt ──
+   Linha do Basket do Robô Direcional (Iceberg / Price hunter), 7 colunas separadas por TAB, como no plano em 2 ordens
+   da Busca de Rolagem:  Ativo · C/V · Qtd. · Lim. pr. (preço base) · Incr/Decr pr. busca · Intervalo (s) · Pr. da busca (alvo)
+   Compra começa no bid e sobe até o alvo (ask); venda começa no ask e desce até o alvo (bid). */
+var PNT = { d: null, editou: {} };
+function _pntNum(t){
+  t = String(t == null ? '' : t).trim().replace(/[R$\s]/g, '');
+  if (!t) return null;
+  if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+  var v = parseFloat(t); return isNaN(v) ? null : v;
+}
+function _pntFmt(v){ return v == null ? '' : Number(v).toFixed(2).replace('.', ','); }
+function _pntPos(v){ v = parseFloat(v); return v > 0 ? v : null; }
+function _pntEl(id){ return document.getElementById(id); }
+function pntAbre(){
+  var p = _pntEl('bo-pnt');
+  if (p.style.display !== 'none') { pntFecha(); return; }
+  p.style.display = 'block';
+  pntInicia();
+}
+function pntFecha(){ _pntEl('bo-pnt').style.display = 'none'; }
+function pntInicia(){
+  var d = PNT.d || {};
+  _pntEl('pnt-ticker').value = d.ticker || '';
+  var lado = 'C'; try { lado = localStorage.getItem('bo-pnt-lado') === 'V' ? 'V' : 'C'; } catch (e) {}
+  _pntEl('pnt-lado').value = lado;
+  if (!_pntEl('pnt-qtd').value) _pntEl('pnt-qtd').value = 100;
+  pntLado(true);
+}
+// Preço base e alvo vindos do book (compra: bid → ask; venda: ask → bid); trocar o lado recalcula os dois
+function pntLado(inicial){
+  var d = PNT.d || {}, compra = _pntEl('pnt-lado').value === 'C';
+  if (!inicial) { try { localStorage.setItem('bo-pnt-lado', compra ? 'C' : 'V'); } catch (e) {} }
+  var bid = _pntPos(d.bid), ask = _pntPos(d.ask);
+  _pntEl('pnt-base').value = _pntFmt(compra ? bid : ask);
+  _pntEl('pnt-alvo').value = _pntFmt(compra ? ask : bid);
+  PNT.editou = {};
+  _pntEl('pnt-l-base').firstChild.nodeValue = 'Preço base' + (compra ? (bid ? ' (bid)' : '') : (ask ? ' (ask)' : ''));
+  _pntEl('pnt-l-alvo').firstChild.nodeValue = 'Alvo ' + (compra ? '(teto' + (ask ? ' = ask' : '') + ')' : '(piso' + (bid ? ' = bid' : '') + ')');
+  pntAtualiza();
+}
+function pntQtdMin(){ var q = parseInt(_pntEl('pnt-qtd').value, 10); if (!(q >= 100)) { _pntEl('pnt-qtd').value = 100; pntAtualiza(); } }
+window.pntSet = function(campo, v){ _pntEl('pnt-' + campo).value = v; PNT.editou[campo] = 1; pntAtualiza(); };
+function pntCalc(){
+  var tk = _pntEl('pnt-ticker').value.trim().toUpperCase(), cv = _pntEl('pnt-lado').value;
+  var q = parseInt(_pntEl('pnt-qtd').value, 10), base = _pntNum(_pntEl('pnt-base').value), passo = _pntNum(_pntEl('pnt-passo').value);
+  var iv = parseInt(_pntEl('pnt-int').value, 10), alvo = _pntNum(_pntEl('pnt-alvo').value);
+  var erros = [], avisos = [];
+  if (!tk) erros.push('Informe o ticker.');
+  if (!(q >= 100)) erros.push('Quantidade mínima: 100.');
+  else if (q % 100) avisos.push('Quantidade fora do lote padrão de 100.');
+  if (!(base > 0)) erros.push('Informe o preço base (sem ' + (cv === 'C' ? 'bid' : 'ask') + ' no book: use uma das sugestões ou digite).');
+  if (!(passo > 0)) erros.push('Informe o incremento (positivo).');
+  if (!(iv >= 1)) erros.push('Informe o intervalo em segundos (o Pr. da busca exige esta coluna).');
+  if (!(alvo > 0)) erros.push('Informe o alvo (sem ' + (cv === 'C' ? 'ask' : 'bid') + ' no book: digite o ' + (cv === 'C' ? 'preço máximo' : 'preço mínimo') + ').');
+  if (base > 0 && alvo > 0 && (cv === 'C' ? base > alvo : base < alvo))
+    avisos.push('O preço base já passa do alvo (' + (cv === 'C' ? 'teto' : 'piso') + '): o robô não tem para onde buscar.');
+  if (PNT.d && tk && tk !== PNT.d.ticker) avisos.push('Os preços sugeridos são do book de ' + PNT.d.ticker + ': confira para ' + tk + '.');
+  var linha = [tk, cv, String(q || ''), _pntFmt(base), _pntFmt(passo != null ? Math.abs(passo) : null), String(iv || ''), _pntFmt(alvo)].join('\t');
+  return { tk: tk, cv: cv, base: base, erros: erros, avisos: avisos, linha: linha };
+}
+function pntAtualiza(){
+  var c = pntCalc(), d = PNT.d || {}, compra = c.cv === 'C';
+  // sem bid/ask do lado do preço base: sugestões a ±10% do último negócio e do teórico (compra começa abaixo, venda acima)
+  var sug = '', lado = compra ? _pntPos(d.bid) : _pntPos(d.ask);
+  if (!lado) {
+    var bases = [['Último', _pntPos(d.last)], ['Teórico', _pntPos(d.bs_price)]].filter(function(x){ return x[1]; });
+    if (bases.length) {
+      sug = '<span>Sem ' + (compra ? 'bid' : 'ask') + ' — preço base sugerido:</span>';
+      bases.forEach(function(x){
+        sug += '<span>' + x[0] + ' ' + _pntFmt(x[1]) + '</span>';
+        [-10, 10].forEach(function(p){
+          var v = _pntFmt(Math.round(x[1] * (1 + p / 100) * 100) / 100), certo = compra ? p < 0 : p > 0;
+          sug += '<button type="button" class="' + (c.base != null && _pntFmt(c.base) === v ? 'on' : '') + '" title="' + (certo ? 'Lado indicado: ' + (compra ? 'compra começa abaixo e sobe' : 'venda começa acima e desce') : '') + '"'
+              + ' onclick="pntSet(\'base\',\'' + v + '\')">' + (p > 0 ? '+' : '−') + '10%: ' + v + (certo ? ' ✓' : '') + '</button>';
+        });
+      });
+    }
+  }
+  _pntEl('pnt-sug').innerHTML = sug;
+  _pntEl('pnt-sug').style.display = sug ? 'flex' : 'none';
+  _pntEl('pnt-aviso').innerHTML = c.erros.concat(c.avisos).map(function(m){ return '<div>⚠️ ' + m.replace(/[&<>]/g, '') + '</div>'; }).join('');
+  _pntEl('pnt-linha').textContent = c.erros.length ? '' : c.linha.split('\t').join('    ');
+  _pntEl('pnt-cols').innerHTML = '<strong>7 colunas no Pnt:</strong> Ativo · C/V · Qtd. · Lim. pr. · Incr/Decr pr. busca · Intervalo (s) · Pr. da busca';
+  _pntEl('pnt-copiar').disabled = !!c.erros.length;
+  _pntEl('pnt-copiar').style.opacity = c.erros.length ? '.5' : '1';
+}
+function pntCopia(){
+  var c = pntCalc(); if (c.erros.length) { alert(c.erros.join('\n')); return; }
+  var btn = _pntEl('pnt-copiar'), orig = btn.textContent;
+  function ok(){ btn.textContent = '✓ Copiado!'; setTimeout(function(){ btn.textContent = orig; }, 1500); }
+  function fail(){ prompt('Copie a linha (Pnt — Importação de Basket):', c.linha); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(c.linha).then(ok, fail); else fail();
+}
+
 /* ── Ficha ── */
 function _render(d){
   /* cabeçalho */
@@ -436,6 +577,10 @@ function _render(d){
 
   /* operação estruturada */
   _renderOp(d, isPut);
+
+  /* Gerar Pnt: nova opção buscada → recarrega o painel com os dados dela */
+  PNT.d = d;
+  if (document.getElementById('bo-pnt').style.display !== 'none') pntInicia();
 
   /* raw */
   var raw=Object.assign({},d); delete raw._raw;

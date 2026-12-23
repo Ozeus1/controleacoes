@@ -394,7 +394,7 @@
 <div id="dia-modal" style="display:none; position:fixed; inset:0; z-index:9999;
      background:rgba(0,0,0,.75); align-items:center; justify-content:center; padding:1rem;">
   <div style="background:var(--card-bg,#1e293b); border-radius:10px; padding:1.2rem 1.4rem;
-              width:min(96vw,700px); max-height:88vh; overflow-y:auto;">
+              width:min(96vw,1150px); max-height:88vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
       <h3 id="dia-title" style="margin:0; font-size:1rem;"></h3>
       <button onclick="closeDiaModal()" style="background:none; border:none; font-size:1.4rem;
@@ -437,26 +437,65 @@
                         '<p style="color:var(--text-secondary); text-align:center; padding:1rem;">Sem transações neste dia.</p>';
                     return;
                 }
-                var h = '<div class="table-responsive"><table class="table table-dark table-striped table-center-forced" style="margin:0;">' +
-                    '<thead><tr><th>Ticker</th><th>Categoria</th><th>Qtd</th><th>Lucro R$</th><th>Lucro %</th><th>Motivo</th></tr></thead><tbody>';
+                // Ativo (subjacente; o próprio papel quando não há) fica fixo à esquerda ao rolar a tabela na horizontal
+                var fixa = 'position:sticky;left:0;z-index:2;background:var(--card-bg,#1e293b);box-shadow:1px 0 0 var(--border-color,#334155);text-align:left;';
+                var NC = 14;
+                var h = '<div class="table-responsive" style="overflow-x:auto;"><table class="table table-dark table-center-forced dia-tab" style="margin:0;white-space:nowrap;font-size:.84rem;">' +
+                    '<thead><tr><th style="' + fixa + 'z-index:3;">Ativo</th><th>Operação</th><th>Categoria</th><th>Entrada</th><th>Saída</th>' +
+                    '<th title="Dias em operação">Dias</th><th>Qtd</th><th>Pr. compra</th><th>Pr. venda</th><th>Lucro R$</th><th>Lucro %</th><th>Motivo</th>' +
+                    '<th title="Pernas da operação (estruturadas)">Pernas</th><th></th></tr></thead><tbody>';
+                function pr(v) { return v != null ? fmtBRLd2(v) : '—'; }
+                var ultAtivo = null;
                 d.trades.forEach(function(t) {
-                    h += '<tr>' +
-                        '<td><span class="ticker-badge">' + t.ticker + '</span></td>' +
-                        '<td>' + t.strategy + '</td>' +
+                    var novo = t.ativo !== ultAtivo; ultAtivo = t.ativo;
+                    h += '<tr data-dia-trade="' + t.id + '"' + (novo ? ' style="border-top:2px solid var(--border-color,#334155);"' : '') + '>' +
+                        '<td style="' + fixa + '"><span class="ticker-badge ticker-badge-alt">' + esc(t.ativo) + '</span></td>' +
+                        '<td style="text-align:left;"><span class="ticker-badge">' + esc(t.ticker) + '</span>' +
+                        (t.notes ? '<br><small title="' + esc(t.notes) + '" style="color:var(--text-secondary);font-size:.72rem;display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;cursor:help;">' + esc(t.notes) + '</small>' : '') + '</td>' +
+                        '<td>' + esc(t.strategy) + '</td>' +
+                        '<td>' + dateBRd2(t.entry_date) + '</td>' +
+                        '<td>' + dateBRd2(t.exit_date) + '</td>' +
+                        '<td>' + (t.days_held != null ? t.days_held : '—') + '</td>' +
                         '<td>' + (t.quantity != null ? t.quantity : '—') + '</td>' +
-                        '<td class="' + (t.profit_value >= 0 ? 'positive' : 'negative') + '">' + fmtBRLd2(t.profit_value) + '</td>' +
-                        '<td class="' + (Math.round(t.profit_pct * 100) >= 0 ? 'positive' : 'negative') + '">' + fmtPctd2(t.profit_pct) + '</td>' +
-                        '<td>' + (t.reason || '—') + '</td>' +
+                        '<td>' + pr(t.buy_price) + '</td>' +
+                        '<td>' + pr(t.sell_price) + '</td>' +
+                        '<td class="' + (t.profit_value >= 0 ? 'positive' : 'negative') + '" style="font-weight:700;">' + fmtBRLd2(t.profit_value) + '</td>' +
+                        '<td class="' + (Math.round((t.profit_pct || 0) * 100) >= 0 ? 'positive' : 'negative') + '">' + fmtPctd2(t.profit_pct) + '</td>' +
+                        '<td>' + esc(t.reason || '—') + '</td>' +
+                        '<td>' + (t.n_pernas ? t.n_pernas : '—') + '</td>' +
+                        '<td>' + (t.tem_detalhe && document.getElementById('trade-det-' + t.id)
+                            ? '<button type="button" class="btn btn-sm btn-violeta" title="Ver pernas e manejos" onclick="diaDetalhe(' + t.id + ')">🔍</button>' : '') + '</td>' +
                         '</tr>';
                 });
-                h += '</tbody><tfoot><tr style="font-weight:bold;"><td colspan="3">TOTAL</td>' +
-                    '<td class="' + (d.total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLd2(d.total) + '</td><td></td><td></td></tr></tfoot></table></div>';
+                var nAtivos = {}; d.trades.forEach(function(t) { nAtivos[t.ativo] = 1; });
+                h += '</tbody><tfoot><tr style="font-weight:bold;"><td style="' + fixa + '">TOTAL</td>' +
+                    '<td colspan="8" style="text-align:left;font-weight:400;color:var(--text-secondary);">' + d.trades.length + ' transaç' + (d.trades.length === 1 ? 'ão' : 'ões') +
+                    ' · ' + Object.keys(nAtivos).length + ' ativo' + (Object.keys(nAtivos).length === 1 ? '' : 's') + '</td>' +
+                    '<td class="' + (d.total >= 0 ? 'positive' : 'negative') + '">' + fmtBRLd2(d.total) + '</td><td colspan="' + (NC - 10) + '"></td></tr></tfoot></table></div>';
                 document.getElementById('dia-body').innerHTML = h;
             })
             .catch(function(e) {
                 document.getElementById('dia-body').innerHTML =
                     '<p style="color:var(--danger-color);">Falha na requisição: ' + e + '</p>';
             });
+    };
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); }
+    // 🔍 no modal: abre/fecha, logo abaixo da linha, o mesmo detalhamento (pernas + manejos) da tabela principal
+    window.diaDetalhe = function(id) {
+        var tr = document.querySelector('#dia-body tr[data-dia-trade="' + id + '"]'); if (!tr) return;
+        var prox = tr.nextElementSibling;
+        if (prox && prox.getAttribute('data-dia-det') === String(id)) { prox.remove(); return; }
+        var tpl = document.getElementById('trade-det-' + id); if (!tpl) return;
+        var det = document.createElement('tr'), td = document.createElement('td');
+        det.setAttribute('data-dia-det', id);
+        td.colSpan = tr.children.length; td.style.cssText = 'padding:0;text-align:left;white-space:normal;';
+        td.appendChild(tpl.content.cloneNode(true));
+        var x = td.querySelector('button[onclick^="toggleTradeDet"]');          // o × fecha aqui, não na tabela principal
+        if (x) { x.removeAttribute('onclick'); x.addEventListener('click', function() { det.remove(); }); }
+        // o detalhe ocupa a largura visível do modal (não a largura toda da tabela rolável)
+        var box = td.firstElementChild; if (box) { box.style.position = 'sticky'; box.style.left = '0'; box.style.maxWidth = (document.querySelector('#dia-body .table-responsive').clientWidth - 2) + 'px'; }
+        det.appendChild(td);
+        tr.parentNode.insertBefore(det, tr.nextSibling);
     };
     window.closeDiaModal = function() { diaModal.style.display = 'none'; };
     diaModal.addEventListener('click', function(ev) { if (ev.target === diaModal) closeDiaModal(); });

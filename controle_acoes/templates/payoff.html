@@ -13,7 +13,7 @@
             </div>
             {% endif %}
         </div>
-        <div style="display:flex; gap:.5rem; margin-left:auto;">
+        <div style="display:flex; gap:.5rem; margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
             {% if manage_op_id is defined and manage_op_id %}
             <a href="{{ url_for('edit_estruturada', id=manage_op_id) }}" class="btn btn-secondary btn-sm"
                title="Editar pernas, nome ou ativo desta operação">✏️ Editar</a>
@@ -33,15 +33,81 @@
             {% endif %}
             <button type="button" class="btn btn-sm btn-azul" onclick="abrirNoSimFlex()"
                     title="Abre esta estrutura no SimFlex (curvas, gregas, probabilidades) com o histórico de rolagens e manejos">🧩 SimFlex</button>
+            {% set pf_rol_legs = legs | selectattr('leg_ref', 'defined') | rejectattr('opt_type', 'equalto', 'STOCK') | list %}
+            {% if pf_rol_legs %}
+            <button type="button" class="btn btn-secondary btn-sm" onclick="pfRolAbre()"
+                    title="Escolher a(s) perna(s) e simular a rolagem na Busca de Rolagem Automática">🔁 Rolagem</button>
+            {% endif %}
             {% if obs_id is defined and obs_id %}
             <button type="button" id="payoff-obs-btn" class="payoff-obs-btn{{ ' tem-obs' if obs_text|trim else '' }}" onclick="payoffAbreObs()"
                     title="Anotações desta operação">📝 Obs.</button>
             {% endif %}
             <button id="payoff-fs-toggle" class="btn btn-secondary btn-sm" onclick="toggleFullscreen()"
-                    title="Abrir esta tela em tela cheia">⛶ Expandir</button>
-            <a href="{{ url_for('opcoes') }}" class="btn btn-secondary btn-sm">← Voltar</a>
+                    title="Abrir esta tela numa janela própria, ocupando a largura toda">⛶ Expandir</button>
+            <a href="{{ url_for('opcoes') }}" id="payoff-voltar" class="btn btn-secondary btn-sm">← Voltar</a>
         </div>
     </div>
+
+    {# ── Atalho para a Busca de Rolagem Automática: escolhe a(s) perna(s) a rolar ── #}
+    {% if pf_rol_legs %}
+    <div id="pf-rol-modal" style="display:none; position:fixed; inset:0; z-index:19050; background:rgba(0,0,0,.75);
+         align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:var(--card-bg,#1e293b); border:1px solid var(--border-color); border-radius:10px;
+                    width:min(96vw,560px); max-height:88vh; display:flex; flex-direction:column;">
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:.8rem 1.1rem;
+                        border-bottom:1px solid var(--border-color);">
+                <h5 style="margin:0;">🔁 Rolagem — escolha a(s) perna(s)</h5>
+                <button type="button" onclick="pfRolFecha()" style="background:none; border:none; font-size:1.4rem;
+                        color:var(--text-secondary); cursor:pointer; line-height:1;">&times;</button>
+            </div>
+            <div style="overflow-y:auto; padding:.7rem 1.1rem;">
+                {% for leg in pf_rol_legs %}
+                <label class="pf-rol-item">
+                    <input type="checkbox" class="pf-rol-chk" value="{{ leg.leg_ref }}"{{ ' checked' if pf_rol_legs|length == 1 else '' }}>
+                    <span class="pf-rol-tag {{ 'v' if leg.side == 'SELL' else 'c' }}">{{ 'V' if leg.side == 'SELL' else 'C' }}</span>
+                    <strong>{{ leg.ticker }}</strong>
+                    <span class="pf-rol-det">{{ leg.opt_type }} · K {{ '%.2f'|format(leg.strike or 0)|replace('.', ',') }} · {{ leg.quantity }}x{% if leg.expiration_date %} · {{ leg.expiration_date[8:10] }}/{{ leg.expiration_date[5:7] }}/{{ leg.expiration_date[:4] }}{% endif %}</span>
+                </label>
+                {% endfor %}
+                <div style="font-size:.78rem; color:var(--text-secondary); margin-top:.6rem;">
+                    As pernas marcadas vão para a Busca de Rolagem Automática; lá escolha os critérios e clique em
+                    <em>Buscar alternativas</em>.
+                </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.7rem 1.1rem;
+                        border-top:1px solid var(--border-color);">
+                <a href="#" onclick="pfRolTodas(); return false;" style="font-size:.8rem;">marcar todas</a>
+                <div style="display:flex; gap:.5rem;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="pfRolFecha()">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="pf-rol-ir" onclick="pfRolIr()">🔁 Rolagem</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <style>
+    .pf-rol-item { display:flex; align-items:center; gap:.55rem; padding:.45rem .3rem; cursor:pointer;
+                   border-bottom:1px solid rgba(148,163,184,.12); margin:0; }
+    .pf-rol-item:hover { background:rgba(148,163,184,.08); }
+    .pf-rol-item input { width:auto !important; height:auto !important; margin:0; }
+    .pf-rol-tag { font-size:.72rem; font-weight:700; padding:.1rem .4rem; border-radius:4px; }
+    .pf-rol-tag.c { background:rgba(34,197,94,.15); color:#22c55e; }
+    .pf-rol-tag.v { background:rgba(239,68,68,.15); color:#ef4444; }
+    .pf-rol-det { color:var(--text-secondary); font-size:.82rem; }
+    </style>
+    <script>
+    function pfRolAbre() { document.getElementById('pf-rol-modal').style.display = 'flex'; }
+    function pfRolFecha() { document.getElementById('pf-rol-modal').style.display = 'none'; }
+    function pfRolTodas() { document.querySelectorAll('.pf-rol-chk').forEach(function (c) { c.checked = true; }); }
+    function pfRolIr() {
+        var refs = Array.prototype.filter.call(document.querySelectorAll('.pf-rol-chk'), function (c) { return c.checked; })
+            .map(function (c) { return c.value; });
+        if (!refs.length) { alert('Marque ao menos uma perna para simular a rolagem.'); return; }
+        pfRolFecha();
+        window.open('{{ url_for("busca_rolagem_automatica") }}?pernas=' + encodeURIComponent(refs.join(',')), '_blank');
+    }
+    document.getElementById('pf-rol-modal').addEventListener('click', function (ev) { if (ev.target === this) pfRolFecha(); });
+    </script>
+    {% endif %}
 
     {# ── Modal de manejo (só estruturadas) ── #}
     {% if manage_op_id is defined and manage_op_id %}
@@ -1056,56 +1122,58 @@ var SELIC_RATE = {{ selic if selic is defined else 14.5 }};
     padding:.3rem .55rem; border-radius:5px; cursor:pointer; white-space:nowrap; }
 .payoff-obs-btn:hover { border-color:var(--border-color); color:var(--text-primary); }
 .payoff-obs-btn.tem-obs { color:#eab308; }
-/* Fallback para quando a Fullscreen API é bloqueada (ex.: iframe sem allow) —
-   classe aplicada via JS cobrindo a tela inteira com position:fixed. Cobre a
-   tela TODA (título, tabela de pernas, métricas e gráfico), não só o canvas. */
+/* Expandido: a tela de payoff ocupa a largura toda — numa janela própria (?janela=1) ou, no celular/quando a
+   janela é bloqueada, cobrindo a página (position:fixed). Sem o limite de 1440px do card (faixas vazias). */
 #payoff-fullscreen-wrap.pf-fs-fallback {
     position:fixed; inset:0; z-index:9998; background:var(--bg-primary,#0f172a);
-    padding:1.2rem; overflow:auto;
+    padding:.8rem; overflow:auto;
 }
-#payoff-fullscreen-wrap:fullscreen,
-#payoff-fullscreen-wrap:-webkit-full-screen {
-    background:var(--bg-primary,#0f172a); padding:1.2rem; overflow:auto;
-}
+html.janela-solta #payoff-fullscreen-wrap > .card,
+#payoff-fullscreen-wrap.pf-fs-fallback > .card { max-width:none !important; }
+html.janela-solta #payoff-voltar { display:none !important; }
 </style>
 <script>
-// ── Expandir a tela inteira (título, pernas, métricas e gráfico) ───────────
-// Usa a Fullscreen API nativa (dispara 'resize', que já redimensiona o canvas
-// via setSize() existente); se o navegador recusar (ex.: iframe sem permissão
-// allow="fullscreen"), cai no fallback CSS position:fixed. O próprio botão
-// "Expandir" no topo vira "Fechar" enquanto em tela cheia.
+// ── Expandir (título, pernas, métricas e gráfico) ───────────────────────────
+// No micro abre esta mesma tela numa JANELA PRÓPRIA (~90% da tela, centralizada), sem menu e sem o limite de
+// largura; a página original continua aberta atrás. Na janela o botão vira "Fechar" (fecha a janela).
+// No celular (tela estreita) ou se o navegador bloquear a janela, cobre a página inteira (position:fixed).
 function toggleFullscreen() {
     var wrap = document.getElementById('payoff-fullscreen-wrap');
     var btn  = document.getElementById('payoff-fs-toggle');
-    var isFallback = wrap.classList.contains('pf-fs-fallback');
-    if (document.fullscreenElement || isFallback) {
-        if (document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen();
-        } else {
-            wrap.classList.remove('pf-fs-fallback');
-            btn.innerHTML = '⛶ Expandir';
-            window.dispatchEvent(new Event('resize'));
-        }
+    if (window.__janelaSolta) { window.close(); return; }
+    if (wrap.classList.contains('pf-fs-fallback')) {
+        wrap.classList.remove('pf-fs-fallback');
+        btn.innerHTML = '⛶ Expandir';
+        window.dispatchEvent(new Event('resize'));
         return;
     }
-    if (wrap.requestFullscreen) {
-        wrap.requestFullscreen().then(function () {
-            btn.innerHTML = '✕ Fechar';
-        }).catch(function () {
-            wrap.classList.add('pf-fs-fallback');
-            btn.innerHTML = '✕ Fechar';
-            window.dispatchEvent(new Event('resize'));
-        });
-    } else {
-        wrap.classList.add('pf-fs-fallback');
-        btn.innerHTML = '✕ Fechar';
-        window.dispatchEvent(new Event('resize'));
+    var sw = screen.availWidth || window.innerWidth, sh = screen.availHeight || window.innerHeight;
+    if (sw >= 900) {
+        var u = new URL(location.href);
+        u.searchParams.set('janela', '1');
+        var W = Math.round(sw * 0.9), H = Math.round(sh * 0.9);
+        var L = Math.round((screen.availLeft || 0) + (sw - W) / 2), T = Math.round((screen.availTop || 0) + (sh - H) / 2);
+        var w = null;
+        try {
+            w = window.open(u.href, 'payoff-janela' + location.pathname.replace(/[^a-z0-9]+/gi, '-'),
+                            'popup=yes,width=' + W + ',height=' + H + ',left=' + L + ',top=' + T);
+        } catch (e) { w = null; }
+        if (w) { try { w.focus(); } catch (e) {} return; }
     }
-}
-document.addEventListener('fullscreenchange', function () {
-    var btn = document.getElementById('payoff-fs-toggle');
-    if (!document.fullscreenElement) { btn.innerHTML = '⛶ Expandir'; }
+    wrap.classList.add('pf-fs-fallback');
+    btn.innerHTML = '✕ Fechar';
     window.dispatchEvent(new Event('resize'));
+}
+if (window.__janelaSolta) {
+    (function () {
+        var btn = document.getElementById('payoff-fs-toggle');
+        if (btn) { btn.innerHTML = '✕ Fechar'; btn.title = 'Fechar esta janela'; }
+    })();
+}
+document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    var wrap = document.getElementById('payoff-fullscreen-wrap');
+    if (wrap && wrap.classList.contains('pf-fs-fallback') && !document.querySelector('[id$="-modal"][style*="flex"]')) toggleFullscreen();
 });
 </script>
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>

@@ -9,6 +9,20 @@
     })();
 </script>
 <script>
+    // Janela solta (?janela=1): tela aberta numa janela própria pelo botão "Expandir" (payoff). Sem menu, faixa de
+    // indicadores e sub-abas do app; o conteúdo ocupa a largura toda da janela.
+    (function() {
+        if (!/[?&]janela=1(&|$)/.test(location.search)) return;
+        window.__janelaSolta = true;
+        document.documentElement.classList.add('janela-solta');
+        var st = document.createElement('style');
+        st.textContent = 'html.janela-solta .indicators-bar, html.janela-solta .container > header, html.janela-solta #app-tabs, ' +
+                         'html.janela-solta #pwa-update-banner, html.janela-solta #pwa-install-banner { display: none !important; }' +
+                         'html.janela-solta .container { max-width: none !important; padding: .6rem .8rem !important; }';
+        document.documentElement.appendChild(st);
+    })();
+</script>
+<script>
     // Modo aplicativo (PWA instalado, no micro ou no celular): as telas do próprio sistema que abririam em outra janela
     // (window.open e links target="_blank") abrem como SUB-ABAS dentro do app, numa faixa de abas abaixo do menu.
     // A tela de origem continua viva na aba "principal" (resultados e dados digitados preservados); cada sub-aba é a
@@ -25,7 +39,7 @@
         } catch (e) {}
         window.__appMode = app;
         window.__appTab = emb;
-        if (!app) return;
+        if (!app || window.__janelaSolta) return;          // janela solta: sem a faixa de sub-abas (seria recriada da sessão)
         function interna(u) {
             try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; }
         }

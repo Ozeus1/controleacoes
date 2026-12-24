@@ -101,7 +101,7 @@
   {% if current_user.is_admin %}
   <button type="button" id="cp-btn-atu" class="btn btn-sm" onclick="cpAtualiza()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
-          title="Busca agora na brapi (reserva: OpLab) os pregões que faltam para os papéis da lista (a mesma carga da rotina diária; leva alguns minutos e o sistema continua respondendo)">🔄 Atualizar agora</button>
+          title="Roda a carga da rotina diária só para os papéis que ainda não têm o último pregão publicado (papel novo na lista, ou o pregão do dia depois das 21h30). Se todos estiverem em dia, não roda nada.">🔄 Atualizar agora</button>
   {% endif %}
   <button type="button" id="cp-btn-graf" class="btn btn-sm cp-btn-graf" onclick="cpAlternaGraf()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
@@ -555,13 +555,20 @@
     }).catch(function () { timer = setTimeout(acompanha, 6000); });
   }
   window.cpAtualiza = function () {
-    if (!confirm('Buscar agora na brapi (reserva: OpLab) os pregões que faltam para todos os papéis da lista?\n\n'
-        + 'Leva alguns minutos; o sistema continua respondendo e a tabela recarrega sozinha no fim.')) return;
+    if (!confirm('Atualizar agora só os papéis da lista que ainda não têm o último pregão publicado '
+        + '(papel novo na lista, ou o pregão do dia depois das 21h30)?\n\n'
+        + 'Papel novo recebe 1 ano de histórico (10–50 s cada); o sistema continua respondendo e a tabela recarrega sozinha no fim.')) return;
     if (btn) btn.disabled = true;
     fetch('/api/vol_diaria/atualizar', { method: 'POST' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
+        if (res.ok && res.j.nada) {               // todos em dia: não roda nada
+          alert('✅ ' + res.j.msg);
+          if (btn) btn.disabled = false;
+          return;
+        }
         if (!res.ok) alert('⚠️ ' + (res.j.error || 'erro ao iniciar'));
+        else if (res.j.msg && span) span.title = res.j.msg;
         window.__cpAcompanhando = true;          // em andamento (desta ou de outra): acompanha até o fim
         if (res.j.job) mostra(res.j.job);
         acompanha();

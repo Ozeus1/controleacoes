@@ -34384,18 +34384,39 @@ def _vol_diaria_job_json(job):
 @app.route('/api/vol_diaria/atualizar', methods=['POST'])
 @login_required
 def api_vol_diaria_atualizar():
-    """Botão "Atualizar agora" da aba Calls × Puts: roda a mesma carga da rotina
-    diária fora de hora (só admin — usa o token OpLab do servidor para a lista toda)."""
+    """Botão "Atualizar agora" da aba Calls × Puts: roda a carga da rotina diária
+    fora de hora, SÓ para os papéis que ainda não têm o último pregão publicado
+    (papel novo na lista, ou o pregão do dia depois das 21h30). Todos em dia: não
+    roda nada. Só admin — usa os tokens do servidor."""
     if not current_user.is_admin:
         return jsonify({'error': 'Só o administrador pode disparar a atualização.'}), 403
     rodando = _vol_diaria_rodando()
     if rodando:
         return jsonify({'error': 'Já há uma atualização em andamento.', 'job': _vol_diaria_job_json(rodando)}), 409
-    chave = now_brt().strftime('%Y-%m-%d#m%H%M%S')
-    if not _vol_diaria_dispara(chave):
+    from models import VolDiariaJob, VolDiaria
+    agora = now_brt()
+    esperado = _vol_diaria_pregao_esperado(agora)
+    ultimos = dict(db.session.query(VolDiaria.ticker, db.func.max(VolDiaria.dia)).group_by(VolDiaria.ticker).all())
+    faltam = [t for t in _vol_diaria_tickers() if (ultimos.get(t) or '') < esperado]
+    dm = esperado[8:10] + '/' + esperado[5:7]
+    if not faltam:
+        return jsonify({'ok': True, 'nada': True, 'esperado': esperado,
+                        'msg': 'Todos os papéis já têm o pregão de %s: nada a atualizar.' % dm})
+    chave = agora.strftime('%Y-%m-%d#m%H%M%S')
+    if not _vol_diaria_dispara(chave, faltam):
         return jsonify({'error': 'Não consegui iniciar a atualização (tente de novo).'}), 409
-    from models import VolDiariaJob
-    return jsonify({'ok': True, 'job': _vol_diaria_job_json(db.session.get(VolDiariaJob, chave))})
+    return jsonify({'ok': True, 'job': _vol_diaria_job_json(db.session.get(VolDiariaJob, chave)),
+                    'esperado': esperado, 'tickers': faltam,
+                    'msg': '%d papel(éis) sem o pregão de %s: %s.' % (len(faltam), dm, ', '.join(faltam))})
+
+
+def _vol_diaria_pregao_esperado(agora):
+    """Último pregão que já deveria estar publicado: o de hoje depois das 21h30
+    (a brapi publica por volta das 21h), senão o pregão anterior."""
+    hoje = agora.date()
+    if (agora.hour, agora.minute) >= (21, 30) and hoje.weekday() < 5 and hoje not in _b3_feriados(hoje.year):
+        return hoje.isoformat()
+    return _b3_pregao_anterior(hoje).isoformat()
 
 
 @app.route('/api/vol_diaria/job')

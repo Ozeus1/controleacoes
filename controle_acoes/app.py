@@ -33852,26 +33852,19 @@ def _vol_diaria_dias(raw, selic_mes):
     return out
 
 
-def _vol_diaria_atualiza(ticker, token, meses=12, forcar=False):
-    """Grava/atualiza a VolDiaria de um papel. Sem registros (ou com a versão do
-    cálculo mudada, ou forcar=True): carga de `meses` meses. Senão, incremental
-    desde 7 dias antes do último pregão gravado (refaz os últimos dias, para pegar
-    correções da OpLab). Retorna um resumo da carga."""
+def _vol_diaria_grava(ticker, dias, inicio=None, apaga_resto=False):
+    """Grava/atualiza os registros calculados (formato de _vol_diaria_dias).
+    apaga_resto: recarga desde `inicio` — o que não foi recalculado sai.
+    Retorna quantos pregões entraram."""
     from models import VolDiaria
-    ticker = ticker.upper().strip()
-    hoje = now_brt().date()
-    ult = (VolDiaria.query.filter_by(ticker=ticker).order_by(VolDiaria.dia.desc()).first())
-    if ult and ult.algo != VOL_DIARIA_ALGO:
-        forcar = True
-    if ult and not forcar:
-        inicio = date.fromisoformat(ult.dia) - timedelta(days=7)
+    if not dias and not apaga_resto:
+        return 0
+    q = VolDiaria.query.filter(VolDiaria.ticker == ticker)
+    if inicio is not None:
+        q = q.filter(VolDiaria.dia >= inicio.isoformat())
     else:
-        inicio = hoje - timedelta(days=int(meses * 30.5))
-    t0 = time.time()
-    raw = _oplab_hist_opcoes(ticker, token, inicio, hoje)
-    dias = _vol_diaria_dias(raw, _selic_anual_por_mes())
-    existentes = {v.dia: v for v in VolDiaria.query.filter(VolDiaria.ticker == ticker,
-                                                             VolDiaria.dia >= inicio.isoformat()).all()}
+        q = q.filter(VolDiaria.dia.in_([p['d'] for p in dias]))
+    existentes = {v.dia: v for v in q.all()}
     novos = 0
     agora = datetime.now()
     for p in dias:
@@ -33883,15 +33876,236 @@ def _vol_diaria_atualiza(ticker, token, meses=12, forcar=False):
         for campo in ('iv_call', 'iv_put', 'iv_atm', 'venc', 'du', 'spot', 'n_call', 'n_put'):
             setattr(row, campo, p[campo])
         row.algo, row.atualizado = VOL_DIARIA_ALGO, agora
-    if forcar:      # versão antiga ou recarga: o que não foi recalculado sai
+    if apaga_resto:
         refeitos = {p['d'] for p in dias}
         for dia, row in existentes.items():
             if dia not in refeitos:
                 db.session.delete(row)
     db.session.commit()
-    return {'ticker': ticker, 'de': inicio.isoformat(), 'linhas': len(raw), 'pregoes': len(dias),
-            'novos': novos, 'ultimo': dias[-1]['d'] if dias else (ult.dia if ult else None),
-            'segundos': round(time.time() - t0, 1)}
+    return novos
+
+
+# ── brapi como fonte principal da VolDiaria ─────────────────────────────────
+# Conferido em 23/12/26 (scripts/diag_brapi_vol.py): com o prêmio e o spot de
+# /api/v2/options/analytics?date=..., o nosso cálculo dá EXATAMENTE a VI gravada
+# da OpLab (BOVA11, PETR4, CMIG4, ABEV3, VALE3 em 21/12/26; BOVA11 até 23/12/25),
+# e a brapi tem os pregões que o histórico da OpLab pulou (14 e 15/12/26) ou
+# atrasou (22/12/26). Publica o dia por volta das 21h. A VI pronta da brapi NÃO
+# é usada (PETR4 15/12/26: calls 40,7 × puts 14,4; pelo prêmio, 30,0 × 30,5).
+_VOL_BRAPI_BASE = 'https://brapi.dev/api/v2/options'
+_VOL_BRAPI_MAX_DIAS = 80        # pregões pedidos por papel em cada carga (os mais recentes primeiro)
+
+
+def _vol_diaria_brapi_token():
+    try:
+        for u in User.query.order_by(User.id).all():
+            t = (Settings.get_value('brapi_token', user_id=u.id) or '').strip()
+            if t:
+                return t
+    except Exception:
+        pass
+    return _brapi_opt_token(None) or None
+
+
+def _vol_diaria_brapi_ctx():
+    """Estado da brapi numa carga: token, vencimentos já descobertos, chamadas."""
+    t = _vol_diaria_brapi_token()
+    return {'token': t, 'real': {}, 'exps': {}, 'chamadas': 0, 'parado': None} if t else None
+
+
+def _vol_diaria_brapi_get(ctx, path, params):
+    """GET na brapi. Devolve (json, erro); o erro nunca traz a URL (ela leva o
+    token). 429: espera o Retry-After (até 30 s) e tenta de novo uma vez. Erro de
+    acesso ou cota (401/402/403/429) para a brapi no resto da carga."""
+    if ctx.get('parado'):
+        return None, ctx['parado']
+    for tentativa in range(2):
+        ctx['chamadas'] += 1
+        try:
+            r = requests.get(_VOL_BRAPI_BASE + path, params=dict(params, token=ctx['token']), timeout=30,
+                             headers={'User-Agent': 'MyInvest/1.0'})
+        except Exception as e:
+            return None, 'brapi: falha de rede (%s)' % type(e).__name__
+        if r.status_code == 429 and tentativa == 0:
+            try:
+                espera = min(30, int(r.headers.get('Retry-After') or 10))
+            except (TypeError, ValueError):
+                espera = 10
+            time.sleep(espera)
+            continue
+        if r.status_code != 200:
+            try:
+                msg = (r.json() or {}).get('message') or ''
+            except ValueError:
+                msg = ''
+            err = 'brapi HTTP %s %s' % (r.status_code, str(msg)[:120])
+            if r.status_code in (401, 402, 403, 429):
+                ctx['parado'] = err
+            return None, err
+        try:
+            return r.json(), None
+        except ValueError:
+            return None, 'brapi: resposta inválida'
+    return None, 'brapi HTTP 429'
+
+
+def _vol_diaria_brapi_vencs(ctx, ticker, dia):
+    """Os 2 primeiros vencimentos mensais depois de `dia` com 7+ pregões:
+    [(venc, calculado, (ano, mês))]. A data real vem da lista da brapi (só traz
+    os vencimentos abertos) ou de uma consulta anterior; senão vale a 3ª sexta
+    calculada, e a consulta tenta ±1/±2 dias (feriado)."""
+    if ticker not in ctx['exps']:
+        d, _e = _vol_diaria_brapi_get(ctx, '/expirations', {'underlying': ticker})
+        lst = []
+        for e in ((d or {}).get('expirations') or []):
+            s = str(e.get('date') if isinstance(e, dict) else e)[:10]
+            try:
+                date.fromisoformat(s)
+            except ValueError:
+                continue
+            if _is_monthly_exp(s):
+                lst.append(s)
+        ctx['exps'][ticker] = lst
+    out = []
+    y, m = dia.year, dia.month
+    for _ in range(5):
+        tf = date(y, m, 1)
+        tf += timedelta(days=(4 - tf.weekday()) % 7 + 14)            # 3ª sexta
+        chave = (y, m)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        real = ctx['real'].get(chave) or next(
+            (v for v in ctx['exps'][ticker] if abs((date.fromisoformat(v) - tf).days) <= 2), None)
+        venc, calc = (real, False) if real else (tf.isoformat(), True)
+        if venc > dia.isoformat() and _b3_du(dia, date.fromisoformat(venc)) >= 7:
+            out.append((venc, calc, chave))
+        if len(out) == 2:
+            break
+    return out
+
+
+def _vol_diaria_brapi_dia(ctx, ticker, dia, selic):
+    """Registro da VolDiaria de um pregão pela brapi. As séries viram o formato do
+    histórico da OpLab e passam pelo MESMO _vol_diaria_dias. Devolve
+    (registro ou None, situação: ok / nao_publicado / sem_dado / erro)."""
+    raw = []
+    for venc, calc, chave in _vol_diaria_brapi_vencs(ctx, ticker, dia):
+        tent = [venc]
+        if calc:
+            v0 = date.fromisoformat(venc)
+            tent += [(v0 + timedelta(days=k)).isoformat() for k in (-1, 1, -2, 2)]
+        itens, v_ok = [], None
+        for v in tent:
+            d, _err = _vol_diaria_brapi_get(ctx, '/analytics', {'underlying': ticker, 'expirationDate': v,
+                                                                 'date': dia.isoformat()})
+            if ctx.get('parado'):
+                return None, 'erro'
+            itens = [it for it in ((d or {}).get('analytics') or []) if isinstance(it, dict)]
+            if itens:
+                v_ok = v
+                break
+        if not itens:
+            continue
+        if calc:
+            ctx['real'][chave] = v_ok
+        do_dia = [it for it in itens if str(it.get('date') or '')[:10] == dia.isoformat()]
+        if not do_dia:          # devolveu outro pregão: o dia ainda não saiu (ou a brapi não tem)
+            return None, 'nao_publicado'
+        for it in do_dia:
+            lado = str(it.get('side') or '').lower()
+            raw.append({'symbol': it.get('symbol'), 'time': dia.isoformat(), 'due_date': v_ok,
+                        'type': 'CALL' if lado == 'call' else ('PUT' if lado == 'put' else ''),
+                        'strike': it.get('strike'), 'spot': {'price': it.get('underlyingPrice')},
+                        'premium': it.get('optionPrice')})
+        out = _vol_diaria_dias(raw, selic)
+        if out:
+            return out[0], 'ok'
+    return None, 'sem_dado'
+
+
+def _vol_diaria_brapi_lacunas(ticker, ctx, selic, meses=12):
+    """Busca na brapi os pregões que faltam na VolDiaria do papel (do 1º gravado,
+    ou de `meses` atrás, até o último publicado), os mais recentes primeiro."""
+    from models import VolDiaria
+    agora = now_brt()
+    hoje = agora.date()
+    gravados = {d for (d,) in db.session.query(VolDiaria.dia).filter(VolDiaria.ticker == ticker)}
+    ini = hoje - timedelta(days=int(meses * 30.5))
+    if gravados:
+        ini = max(ini, date.fromisoformat(min(gravados)))
+    # a brapi publica o pregão por volta das 21h: antes disso, o de hoje nem é pedido
+    d = hoje if (agora.hour, agora.minute) >= (21, 30) else hoje - timedelta(days=1)
+    faltam = []
+    while d >= ini and len(faltam) < _VOL_BRAPI_MAX_DIAS:
+        if d.weekday() < 5 and d not in _b3_feriados(d.year) and d.isoformat() not in gravados:
+            faltam.append(d)
+        d -= timedelta(days=1)
+    regs, sit = [], {}
+    for dd in faltam:
+        reg, s = _vol_diaria_brapi_dia(ctx, ticker, dd, selic)
+        sit[s] = sit.get(s, 0) + 1
+        if reg:
+            regs.append(reg)
+        if ctx.get('parado'):
+            break
+    regs.sort(key=lambda p: p['d'])
+    return {'pedidos': len(faltam), 'novos': _vol_diaria_grava(ticker, regs), 'situacao': sit,
+            'erro': ctx.get('parado')}
+
+
+def _vol_diaria_atualiza(ticker, token, meses=12, forcar=False, brapi=None):
+    """Grava/atualiza a VolDiaria de um papel.
+
+    1) Sem registros, versão do cálculo mudada ou forcar=True: carga de `meses`
+       meses pelo histórico da OpLab (uma chamada traz o ano todo).
+    2) brapi (fonte principal do dia a dia): os pregões que faltam — o novo e os
+       buracos do histórico da OpLab.
+    3) Reserva: se ainda faltar o pregão anterior a hoje (brapi sem token, fora
+       ou sem o dia), incremental da OpLab desde 7 dias antes do último gravado.
+    `token` é o da OpLab (pode faltar); `brapi` é o contexto de _vol_diaria_brapi_ctx
+    (None: monta um). Retorna um resumo da carga."""
+    from models import VolDiaria
+    ticker = ticker.upper().strip()
+    hoje = now_brt().date()
+    selic = _selic_anual_por_mes()
+    ult = (VolDiaria.query.filter_by(ticker=ticker).order_by(VolDiaria.dia.desc()).first())
+    if ult and ult.algo != VOL_DIARIA_ALGO:
+        forcar = True
+    t0 = time.time()
+    novos, linhas, pregoes, de, fonte = 0, 0, 0, None, []
+    if (forcar or not ult) and token:
+        de = hoje - timedelta(days=int(meses * 30.5))
+        raw = _oplab_hist_opcoes(ticker, token, de, hoje)
+        dias = _vol_diaria_dias(raw, selic)
+        novos += _vol_diaria_grava(ticker, dias, inicio=de, apaga_resto=forcar)
+        linhas, pregoes = len(raw), len(dias)
+        fonte.append('OpLab (carga)')
+    if brapi is None:
+        brapi = _vol_diaria_brapi_ctx()
+    res_b = None
+    if brapi and not brapi.get('parado'):
+        res_b = _vol_diaria_brapi_lacunas(ticker, brapi, selic, meses)
+        novos += res_b['novos']
+        pregoes += res_b['novos']
+        if res_b['novos']:
+            fonte.append('brapi')
+    ultimo = db.session.query(db.func.max(VolDiaria.dia)).filter(VolDiaria.ticker == ticker).scalar()
+    if token and ultimo and ultimo < _b3_pregao_anterior(hoje).isoformat() and 'OpLab (carga)' not in fonte:
+        de_op = date.fromisoformat(ultimo) - timedelta(days=7)
+        raw = _oplab_hist_opcoes(ticker, token, de_op, hoje)
+        dias = _vol_diaria_dias(raw, selic)
+        n_op = _vol_diaria_grava(ticker, dias)
+        novos += n_op
+        linhas += len(raw)
+        pregoes += len(dias)
+        de = de or de_op
+        fonte.append('OpLab (reserva)')
+        ultimo = db.session.query(db.func.max(VolDiaria.dia)).filter(VolDiaria.ticker == ticker).scalar()
+    out = {'ticker': ticker, 'de': de.isoformat() if de else None, 'linhas': linhas, 'pregoes': pregoes,
+           'novos': novos, 'ultimo': ultimo, 'fonte': ' + '.join(fonte) or '-',
+           'segundos': round(time.time() - t0, 1)}
+    if res_b:
+        out['brapi'] = res_b
+    return out
 
 
 def _vol_diaria_resumo(ticker, pregoes=252):
@@ -33964,24 +34178,26 @@ def _vol_diaria_job(dia_iso, tickers=None):
     """Carga da VolDiaria (thread própria: a carga inicial de 1 ano leva minutos)."""
     from models import VolDiariaJob
     with app.app_context():
-        res, erro = [], None
+        res, erro, brapi = [], None, None
         try:
             token = _vol_diaria_token()
-            if not token:
-                raise RuntimeError('nenhum usuário com token OpLab')
+            brapi = _vol_diaria_brapi_ctx()
+            if not token and not brapi:
+                raise RuntimeError('nenhum usuário com token da brapi ou da OpLab')
             lista = list(tickers or _vol_diaria_tickers())
             for n_tk, tk in enumerate(lista):
                 _vol_diaria_progresso(dia_iso, n_tk, len(lista), tk)
                 try:
-                    r = _vol_diaria_atualiza(tk, token)
+                    r = _vol_diaria_atualiza(tk, token, brapi=brapi)
                 except Exception as e:
                     db.session.rollback()
                     r = {'ticker': tk, 'erro': str(e)[:200]}
-                try:
-                    _vol_diaria_ficha(tk, token)
-                except Exception as e:
-                    db.session.rollback()
-                    r['erro_ficha'] = str(e)[:120]
+                if token:
+                    try:
+                        _vol_diaria_ficha(tk, token)
+                    except Exception as e:
+                        db.session.rollback()
+                        r['erro_ficha'] = str(e)[:120]
                 try:
                     r['precos'] = _vol_diaria_precos(tk)
                     if _VOL_DIARIA_COMPLETADOS.get(tk):
@@ -33997,7 +34213,9 @@ def _vol_diaria_job(dia_iso, tickers=None):
             if job:
                 job.terminado = datetime.now()
                 job.status = 'erro' if erro else 'ok'
-                job.detalhe = json.dumps({'erro': erro, 'tickers': res}, ensure_ascii=False)
+                job.detalhe = json.dumps({'erro': erro, 'tickers': res,
+                                          'brapi': {'chamadas': brapi['chamadas'], 'erro': brapi['parado']} if brapi else None},
+                                         ensure_ascii=False)
                 db.session.commit()
         except Exception:
             db.session.rollback()
@@ -34005,14 +34223,13 @@ def _vol_diaria_job(dia_iso, tickers=None):
 
 
 def _vol_diaria_sweep(now):
-    """Roda 1×/dia a partir das 06h30 (inclusive fim de semana — é barato): o
-    histórico da OpLab só publica o pregão depois do fechamento (em 22/12/26 às
-    18h ainda terminava em 21/12), então de manhã o pregão anterior já está lá.
-    A linha do dia em VolDiariaJob é a trava entre os 3 workers do gunicorn.
+    """Roda 1×/dia a partir das 06h30 (inclusive fim de semana — é barato): a
+    brapi publica o pregão por volta das 21h, então de manhã o anterior já está
+    lá (a OpLab, reserva, chegou a atrasar 2 dias em 12/26). A linha do dia em
+    VolDiariaJob é a trava entre os 3 workers do gunicorn.
 
-    Uma tentativa só por dia: se a OpLab atrasar a publicação (em 23/12/26 o
-    histórico ainda acabava em 21/12 às 18h30), a carga do dia seguinte refaz
-    os últimos 7 dias e pega o que tiver saído; fora de hora, "Atualizar agora"."""
+    Uma tentativa só por dia: o que faltar entra na carga do dia seguinte (ela
+    pede todo pregão ausente); fora de hora, "Atualizar agora"."""
     if (now.hour, now.minute) < (6, 30):
         return
     from models import VolDiariaJob
@@ -34119,7 +34336,7 @@ def _vol_diaria_job_json(job):
             if ultimo and esperado and ultimo >= esperado:
                 status_txt = 'ok · sem pregão novo (já em dia)'
             else:
-                status_txt = 'ok · sem pregão novo (OpLab ainda em %s)' % (
+                status_txt = 'ok · sem pregão novo (brapi/OpLab ainda em %s)' % (
                     ultimo[8:10] + '/' + ultimo[5:7] if ultimo else '—')
     ini, fim = _hora_brt(job.iniciado) if job else None, _hora_brt(job.terminado) if job else None
     return {'chave': job.dia if job else None, 'tipo': tipo, 'status': job.status if job else None,

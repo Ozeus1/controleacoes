@@ -1,7 +1,9 @@
 """Carga manual da VolDiaria (VI diária com calls e puts separadas, estilo Opções.Net).
 
-A rotina noturna faz isto sozinha todo dia a partir das 06h30. Este script serve
-para a primeira carga e para conferir os números contra o Opções.Net:
+A rotina faz isto sozinha todo dia a partir das 06h30 (brapi como fonte
+principal, OpLab como reserva e na carga inicial). Este script serve para a
+primeira carga, para preencher os pregões que faltam e para conferir os
+números contra o Opções.Net:
 para cada papel, grava/atualiza a série e mostra os últimos pregões e o
 IV Rank / Percentil de calls, puts e ATM.
 
@@ -38,24 +40,31 @@ def main():
         tks = [t.upper() for t in args] or A._vol_diaria_tickers()
         print(f'{len(tks)} papéis: {" ".join(tks)}')
         token = A._vol_diaria_token()
-        if not token:
-            print('Nenhum usuário com token OpLab.')
+        brapi = A._vol_diaria_brapi_ctx()
+        if not token and not brapi:
+            print('Nenhum usuário com token da brapi ou da OpLab.')
             return
+        print(f"fontes: brapi {'sim' if brapi else 'NÃO (sem token)'} · OpLab {'sim' if token else 'NÃO (sem token)'}")
         for tk in tks:
             print(f'\n==================== {tk} ====================')
             try:
-                r = A._vol_diaria_atualiza(tk, token, forcar=refazer)
+                r = A._vol_diaria_atualiza(tk, token, forcar=refazer, brapi=brapi)
             except Exception as e:           # noqa: BLE001
                 A.db.session.rollback()
                 print(f'  ERRO: {e}')
                 continue
-            print(f"  carga desde {r['de']}: {r['linhas']} linhas do histórico -> {r['pregoes']} pregões "
-                  f"({r['novos']} novos), último {r['ultimo']}, {r['segundos']} s")
-            try:
-                A._vol_diaria_ficha(tk, token)
-            except Exception as e:           # noqa: BLE001
-                A.db.session.rollback()
-                print(f'  ficha: ERRO {e}')
+            print(f"  fonte {r.get('fonte')}: {r['novos']} pregões novos, último {r['ultimo']}, {r['segundos']} s"
+                  + (f" (OpLab desde {r['de']}: {r['linhas']} linhas)" if r.get('de') else ''))
+            if r.get('brapi'):
+                b = r['brapi']
+                print(f"  brapi: {b['pedidos']} pregões pedidos -> {b['novos']} gravados, situação {b['situacao']}"
+                      + (f", ERRO {b['erro']}" if b.get('erro') else ''))
+            if token:
+                try:
+                    A._vol_diaria_ficha(tk, token)
+                except Exception as e:           # noqa: BLE001
+                    A.db.session.rollback()
+                    print(f'  ficha: ERRO {e}')
             try:
                 print(f'  preços/EWMA (Yahoo): {A._vol_diaria_precos(tk)} pregões')
                 if A._VOL_DIARIA_COMPLETADOS.get(tk):
@@ -75,6 +84,8 @@ def main():
             print(_lado('PUTs', res['put']))
             print(_lado('ATM', res['atm']))
             print(f"    dif. calls x puts: {_f(res['diff'], 4)}")
+        if brapi:
+            print(f"\n{brapi['chamadas']} chamadas à brapi" + (f" · parou: {brapi['parado']}" if brapi['parado'] else ''))
 
 
 if __name__ == '__main__':

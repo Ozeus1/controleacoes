@@ -78,7 +78,7 @@
   com os números do <strong>último pregão fechado</strong>. VI de cada lado = 2 strikes mais próximos do dinheiro do 1º vencimento mensal
   com 7+ pregões, recalculada pelo prêmio de fechamento; rank e percentil sobre os últimos 252 pregões dessa mesma série (picos isolados fora).
   Preço, variação, volume financeiro e volatilidade histórica (EWMA, λ 0,90; rank/percentil sobre 252 pregões) vêm dos candles diários,
-  do mesmo pregão da VI. Os dados são gravados pela rotina diária (a partir das 06h30).
+  do mesmo pregão da VI. Os dados são gravados pela rotina diária (a partir das 06h30), com o prêmio de fechamento da brapi (reserva: histórico da OpLab).
   <strong>Clique numa linha</strong> para ver o gráfico do último ano: vol. histórica × implícita, candles (ajustados por proventos, com o último fechamento real) e volume
   (setas ↑/↓ trocam de papel).
 </p>
@@ -104,7 +104,7 @@
   {% if current_user.is_admin %}
   <button type="button" id="cp-btn-atu" class="btn btn-sm" onclick="cpAtualiza()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
-          title="Busca agora na OpLab o último pregão publicado para os papéis da lista (a mesma carga da rotina diária; leva alguns minutos e o sistema continua respondendo)">🔄 Atualizar agora</button>
+          title="Busca agora na brapi (reserva: OpLab) os pregões que faltam para os papéis da lista (a mesma carga da rotina diária; leva alguns minutos e o sistema continua respondendo)">🔄 Atualizar agora</button>
   {% endif %}
   <button type="button" id="cp-btn-graf" class="btn btn-sm cp-btn-graf" onclick="cpAlternaGraf()"
           style="background:var(--hover-bg);color:var(--text-primary);border:1px solid var(--border-color)"
@@ -558,7 +558,7 @@
     }).catch(function () { timer = setTimeout(acompanha, 6000); });
   }
   window.cpAtualiza = function () {
-    if (!confirm('Buscar agora na OpLab o último pregão publicado para todos os papéis da lista?\n\n'
+    if (!confirm('Buscar agora na brapi (reserva: OpLab) os pregões que faltam para todos os papéis da lista?\n\n'
         + 'Leva alguns minutos; o sistema continua respondendo e a tabela recarrega sozinha no fim.')) return;
     if (btn) btn.disabled = true;
     fetch('/api/vol_diaria/atualizar', { method: 'POST' })

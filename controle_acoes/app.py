@@ -30205,7 +30205,35 @@ def _ranking_liq_filter(query):
 _TL_DEFAULT = [
     {'key': 'LIQ',   'nome': 'Com liquidez', 'dropdown': True},
     {'key': 'GERAL', 'nome': 'Geral',        'dropdown': False},
+    {'key': 'CP',    'nome': 'Callseputs',   'dropdown': False},
 ]
+_TL_FIXAS = ('LIQ', 'GERAL', 'CP')      # listas padrão: não podem ser excluídas
+
+# Lista "Callseputs": papéis da aba Calls × Puts e da carga diária da VolDiaria.
+# Preenchida na 1ª vez com as ações do Ibovespa da tabela do Opções.Net (enviada
+# em 24/12/26); depois disso só o usuário mexe (flag tl_cp_seed em Settings).
+VOL_CP_TICKERS = (
+    'ABEV3 ALOS3 ASAI3 AURE3 AXIA3 AZZA3 B3SA3 BBAS3 BBDC3 BBDC4 BBSE3 BEEF3 BPAC11 BRAP4 BRAV3 '
+    'CEAB3 CMIG4 CMIN3 COGN3 CPFE3 CPLE3 CSAN3 CSMG3 CSNA3 CURY3 CXSE3 CYRE3 DIRR3 EGIE3 EMBJ3 '
+    'ENEV3 ENGI11 EQTL3 FLRY3 GGBR4 GOAU4 HAPV3 HYPE3 IGTI11 ISAE4 ITSA4 ITUB4 KLBN11 LREN3 MBRF3 '
+    'MGLU3 MOTV3 MRVE3 MULT3 NATU3 PETR3 PETR4 POMO4 PRIO3 PSSA3 RADL3 RAIL3 RDOR3 RENT3 SANB11 '
+    'SBSP3 SMFT3 SUZB3 TAEE11 TEND3 TIMS3 TOTS3 UGPA3 USIM5 VALE3 VAMO3 VBBR3 VIVA3 VIVT3 WEGE3 YDUQ3'
+).split()
+
+
+def _seed_lista_cp(uid):
+    """Na 1ª vez, preenche a lista Callseputs do usuário com VOL_CP_TICKERS."""
+    try:
+        if Settings.get_value('tl_cp_seed', user_id=uid):
+            return
+        tem = {(r.ticker or '').upper() for r in RankingVol.query.filter_by(user_id=uid, grupo='CP').all()}
+        for t in VOL_CP_TICKERS:
+            if t not in tem:
+                db.session.add(RankingVol(user_id=uid, ticker=t, grupo='CP'))
+        db.session.commit()
+        Settings.set_value('tl_cp_seed', '1', user_id=uid)
+    except Exception:
+        db.session.rollback()
 
 
 def _ticker_lists_meta(uid):
@@ -30219,7 +30247,7 @@ def _ticker_lists_meta(uid):
     have = {m['key'] for m in meta}
     base = [dict(d) for d in _TL_DEFAULT if d['key'] not in have]
     out = base + meta
-    out.sort(key=lambda m: (0 if m['key'] == 'LIQ' else 1 if m['key'] == 'GERAL' else 2))
+    out.sort(key=lambda m: _TL_FIXAS.index(m['key']) if m['key'] in _TL_FIXAS else len(_TL_FIXAS))
     for m in out:
         m['nome'] = (m.get('nome') or m['key']).strip()[:30] or m['key']
         m['dropdown'] = bool(m.get('dropdown'))
@@ -30281,11 +30309,12 @@ def api_ticker_lists():
     meta = _ticker_lists_meta(uid)
     if any(m['key'] == 'GERAL' for m in meta):
         _seed_ranking_geral(uid)
+    _seed_lista_cp(uid)
     out = []
     for m in meta:
         tk = sorted({(r.ticker or '').strip().upper() for r in _tl_query(uid, m['key']).all() if r.ticker})
         out.append({'key': m['key'], 'nome': m['nome'], 'dropdown': m['dropdown'],
-                    'custom': m['key'] not in ('LIQ', 'GERAL'), 'tickers': tk})
+                    'custom': m['key'] not in _TL_FIXAS, 'tickers': tk})
     return jsonify({'listas': out})
 
 
@@ -30326,7 +30355,7 @@ def api_ticker_lists_new():
 @login_required
 def api_ticker_lists_delete(key):
     uid = current_user.id
-    if key in ('LIQ', 'GERAL'):
+    if key in _TL_FIXAS:
         return jsonify({'error': 'As listas padrão não podem ser excluídas (desmarque-as nas listas suspensas, se quiser).'}), 400
     meta = _ticker_lists_meta(uid)
     if not any(m['key'] == key for m in meta):
@@ -30376,6 +30405,8 @@ def ranking_volatilidade():
     key = _tl_key_from_slug(current_user.id, request.args.get('lista'))
     if key == 'GERAL':
         _seed_ranking_geral(current_user.id)
+    elif key == 'CP':
+        _seed_lista_cp(current_user.id)
     ranking_vol = _tl_query(current_user.id, key).order_by(RankingVol.ticker).all()
     listas = _ticker_lists_meta(current_user.id)
     return render_template('ranking_vol.html', ranking_vol=ranking_vol, lista=key.lower(),
@@ -33575,19 +33606,20 @@ def _vol_hist_stats(serie):
 # ─────────────────────────────────────────────────────────────────────────────
 VOL_DIARIA_ALGO = 'd1'
 # Papéis da fase de teste (conferidos contra o Opções.Net em 23/12/26). Continuam
-# na rotina junto com a lista "Com liquidez" do Ranking de todos os usuários.
+# na rotina junto com a lista "Callseputs" do Ranking de todos os usuários.
 VOL_DIARIA_TESTE = ('BOVA11', 'PETR4', 'VALE3', 'CMIG4', 'BRAV3')
 
 
 def _vol_diaria_tickers():
-    """Papéis cobertos pela rotina: a lista "Com liquidez" do Ranking de todos os
+    """Papéis cobertos pela rotina: a lista "Callseputs" do Ranking de todos os
     usuários + os papéis de teste. Os que já têm série vêm primeiro (atualização
     rápida); os novos (carga de 1 ano, 10–50 s cada) ficam para o fim."""
     from models import VolDiaria
     tks = set(VOL_DIARIA_TESTE)
     try:
         for (uid,) in db.session.query(RankingVol.user_id).distinct().all():
-            for r in _tl_query(uid, 'LIQ').all():
+            _seed_lista_cp(uid)
+            for r in _tl_query(uid, 'CP').all():
                 t = (r.ticker or '').strip().upper()
                 if t and t.isalnum():
                     tks.add(t)
@@ -34293,13 +34325,15 @@ def _vol_diaria_tabela(tickers):
 @login_required
 def ranking_vol_calls_puts():
     """Aba Calls × Puts do Ranking de Volatilidade (estilo Opções.Net), com os
-    papéis da lista "Com liquidez". Dados do fechamento, gravados pela rotina diária."""
+    papéis da lista "Callseputs". Dados do fechamento, gravados pela rotina diária."""
     from models import VolDiariaJob
-    tickers = sorted({(r.ticker or '').strip().upper() for r in _tl_query(current_user.id, 'LIQ').all()
+    _seed_lista_cp(current_user.id)
+    tickers = sorted({(r.ticker or '').strip().upper() for r in _tl_query(current_user.id, 'CP').all()
                       if (r.ticker or '').strip()})
     linhas = _vol_diaria_tabela(tickers)
     job = VolDiariaJob.query.order_by(VolDiariaJob.iniciado.desc()).first()
-    return render_template('ranking_vol_cp.html', linhas=linhas, listas=_ticker_lists_meta(current_user.id),
+    nome_lista = next((m['nome'] for m in _ticker_lists_meta(current_user.id) if m['key'] == 'CP'), 'Callseputs')
+    return render_template('ranking_vol_cp.html', linhas=linhas, nome_lista=nome_lista,
                            job=job, jj=_vol_diaria_job_json(job) if job else None, sem_dados=[l['ticker'] for l in linhas if not l['pregao']])
 
 

@@ -400,7 +400,22 @@
         var inp = document.getElementById('tl-new-nome');
         api('/api/ticker-lists/new', 'POST', {nome: inp.value}).then(function(){ inp.value = ''; load(); });
       };
-      function load(){ api('/api/ticker-lists').then(function(r){ DATA = r.listas || []; render(); }); }
+      // ?tl=LIQ (link "Editar lista Com liquidez" da aba Calls × Puts): abre e destaca a lista pedida
+      var ABRIR = (new URLSearchParams(location.search).get('tl') || '').toUpperCase();
+      function abrePedida(){
+        if(!ABRIR) return;
+        var i = DATA.findIndex(function(x){ return x.key === ABRIR; });
+        ABRIR = '';
+        if(i < 0 || !box.children[i]) return;
+        var card = box.children[i], det = card.querySelector('details');
+        if(det) det.open = true;
+        card.style.borderColor = '#3b82f6';
+        card.style.boxShadow = '0 0 0 2px rgba(59,130,246,.35)';
+        card.scrollIntoView({behavior: 'smooth', block: 'center'});
+        var inp = card.querySelector('.tl-add');
+        if(inp) setTimeout(function(){ inp.focus({preventScroll: true}); }, 400);
+      }
+      function load(){ api('/api/ticker-lists').then(function(r){ DATA = r.listas || []; render(); abrePedida(); }); }
       load();
     })();
     </script>

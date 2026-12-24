@@ -83,14 +83,11 @@
   (setas ↑/↓ trocam de papel).
 </p>
 
-<!-- Seleção da lista (as mesmas abas do Ranking) + a aba nova -->
+<!-- Os papéis são os da lista "Callseputs" (chave CP): editá-la muda esta tabela e a carga diária -->
 <div style="display:flex;gap:.5rem;margin-bottom:.85rem;flex-wrap:wrap;">
-  {% for l in listas %}
-  <a href="{{ url_for('ranking_volatilidade', lista=l.key|lower) }}" onclick="localStorage.setItem('rv-lista','{{ l.key|lower }}')"
-     class="btn btn-sm" style="background:var(--hover-bg);color:var(--text-secondary);">{{ '💧 ' if l.key == 'LIQ' else ('🌐 ' if l.key == 'GERAL' else '📋 ') }}{{ l.nome }}</a>
-  {% endfor %}
-  <a href="{{ url_for('ranking_vol_calls_puts') }}" class="btn btn-sm" style="background:#3b82f6;color:#fff;font-weight:700;"
-     title="Calls e puts separadas (estilo Opções.Net), papéis da lista Com liquidez">📊 Calls × Puts</a>
+  <a href="{{ url_for('config', tl='CP') }}#tl-section" class="btn btn-sm"
+     title="Os papéis desta tabela são os da lista {{ nome_lista }}: incluir ou tirar um papel lá muda esta tabela e a carga diária (papel novo entra com 1 ano de histórico na próxima carga)"
+     style="background:transparent;color:var(--text-secondary);border:1px dashed var(--border-color);">✏️ Editar lista {{ nome_lista }}</a>
 </div>
 
 <div style="display:flex;gap:.9rem;align-items:center;margin-bottom:.75rem;flex-wrap:wrap">
@@ -98,7 +95,7 @@
          style="padding:.35rem .7rem;background:var(--input-bg,#0f172a);border:1px solid var(--border-color);
                 color:var(--text-primary);border-radius:6px;width:180px;font-size:.85rem">
   <span style="font-size:.8rem;color:var(--text-secondary)">
-    {{ linhas|length }} papéis da lista Com liquidez
+    {{ linhas|length }} papéis da lista {{ nome_lista }}
     <span id="cp-job">{% if jj %} · {{ 'atualização manual' if jj.tipo == 'manual' else jj.tipo }} de {{ job.dia[8:10] }}/{{ job.dia[5:7] }}: {{ jj.status_txt }}{% if jj.terminado %} às {{ jj.terminado[-5:] }}{% endif %}{% if jj.ultimo_pregao %} · último pregão gravado {{ jj.ultimo_pregao[8:10] }}/{{ jj.ultimo_pregao[5:7] }}{% endif %}{% endif %}</span>
   </span>
   {% if current_user.is_admin %}

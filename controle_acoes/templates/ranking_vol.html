@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Ranking Volatilidade{% endblock %}
+{% block title %}Ranking Volatilidade — Oplab{% endblock %}
 
 {% block content %}
 <style>
@@ -163,7 +163,7 @@
 <div class="container">
 
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
-  <h2 style="margin:0">📊 Ranking Volatilidade</h2>
+  <h2 style="margin:0">📊 Ranking Volatilidade — Oplab</h2>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
     <button id="btn-rv-update" class="btn btn-sm btn-primary" onclick="rvUpdate()">
       ⟳ Atualizar
@@ -189,10 +189,8 @@
   {% for l in listas %}
   <a href="{{ url_for('ranking_volatilidade', lista=l.key|lower) }}" onclick="localStorage.setItem('rv-lista','{{ l.key|lower }}')"
      class="btn btn-sm" style="{{ 'background:#3b82f6;color:#fff;font-weight:700;' if lista == l.key|lower
-        else 'background:var(--hover-bg);color:var(--text-secondary);' }}">{{ '💧 ' if l.key == 'LIQ' else ('🌐 ' if l.key == 'GERAL' else '📋 ') }}{{ l.nome }}</a>
+        else 'background:var(--hover-bg);color:var(--text-secondary);' }}">{{ '💧 ' if l.key == 'LIQ' else ('🌐 ' if l.key == 'GERAL' else ('⚖️ ' if l.key == 'CP' else '📋 ')) }}{{ l.nome }}</a>
   {% endfor %}
-  <a href="{{ url_for('ranking_vol_calls_puts') }}" class="btn btn-sm" title="Calls e puts separadas (estilo Opções.Net), papéis da lista Com liquidez"
-     style="background:var(--hover-bg);color:var(--text-secondary);">📊 Calls × Puts</a>
   <a href="{{ url_for('config') }}#tl-section" class="btn btn-sm" title="Editar nomes, ativos e quais listas aparecem nas listas suspensas"
      style="background:transparent;color:var(--text-secondary);border:1px dashed var(--border-color);">✏️ Editar listas</a>
 </div>

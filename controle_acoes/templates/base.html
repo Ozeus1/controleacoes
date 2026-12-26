@@ -279,7 +279,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <script>
+        // iPhone/iPad: ao tocar num campo com letra menor que 16px o Safari dá zoom sozinho e a tela fica torta.
+        // maximum-scale=1 só ali desliga esse zoom automático (o de pinça continua funcionando no iOS).
+        if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+            document.querySelector('meta[name=viewport]').content += ', maximum-scale=1';
+        }
+    </script>
     <meta name="receberbem-num" content="{{ receberbem_num_global }}">
     <title>MyInvest</title>
     <meta name="page-title" content="{% block title %}{% endblock %}">
@@ -297,7 +304,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="MyInvest">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icon-192.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=50">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=51">
     <!-- Custom override for DataTables to match theme -->
     <style>
         .dataTables_wrapper .dataTables_length,
@@ -360,22 +367,20 @@
             border-radius:.375rem; cursor:pointer; opacity:.75; }
         #btn-update-mini:active { opacity:1; color:var(--text-primary); }
         #btn-update-mini:disabled { opacity:.35; }
-        @media (max-width: 768px) { #btn-update-mini { display:inline-flex; align-items:center; } }
         /* ── Mobile: fonte menor nas tabelas ───────────────────────────────── */
-        @media (max-width: 768px) {
+        @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
             table, table.dataTable {
-                font-size: 0.72rem !important;
+                font-size: 0.78rem !important;
             }
             table th, table td {
-                padding: 4px 5px !important;
+                padding: 6px 6px !important;
+            }
+            table th {
+                font-size: 0.7rem;
             }
             .ticker-badge {
-                font-size: 0.65rem !important;
-                padding: 2px 5px !important;
-            }
-            .btn-sm {
-                font-size: 0.65rem !important;
-                padding: 2px 4px !important;
+                font-size: 0.74rem !important;
+                padding: 2px 6px !important;
             }
         }
     </style>
@@ -424,7 +429,7 @@
     {% endif %}
 
     <div class="container">
-        <header>
+        <header class="app-header">
             <!-- Top row: Logo + Profile/Welcome -->
             <div class="header-top">
                 <div class="header-brand">
@@ -433,7 +438,7 @@
                             style="height: 32px; margin-right: 10px;">
                         <span style="color:var(--danger-color); font-weight:700;">My</span><span style="color:var(--nav-accent); font-weight:700;">Invest</span>
                     </h1>
-                    <button class="menu-toggle" onclick="toggleMenu()">☰</button>
+                    <button type="button" class="menu-toggle" onclick="toggleMenu()" aria-label="Abrir ou fechar o menu" aria-expanded="false" aria-controls="main-nav">☰</button>
                     {# Celular: atalho discreto de "Atualizar Cotações" (o botão completo fica dentro do menu ☰) #}
                     <button type="button" id="btn-update-mini" data-update-btn onclick="startUpdateQuotes()"
                             title="Atualizar Cotações" aria-label="Atualizar Cotações">⟳</button>
@@ -751,6 +756,20 @@
             if (!nav) return;
             nav.classList.toggle('open');
         }
+        // Menu do celular: o botão ☰ avisa se está aberto (leitores de tela), Esc fecha
+        (function() {
+            var nav = document.getElementById('main-nav'), btn = document.querySelector('.menu-toggle');
+            if (!nav || !btn) return;
+            new MutationObserver(function() {
+                var a = nav.classList.contains('open');
+                btn.setAttribute('aria-expanded', a ? 'true' : 'false');
+                btn.textContent = a ? '✕' : '☰';
+            }).observe(nav, { attributes: true, attributeFilter: ['class'] });
+            document.addEventListener('keydown', function(e) {
+                if (e.key !== 'Escape') return;
+                document.querySelectorAll('#main-nav.open, .nav-dropdown.open, #profile-dropdown.open').forEach(function(d) { d.classList.remove('open'); });
+            });
+        })();
 
         // Fecha o menu ao clicar fora (mobile)
         document.addEventListener('click', function(e) {
@@ -863,7 +882,32 @@
                 if (ov === 'auto' || ov === 'scroll') return;
                 $(this).wrap('<div class="table-scroll"></div>');
             });
+
+            marcaRolagem();
         });
+
+        // Tabela com coluna escondida à direita: esmaece a borda (classe .rola-mais) até chegar ao fim da rolagem.
+        // Vale também para as tabelas que as telas montam depois (busca, simulação...).
+        function marcaRolagem() {
+            var ro = window.ResizeObserver ? new ResizeObserver(function(es) { es.forEach(function(e) { confere(e.target.__rolo || e.target); }); }) : null;
+            function confere(w) { w.classList.toggle('rola-mais', w.scrollWidth - w.clientWidth - w.scrollLeft > 6); }
+            function liga(w) {
+                if (w.__rolo) return;
+                w.__rolo = w;
+                w.addEventListener('scroll', function() { confere(w); }, { passive: true });
+                var t = w.querySelector('table');
+                if (ro) { ro.observe(w); if (t) { t.__rolo = w; ro.observe(t); } }
+                confere(w);
+            }
+            function varre() { document.querySelectorAll('.table-scroll').forEach(liga); }
+            varre();
+            var pend = false;
+            new MutationObserver(function() {
+                if (pend) return;
+                pend = true;
+                requestAnimationFrame(function() { pend = false; varre(); });
+            }).observe(document.getElementById('app-main') || document.body, { childList: true, subtree: true });
+        }
     </script>
     <script src="{{ url_for('static', filename='js/mychart.js') }}?v=11"></script>
     <script src="{{ url_for('static', filename='js/ticker_browser.js') }}?v=3"></script>
@@ -1277,24 +1321,24 @@ window.initLegHelpers = function (o) {
 </script>
 <!-- PWA: banner de nova versão disponível -->
 <div id="pwa-update-banner" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:20000;
-     background:#7c3aed;color:#fff;padding:.75rem 1rem;align-items:center;
-     justify-content:center;gap:1rem;flex-wrap:wrap;font-size:.9rem;
+     background:#7c3aed;color:#fff;padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom));align-items:center;
+     justify-content:center;gap:.8rem;font-size:.88rem;line-height:1.3;
      box-shadow:0 -4px 16px rgba(0,0,0,.35);">
   <span>🔄 Nova versão do MyInvest disponível.</span>
   <button id="pwa-update-btn" style="background:#fff;color:#7c3aed;border:none;border-radius:6px;
-    padding:.4rem 1rem;font-weight:700;cursor:pointer;">Atualizar agora</button>
+    padding:.4rem 1rem;min-height:40px;white-space:nowrap;font-weight:700;cursor:pointer;">Atualizar agora</button>
 </div>
 
 <!-- PWA: banner de instalação (Android/desktop — o beforeinstallprompt do Chrome) -->
 <div id="pwa-install-banner" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:19999;
-     background:#0f172a;color:#e2e8f0;padding:.7rem 1rem;align-items:center;
-     justify-content:center;gap:1rem;flex-wrap:wrap;font-size:.88rem;
+     background:#0f172a;color:#e2e8f0;padding:.45rem .8rem calc(.45rem + env(safe-area-inset-bottom));align-items:center;
+     justify-content:center;gap:.6rem;font-size:.84rem;line-height:1.3;
      border-top:1px solid #334155;box-shadow:0 -4px 16px rgba(0,0,0,.35);">
-  <span>📲 Instale o MyInvest na tela inicial para abrir como app.</span>
+  <span>📲 Instale o MyInvest para abrir como app.</span>
   <button id="pwa-install-btn" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;
-    padding:.35rem .9rem;font-weight:600;cursor:pointer;">Instalar</button>
-  <button id="pwa-install-dismiss" style="background:none;color:#94a3b8;border:none;
-    cursor:pointer;font-size:1.1rem;line-height:1;padding:0 .3rem;">&times;</button>
+    padding:.35rem .9rem;min-height:40px;font-weight:600;cursor:pointer;">Instalar</button>
+  <button id="pwa-install-dismiss" aria-label="Dispensar aviso" style="background:none;color:#94a3b8;border:none;
+    cursor:pointer;font-size:1.3rem;line-height:1;min-width:40px;min-height:40px;padding:0;">&times;</button>
 </div>
 
 <script>
@@ -1346,6 +1390,16 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
+
+// Enquanto um dos avisos estiver aberto, a página ganha espaço no fim (html.pwa-aviso) e ele não cobre o conteúdo.
+(function () {
+  var av = ['pwa-update-banner', 'pwa-install-banner'].map(function (i) { return document.getElementById(i); });
+  function confere() {
+    document.documentElement.classList.toggle('pwa-aviso', !window.__appTab && av.some(function (b) { return b.style.display !== 'none'; }));
+  }
+  var mo = new MutationObserver(confere);
+  av.forEach(function (b) { mo.observe(b, { attributes: true, attributeFilter: ['style'] }); });
+})();
 
 // PWA: prompt de instalação customizado. Sem isso o usuário só instala se
 // souber achar "Adicionar à tela inicial" no menu do navegador sozinho —

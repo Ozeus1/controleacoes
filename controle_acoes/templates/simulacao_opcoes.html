@@ -425,7 +425,7 @@
 
         <div style="overflow-x:auto; margin-bottom:.8rem;">
         <div style="display:flex;gap:1.4rem;flex-wrap:wrap;margin:.3rem 0 .55rem;font-size:.82rem;color:var(--text-secondary);">
-  <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">
+  <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;">
     <input type="checkbox" id="chk-same-exp" style="margin:0;cursor:pointer;"> Vencimento único (preencha 1× — vale p/ todas as pernas)
   </label>
   <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">
@@ -1536,7 +1536,8 @@ function drawChart(legs) {
 
     // Eixo X
     ctx.fillStyle='rgba(148,163,184,0.85)'; ctx.font='11px sans-serif'; ctx.textAlign='center';
-    for (var xi=0;xi<=8;xi++) { var sv=Smin+xi*(Smax-Smin)/8; ctx.fillText(sv.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),xPx(sv),H-PAD.bottom+28); }
+    var nX=Math.max(3,Math.min(8,Math.floor(cW/62)));      // celular: menos marcas, sem um preço por cima do outro
+    for (var xi=0;xi<=nX;xi++) { var sv=Smin+xi*(Smax-Smin)/nX; ctx.fillText(sv.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),xPx(sv),H-PAD.bottom+28); }
     ctx.fillStyle='rgba(148,163,184,0.7)'; ctx.font='10px sans-serif';
     ctx.fillText('Preço do Ativo no Vencimento (R$)', PAD.left+cW/2, H-4);
 

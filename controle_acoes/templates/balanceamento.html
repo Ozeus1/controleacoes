@@ -87,7 +87,7 @@
 .bal-table .total-row td,
 .bal-table tfoot td { font-weight: 700; background: var(--total-row-bg); }
 
-.bal-entry-table td[data-label="Acoes"],
+.bal-entry-table td[data-label="Ações"],
 .bal-entry-table td[data-label="Del"] {
     min-width: 112px;
 }
@@ -191,7 +191,7 @@
     }
 
     .bal-entry-table tbody td.actions,
-    .bal-entry-table tbody td[data-label="Acoes"],
+    .bal-entry-table tbody td[data-label="Ações"],
     .bal-entry-table tbody td[data-label="Del"] {
         display: flex !important;
         justify-content: space-between !important;
@@ -200,7 +200,7 @@
     }
 
     .bal-entry-table tbody td.actions::before,
-    .bal-entry-table tbody td[data-label="Acoes"]::before,
+    .bal-entry-table tbody td[data-label="Ações"]::before,
     .bal-entry-table tbody td[data-label="Del"]::before {
         flex: 1;
     }
@@ -301,11 +301,11 @@
                         <tr>
                             <td data-label="Tipo">{{ item.product_type or '-' }}</td>
                             <td data-label="Banco">{{ item.institution }}</td>
-                            <td data-label="Descricao">{{ item.name }}</td>
+                            <td data-label="Descrição">{{ item.name }}</td>
                             <td data-label="Valor">R$ {{ item.value | brl_fmt }}</td>
                             <td data-label="Taxa">{{ item.rate }}</td>
                             <td data-label="Vencimento">{{ item.maturity_date.strftime('%d/%m/%Y') if item.maturity_date else '-' }}</td>
-                            <td data-label="Acoes" class="actions" style="display: flex; gap: 5px; justify-content: center;">
+                            <td data-label="Ações" class="actions" style="display: flex; gap: 5px; justify-content: center;">
                                 <a href="{{ url_for('edit_balance_item', type='rf', id=item.id) }}"
                                     class="btn btn-sm btn-info" style="color: white;" title="Editar">✏️</a>
                                 <a href="{{ url_for('delete_balance_item', type='rf', id=item.id) }}"
@@ -352,11 +352,11 @@
                         <tr>
                             <td data-label="Tipo">{{ item.product_type }}</td>
                             <td data-label="Banco">{{ item.institution }}</td>
-                            <td data-label="Descricao">{{ item.name }}</td>
+                            <td data-label="Descrição">{{ item.name }}</td>
                             <td data-label="Valor">R$ {{ item.value | brl_fmt }}</td>
                             <td data-label="Taxa">{{ item.rate }}</td>
                             <td data-label="Vencimento">{{ item.maturity_date.strftime('%d/%m/%Y') if item.maturity_date else '-' }}</td>
-                            <td data-label="Acoes" class="actions" style="display: flex; gap: 5px; justify-content: center;">
+                            <td data-label="Ações" class="actions" style="display: flex; gap: 5px; justify-content: center;">
                                 <a href="{{ url_for('edit_balance_item', type='rf', id=item.id) }}"
                                     class="btn btn-sm btn-info" style="color: white;" title="Editar">✏️</a>
                                 <a href="{{ url_for('delete_balance_item', type='rf', id=item.id) }}"
@@ -403,11 +403,11 @@
                         <tr>
                             <td data-label="Tipo">{{ item.product_type or '-' }}</td>
                             <td data-label="Banco">{{ item.institution }}</td>
-                            <td data-label="Descricao">{{ item.name }}</td>
+                            <td data-label="Descrição">{{ item.name }}</td>
                             <td data-label="Valor">R$ {{ item.value | brl_fmt }}</td>
                             <td data-label="Taxa">{{ item.rate }}</td>
                             <td data-label="Vencimento">{{ item.maturity_date.strftime('%d/%m/%Y') if item.maturity_date else '-' }}</td>
-                            <td data-label="Acoes" class="actions" style="display: flex; gap: 5px; justify-content: center;">
+                            <td data-label="Ações" class="actions" style="display: flex; gap: 5px; justify-content: center;">
                                 <a href="{{ url_for('edit_balance_item', type='rf', id=item.id) }}"
                                     class="btn btn-sm btn-info" style="color: white;" title="Editar">✏️</a>
                                 <a href="{{ url_for('delete_balance_item', type='rf', id=item.id) }}"
@@ -516,7 +516,7 @@
                                 R$ {{ profit | brl_fmt }}
                             </td>
                             <td data-label="Valor Atual">R$ {{ item.current_value | brl_fmt }}</td>
-                            <td data-label="Acoes" class="actions" style="display: flex; gap: 5px; justify-content: center;">
+                            <td data-label="Ações" class="actions" style="display: flex; gap: 5px; justify-content: center;">
                                 <div class="btn-group btn-group-sm" role="group">
                                     <button type="button" class="btn btn-chart crypto-chart-btn" data-ticker="{{ item.name }}"
                                         title="Gráfico TradingView">📈</button>

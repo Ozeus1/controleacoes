@@ -1203,8 +1203,9 @@ function desenha(legs) {
     });
 
     ctx.fillStyle = 'rgba(148,163,184,0.85)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-    for (var xi = 0; xi <= 8; xi++) {
-        var sv = Smin + xi * (Smax - Smin) / 8;
+    var nX = Math.max(3, Math.min(8, Math.floor(cW / 62)));      // celular: menos marcas, sem um preço por cima do outro
+    for (var xi = 0; xi <= nX; xi++) {
+        var sv = Smin + xi * (Smax - Smin) / nX;
         ctx.fillText(fmtNum(sv), xPx(sv), H - PAD.bottom + 28);
     }
     ctx.fillStyle = 'rgba(148,163,184,0.7)'; ctx.font = '10px sans-serif';

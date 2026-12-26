@@ -138,7 +138,7 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
     <label id="bo-weekly-wrap" style="display:inline-flex;align-items:center;gap:.45rem;
            font-size:.83rem;color:var(--text-secondary);cursor:pointer;padding-bottom:.4rem;">
       <input type="checkbox" id="bo-weekly" style="width:16px;height:16px;cursor:pointer;margin:0;">
-      Incluir vencimentos <strong>semanais</strong> (desmarcado: apenas <strong>mensais</strong>)
+      <span>Incluir vencimentos <strong>semanais</strong> (desmarcado: apenas <strong>mensais</strong>)</span>
     </label>
     <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;opacity:.75;
            font-size:.83rem;color:var(--text-secondary);padding-bottom:.4rem;"
@@ -1613,7 +1613,9 @@ tr.bo-row:hover{background:rgba(124,58,237,.12)!important;}
         'color:var(--accent-color,#7c3aed);font-weight:700;font-size:.72rem;text-decoration:none;'+
         'border:1px solid var(--border-color);vertical-align:middle;';
       a.addEventListener('click',function(e){ e.stopPropagation(); });
-      btn.insertAdjacentElement('afterend', a);
+      // botão e "?" andam juntos: ao quebrar a linha, o "?" não vai parar ao lado de outra operação
+      var par=document.createElement('span'); par.style.cssText='display:inline-flex;align-items:center;max-width:100%;';
+      btn.parentNode.insertBefore(par, btn); par.appendChild(btn); par.appendChild(a);
     });
   })();
 

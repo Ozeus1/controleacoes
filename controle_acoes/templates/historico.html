@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Histórico de Operações</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=51">
 </head>
 
 <body>
@@ -51,6 +51,7 @@
 
         {% if history %}
         <div class="card">
+            <div class="table-scroll">
             <table id="historyTable">
                 <thead>
                     <tr>
@@ -117,6 +118,7 @@
                     </tr>
                 </tbody>
             </table>
+            </div>
         </div>
         {% else %}
         <div class="card" style="text-align: center; padding: 3rem;">

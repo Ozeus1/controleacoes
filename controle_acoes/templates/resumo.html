@@ -23,7 +23,7 @@
     /* ── Blur toggle para esconder números ────────────── */
     .blur-toggle {
         position: fixed;
-        top: 6rem;
+        top: 8.4rem;          /* abaixo da linha do menu (antes encostava no botão Perfil) */
         right: 1rem;
         background: var(--card-bg);
         border: 1px solid var(--border-color);
@@ -34,6 +34,7 @@
         z-index: 100;
         transition: background .2s, border-color .2s;
     }
+    @media (max-width: 768px) { .blur-toggle { top: 6rem; right: .6rem; min-width: 44px; min-height: 40px; } }
     .blur-toggle:hover { background: var(--hover-bg); border-color: var(--accent-color); }
     .blur-toggle.blurred { color: var(--accent-color); }
 

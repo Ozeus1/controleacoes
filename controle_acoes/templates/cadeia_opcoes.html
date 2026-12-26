@@ -46,6 +46,8 @@ table.cadeia td.empty{color:#334155;}
 .cv-b.sell{border-color:#f87171;color:#fca5a5;}
 .cv-b.sell:hover{background:rgba(248,113,113,.25);}
 table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
+/* No toque não existe "passar o mouse": C e V sempre visíveis e do tamanho do dedo */
+@media (pointer:coarse){ .cv-b{opacity:.95;font-size:.78rem;padding:.38rem .55rem;margin-left:5px;border-radius:5px;} }
 .sym-link:hover{color:#e2e8f0;border-color:#e2e8f0;}
 #cadeia-spot{font-size:1rem;font-weight:700;color:var(--text-primary);display:inline-flex;gap:.5rem;align-items:baseline;}
 #cadeia-spot .chg-pos{color:#34d399;font-size:.85rem;}
@@ -162,7 +164,7 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
   <div style="display:flex;gap:1.4rem;align-items:center;margin-top:.55rem;font-size:.82rem;color:var(--text-secondary);flex-wrap:wrap;">
     <label style="display:inline-flex;align-items:center;gap:.45rem;cursor:pointer;">
       <input type="checkbox" id="cadeia-weekly" style="width:15px;height:15px;cursor:pointer;margin:0;">
-      Incluir vencimentos <strong>semanais</strong> (desmarcado: apenas <strong>mensais</strong>)
+      <span>Incluir vencimentos <strong>semanais</strong> (desmarcado: apenas <strong>mensais</strong>)</span>
     </label>
     <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;opacity:.75;"
            title="Busca a cadeia pela BRAPI em vez da OpLab — útil quando a OpLab está fora do ar (comum à noite). A BRAPI não tem bid/ask, só o preço de fechamento/último negócio.">
@@ -192,7 +194,7 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
 
     <!-- Tabela de pernas -->
     <div style="display:flex;gap:1.4rem;flex-wrap:wrap;margin:.3rem 0 .55rem;font-size:.82rem;color:var(--text-secondary);">
-      <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">
+      <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;">
         <input type="checkbox" id="chk-same-exp" style="margin:0;cursor:pointer;"> Vencimento único (preencha 1× — vale p/ todas as pernas)
       </label>
       <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;">

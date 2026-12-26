@@ -957,10 +957,12 @@
                 <tr style="font-weight:bold; background:rgba(15,23,42,.35);">
                     <td colspan="9" style="padding:.5rem .6rem; text-align:right;">Resultado carregado das rolagens:</td>
                     <td id="tfoot-roll-adjustment" style="padding:.5rem .6rem; text-align:right;"></td>
+                    <td colspan="3"></td>
                 </tr>
                 <tr style="font-weight:bold; background:var(--total-row-bg);">
                     <td colspan="9" style="padding:.5rem .6rem; text-align:right;">Saldo total considerado no payoff:</td>
                     <td id="tfoot-total-net" style="padding:.5rem .6rem; text-align:right;"></td>
+                    <td colspan="3"></td>
                 </tr>
                 {% endif %}
             </tfoot>
@@ -1620,7 +1622,7 @@ document.addEventListener('keydown', function (ev) {
         ctx.fillStyle = 'rgba(203,213,225,0.95)';
         ctx.font = '13px sans-serif';
         ctx.textAlign = 'center';
-        var nX = 8;
+        var nX = Math.max(3, Math.min(8, Math.floor(cW / 62)));      // celular: menos marcas, sem um preço por cima do outro
         for (var xi = 0; xi <= nX; xi++) {
             var sv = Smin + xi * (Smax - Smin) / nX;
             var xp = xPx(sv);

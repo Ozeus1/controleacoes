@@ -293,7 +293,7 @@ header {
    (.nav-subdropdown dentro do menu do pai), um seletor descendente casava
    o .nav-dropdown-menu do filho através do .open do avô (ex.: "Opções"),
    deixando um submenu-irmão visível mesmo sem sua própria classe .open. */
-@media (min-width: 769px) {
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
     .nav-dropdown.open > .nav-dropdown-menu {
         display: block;
     }
@@ -334,10 +334,10 @@ header {
    breakpoint define seu próprio símbolo/estado em vez de rotacionar. */
 .nav-caret-sub { transform: none !important; }
 .nav-dropdown.open > .nav-dropdown-toggle .nav-caret-sub { transform: none !important; }
-@media (min-width: 769px) {
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
     .nav-subdropdown.open > .nav-dropdown-toggle .nav-caret-sub { color: var(--text-primary); }
 }
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     /* font-size:0 esconde o "▸" do texto; o pseudo-elemento reintroduz o
        tamanho e desenha "▾" — a seta some sem duplicar.
        Especificidade igual à de `.nav-subdropdown .nav-caret` (247): reforça
@@ -346,7 +346,7 @@ header {
     .nav-subdropdown .nav-caret-sub::before { content: '▾'; font-size: .7rem; }
 }
 
-@media (min-width: 769px) {
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
     /* Desktop: abre para o lado direito do item pai, como um flyout */
     .nav-submenu {
         top: -.4rem;
@@ -867,6 +867,17 @@ select {
     margin-bottom: 1rem;
 }
 
+/* Caixas de marcar/rádio NÃO são campos de texto: sem isto herdavam width:100% e a margem de 1rem acima — ocupavam
+   meia linha e ficavam mais altas que o próprio rótulo. (:where = peso zero: qualquer tela ainda ajusta a sua) */
+input:where([type="checkbox"], [type="radio"]) {
+    width: auto;
+    margin-bottom: 0;
+    padding: 0;
+    flex-shrink: 0;
+    vertical-align: middle;
+    accent-color: var(--accent-color);
+}
+
 .form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -959,7 +970,7 @@ label {
     pointer-events: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .container {
         padding: 0.75rem;
     }
@@ -1109,7 +1120,7 @@ label {
     display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .nav-user-mobile {
         display: flex;
         flex-direction: column;
@@ -1227,7 +1238,7 @@ label {
 }
 
 /* Mobile adjustments */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .indicators-bar {
         font-size: 0.75rem;
     }
@@ -1237,7 +1248,7 @@ label {
    Camada global MOBILE / PWA — tabelas e gráficos
    Aplicada automaticamente quando o site/app é aberto pelo celular.
    ═══════════════════════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     /* Tabelas: sem largura mínima forçada — pequenas cabem na tela;
        largas assumem a largura natural do conteúdo e ROLAM no wrapper
        .table-scroll (agora aplicado a todas pelo catch-all do base). */
@@ -1293,4 +1304,165 @@ label {
         flex-wrap: wrap;
         gap: .4rem;
     }
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   Camada RESPONSIVA — computador · tablet · celular
+   Três situações, sempre com os mesmos cortes:
+     celular  → largura até 768px, ou celular deitado (altura até 500px com toque)
+     toque    → (pointer: coarse): celular E tablet, em qualquer largura — cuida do tamanho do que se toca
+     computador (mouse) → fica como sempre foi
+   ══════════════════════════════════════════════════════════════════ */
+html {
+    -webkit-text-size-adjust: 100%;      /* o celular não infla textos sozinho ao virar a tela */
+    text-size-adjust: 100%;
+}
+.dropdown-toggle { text-decoration: none; }
+.btn-sm { white-space: nowrap; }         /* "🔎 Buscar" não quebra em duas linhas ao lado do campo */
+img, video { max-width: 100%; }
+
+/* Tabela que continua para o lado: a borda direita esmaece enquanto houver coluna escondida (classe posta pelo base) */
+.table-scroll.rola-mais {
+    -webkit-mask-image: linear-gradient(to left, transparent 0, #000 26px);
+    mask-image: linear-gradient(to left, transparent 0, #000 26px);
+}
+
+/* Aviso do app (instalar / nova versão) aberto: sobra espaço no fim da página, nada fica preso debaixo dele */
+html.pwa-aviso body { padding-bottom: 4.5rem; }
+
+/* App instalado em celular com recorte/barra de gestos: respeita as bordas seguras da tela */
+body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; }
+    .indicators-track { animation-duration: 160s; }
+}
+
+/* ── TOQUE (celular e tablet): o que se toca precisa caber no dedo ── */
+@media (pointer: coarse) {
+    /* altura dada pelo respiro (e não por min-height), para o texto dos links-botão ficar no meio */
+    .btn {
+        padding-top: .6rem;
+        padding-bottom: .6rem;
+        touch-action: manipulation;
+    }
+    .btn-sm,
+    .btn.btn-sm {
+        padding: .65rem .75rem !important;
+        font-size: .8rem !important;
+        line-height: 1.2;
+    }
+    button, select, summary, label, a { touch-action: manipulation; }
+    /* dentro de tabela: um pouco menor, para a linha não crescer demais */
+    td .btn,
+    td .btn-sm,
+    td .btn.btn-sm {
+        padding: .52rem .6rem !important;
+    }
+    td button:not(.btn) { min-height: 32px; min-width: 32px; }
+    button[data-del] { min-height: 34px; min-width: 34px; }      /* × das listas de ativos (Configuração) */
+    .periodo-btn { min-height: 36px; min-width: 40px; }
+    /* campos dentro da tabela: largura mínima para o valor escolhido aparecer (C/V, CALL/PUT, quantidade) */
+    td select { min-width: 5.4rem; min-height: 34px; }
+    td input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]) { min-width: 5rem; min-height: 34px; }
+    select, input { scroll-margin-top: 70px; }
+    /* "?" de ajuda ao lado de cada operação */
+    a[title^="Ajuda: entenda"] { width: 32px !important; height: 32px !important; font-size: .9rem !important; }
+    input:where([type="checkbox"], [type="radio"]):not(.form-switch input) {
+        width: 20px !important;
+        height: 20px !important;
+    }
+    label:has(> input:is([type="checkbox"], [type="radio"])) { min-height: 32px; }
+    .main-nav a { padding-top: .55rem; padding-bottom: .55rem; }
+    .nav-dropdown-menu a,
+    .dropdown-content a { padding-top: .7rem; padding-bottom: .7rem; }
+    .dropdown-toggle { min-height: 42px; }
+    #app-tabs .at { min-height: 42px; }
+    #app-tabs .at .x { padding: .35rem .6rem !important; font-size: 1.15rem !important; }
+}
+
+/* Menus do topo mais altos que a tela (tablet deitado, notebook baixo): rolam em vez de sumir embaixo */
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+    .nav-dropdown-menu.nav-submenu,
+    .dropdown-content {
+        max-height: calc(100vh - 120px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}
+
+/* ── CELULAR ── */
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+    /* Cabeçalho enxuto e fixo: menu e "atualizar" sempre à mão, sem voltar ao topo da página */
+    .container > .app-header {
+        position: sticky;
+        top: 0;
+        z-index: 900;
+        margin: 0 -8px .75rem;
+        padding: calc(.35rem + env(safe-area-inset-top)) 8px .35rem;
+        background: var(--bg-color);
+        border-bottom: 1px solid var(--border-color);
+        gap: 0;
+    }
+    .container { padding-top: 0; }
+    .app-header .header-brand { width: 100%; gap: .4rem; }
+    .app-header .header-brand h1 { margin-right: auto; }
+    .app-header .menu-toggle,
+    .app-header #btn-update-mini {
+        min-width: 44px;
+        min-height: 44px;
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+    }
+    .app-header .menu-toggle { order: 2; }
+
+    /* O menu abre por cima da página (não empurra o conteúdo) e rola sozinho */
+    .app-header .main-nav {
+        position: absolute;
+        top: 100%;
+        left: 8px;
+        right: 8px;
+        width: auto;
+        max-height: calc(100vh - 80px);
+        max-height: calc(100dvh - 80px);
+        flex-wrap: nowrap;               /* sem isto o menu longo criava uma 2ª coluna fora da tela */
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, .55);
+    }
+    html.pwa-aviso .app-header .main-nav { max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); }   /* "Sair" não fica atrás do aviso */
+    html { scroll-padding-top: 66px; }   /* links para um ponto da página param abaixo do cabeçalho fixo */
+    .main-nav > a,
+    .main-nav > .nav-dropdown > .nav-dropdown-toggle { min-height: 46px; }
+    .app-header .main-nav > * { flex-shrink: 0; }
+    .nav-dropdown-menu a,
+    .nav-mobile-links a { min-height: 44px; display: flex; align-items: center; }
+    .nav-mobile-links a { justify-content: center; }
+    /* páginas antigas, com o próprio cabeçalho (sem ☰): os links ficam à vista */
+    .main-nav:not(#main-nav) {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0;
+        max-height: none;
+    }
+    .main-nav:not(#main-nav) > a { width: auto; border-bottom: none; }
+
+    /* Tela pequena não tem largura para gastar em margens */
+    .card { padding: .75rem .65rem; border-radius: .75rem; }
+    .card[style*="padding:1."], .card[style*="padding: 1."],
+    .card[style*="padding:2rem"], .card[style*="padding: 2rem"] { padding: .9rem .8rem !important; }
+    .row { --bs-gutter-x: 1rem; }        /* a linha do Bootstrap não passa da margem de 8px do container */
+    h2 { padding-left: 0; }
+    .btn { max-width: 100%; }
+
+    /* Janelas (modais): ocupam a tela, sem estourar a largura */
+    .modal-dialog { margin: .5rem; max-width: none; }
+
+    /* Textos corridos longos não alargam a página */
+    body { overflow-wrap: break-word; }
 }

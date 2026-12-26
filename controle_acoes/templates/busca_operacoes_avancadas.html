@@ -1093,7 +1093,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
         'color:var(--accent-color,#7c3aed);font-weight:700;font-size:.72rem;text-decoration:none;'+
         'border:1px solid var(--border-color);vertical-align:middle;';
       a.addEventListener('click',function(e){ e.stopPropagation(); });
-      btn.insertAdjacentElement('afterend', a);
+      // botão e "?" andam juntos: ao quebrar a linha, o "?" não vai parar ao lado de outra operação
+      var par=document.createElement('span'); par.style.cssText='display:inline-flex;align-items:center;max-width:100%;';
+      btn.parentNode.insertBefore(par, btn); par.appendChild(btn); par.appendChild(a);
     });
   })();
 

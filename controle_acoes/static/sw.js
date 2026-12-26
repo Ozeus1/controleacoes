@@ -3,7 +3,7 @@
    - Navegações e /api/: rede primeiro; sem rede, cai no cache (páginas) ou offline.html.
    - /static/ e CDNs: stale-while-revalidate (responde do cache e atualiza por trás).
    - Páginas centrais pré-cacheadas no install, pra funcionar offline já na 1ª visita. */
-var CACHE = 'myinvest-v220';
+var CACHE = 'myinvest-v221';
 var OFFLINE_URL = '/offline.html';
 
 // Essenciais (públicos, sempre existem) vão com addAll — se um falhar,
@@ -14,7 +14,7 @@ var OFFLINE_URL = '/offline.html';
 // o cache dos essenciais.
 var ESSENCIAIS = [
   OFFLINE_URL,
-  '/static/css/style.css',
+  '/static/css/style.css?v=51',
   '/static/img/investimento.png',
   '/static/img/icon-192.png',
   '/static/js/mychart.js?v=5',

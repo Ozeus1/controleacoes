@@ -484,7 +484,7 @@
             tituloOperacao: '1) Rolagem a executar — ' + (rotulos.length > 1 ? rotulos.length + ' rolagens numa ordem só' : 'fecha a atual e abre a substituta'),
             tituloInfo: '2) Rolagem pelos preços ' + nRef,
             infoHtml: function (x) {
-                return rotulos.join(' &nbsp;·&nbsp; ') + ' &nbsp;—&nbsp; saldo pelos preços ' + nRef + ': <strong>' + x.cd(netSim) + '</strong>';
+                return rotulos.join(' &nbsp;·&nbsp; ') + ' &nbsp;—&nbsp; saldo pelos preços ' + nRef + ': <strong>' + x.cd(netSim) + '</strong>' + (o.detalheHtml || '');
             },
             pernas: pernas,
             pagar: true,

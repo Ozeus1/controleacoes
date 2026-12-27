@@ -408,7 +408,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=8"></script>
+<script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=11"></script>
 <script>
 (function () {
 'use strict';
@@ -1237,17 +1237,122 @@ function brBookAbreEm(ri, ai) {
     }, 80);
 }
 
+// ── Strangle: distância entre os strikes antes e depois da rolagem ──
+function brSpot(linhas) {
+    for (var i = 0; i < linhas.length; i++) {
+        var res = BR_RESULTADOS[linhas[i]._ri] || {}, und = brCadUnd(linhas[i]._ri);
+        var v = (res.cotacao_atual && res.cotacao_atual.spot) || (BR_CADEIA[und] && BR_CADEIA[und].spot);
+        if (v > 0) return Number(v);
+    }
+    return 0;
+}
+// Pares put + call do mesmo lado (vendido ou comprado) numa estrutura; `linhas` são as pernas que serão roladas.
+function brStrangles(pernas, linhas) {
+    var out = [];
+    ['SELL', 'BUY'].forEach(function (lado) {
+        var puts = pernas.filter(function (l) { return l.side === lado && l.opt_type === 'PUT'; });
+        var calls = pernas.filter(function (l) { return l.side === lado && l.opt_type === 'CALL'; });
+        if (puts.length !== 1 || calls.length !== 1) return;
+        function novo(perna) {
+            var l = linhas.filter(function (x) { return String(x.current_ticker).toUpperCase() === perna.ticker; })[0];
+            return l ? { strike: Number(l.new_strike), ticker: l.new_ticker, parcial: Number(l.qty) < Number(l.qty_pos || l.qty) }
+                     : { strike: perna.strike, ticker: perna.ticker, mantida: true };
+        }
+        var p = novo(puts[0]), k = novo(calls[0]);
+        if (p.mantida && k.mantida) return;                 // este par não muda nesta rolagem
+        out.push({ lado: lado, put: puts[0], call: calls[0], nput: p, ncall: k });
+    });
+    return out;
+}
+function brStrangleHtml(grupos, spot) {
+    var h = '';
+    grupos.forEach(function (g) {
+        g.pares.forEach(function (q) {
+            var antes = q.call.strike - q.put.strike, depois = q.ncall.strike - q.nput.strike;
+            function pct(v) { return spot > 0 ? fmtNum(Math.abs(v) / spot * 100) + '%' : '—'; }
+            function tipo(v) { return Math.abs(v) < 0.005 ? 'straddle' : v > 0 ? 'normal' : 'invertido'; }
+            function linha(rot, put, call, v) {
+                return '<tr><th scope="row" style="text-align:left;padding:.25rem .3rem;">' + rot + '<div class="br-hint" style="font-weight:400;text-transform:none;">' + tipo(v) + '</div></th>'
+                    + '<td style="padding:.25rem .3rem;">' + fmtNum(put) + '</td><td style="padding:.25rem .3rem;">' + fmtNum(call) + '</td>'
+                    + '<td style="padding:.25rem .3rem;text-align:right;font-weight:700;">R$ ' + fmtNum(Math.abs(v)) + '</td>'
+                    + '<td style="padding:.25rem .3rem;text-align:right;">' + pct(v) + '</td></tr>';
+            }
+            var dif = Math.abs(depois) - Math.abs(antes), virou = antes * depois < 0, mudou;
+            if (!virou && Math.abs(dif) < 0.005) mudou = 'A distância <strong>não mudou</strong>.';
+            else {
+                mudou = Math.abs(dif) < 0.005 ? 'O tamanho da distância é o mesmo'
+                    : 'A distância <strong>' + (dif > 0 ? 'aumentou' : 'diminuiu') + ' R$ ' + fmtNum(Math.abs(dif)) + '</strong>'
+                      + (spot > 0 ? ' (' + (dif > 0 ? '+' : '−') + fmtNum(Math.abs(dif) / spot * 100) + ' p.p. da cotação)' : '');
+                mudou += virou ? ', e a estrutura <strong>passou de ' + (antes < 0 ? 'invertida para normal' : 'normal para invertida') + '</strong>.' : '.';
+            }
+            var notas = [];
+            if (q.nput.mantida) notas.push('A put ' + q.put.ticker + ' não é rolada.');
+            if (q.ncall.mantida) notas.push('A call ' + q.call.ticker + ' não é rolada.');
+            if (q.nput.parcial || q.ncall.parcial) notas.push('Rolagem parcial: o "depois" vale para a quantidade rolada.');
+            h += '<div class="br-strangle" style="margin-top:.6rem;border:1px solid var(--border-color);border-radius:8px;padding:.5rem .7rem;">'
+                + '<div style="font-weight:700;margin-bottom:.25rem;">↔ Strangle ' + (q.lado === 'SELL' ? 'vendido' : 'comprado')
+                + (g.nome ? ' — ' + escHtml(g.nome) : '') + ': distância entre os strikes</div>'
+                + '<div style="overflow-x:auto;"><table style="border-collapse:collapse;font-size:.85rem;width:100%;">'
+                + '<thead><tr><th></th><th style="padding:.25rem .3rem;">Put</th><th style="padding:.25rem .3rem;">Call</th>'
+                + '<th style="padding:.25rem .3rem;text-align:right;">Distância</th><th style="padding:.25rem .3rem;text-align:right;">% do ativo</th></tr></thead>'
+                + '<tbody>' + linha('Antes', q.put.strike, q.call.strike, antes) + linha('Depois', q.nput.strike, q.ncall.strike, depois) + '</tbody></table></div>'
+                + '<div style="margin-top:.3rem;">' + mudou + (notas.length ? ' ' + escHtml(notas.join(' ')) : '') + '</div>'
+                + (spot > 0 ? '<div class="br-hint">Percentual sobre o ativo a R$ ' + fmtNum(spot) + '. Invertido = put com strike acima da call.</div>'
+                            : '<div class="br-hint">Cotação do ativo indisponível: sem o percentual.</div>')
+                + '</div>';
+        });
+    });
+    return h;
+}
+// Monta os grupos (estrutura gravada inteira, ou as posições carregadas do mesmo ativo) e devolve o HTML.
+function brDetalheStrangle(linhas) {
+    var grupos = {};
+    linhas.forEach(function (l) {
+        var chave = l.op_id ? 'op' + l.op_id : 'und' + brCadUnd(l._ri);
+        (grupos[chave] = grupos[chave] || { op: l.op_id, und: brCadUnd(l._ri), linhas: [] }).linhas.push(l);
+    });
+    function perna(x) {
+        return { ticker: String(x.ticker).toUpperCase(), side: x.side, opt_type: x.opt_type, strike: Number(x.strike) || 0 };
+    }
+    function locais(g) {
+        var vistas = {}, pernas = [];
+        BR_INPUTS.forEach(function (inp, ri) {
+            if (brCadUnd(ri) !== g.und || (inp.op_id || null) !== (g.op || null)) return;
+            var p = (BR_RESULTADOS[ri] || {}).perna_atual || inp;
+            if (p.strike && !vistas[p.ticker]) { vistas[p.ticker] = 1; pernas.push(perna(p)); }
+        });
+        return pernas;
+    }
+    var lista = Object.keys(grupos).map(function (k) { return grupos[k]; });
+    var buscas = lista.map(function (g) {
+        if (!g.op) return Promise.resolve({ nome: '', pernas: locais(g) });
+        return fetch('/api/estruturada/' + g.op + '/legs').then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.error) return { nome: '', pernas: locais(g) };
+                return { nome: d.name, pernas: (d.legs || []).filter(function (x) { return x.opt_type !== 'STOCK'; }).map(perna) };
+            })
+            .catch(function () { return { nome: '', pernas: locais(g) }; });
+    });
+    var spot = brSpot(linhas);
+    return Promise.all(buscas).then(function (rs) {
+        return brStrangleHtml(rs.map(function (r, i) { return { nome: r.nome, pares: brStrangles(r.pernas, lista[i].linhas) }; }), spot);
+    }).catch(function () { return ''; });
+}
+
 // ── Enviar ao Pnt: a rolagem no formato do MultiLeg (modal compartilhado static/js/pnt_boca.js) ──
 // Cada rolagem = 2 pernas: fecha a atual (recompra a vendida / vende a comprada) e abre a substituta no mesmo sentido.
 window.brPntAlt = function (ri, ai) {
     var res = BR_RESULTADOS[ri], perna = (res && res.perna_atual) || {}, alt = res && (res.alternativas || [])[ai];
     if (!alt || !window.PntBoca) return;
-    PntBoca.rolagem({
+    var linha = { _ri: ri, op_id: perna.op_id || (BR_INPUTS[ri] || {}).op_id, current_ticker: perna.ticker, new_ticker: alt.ticker,
+                  new_strike: alt.strike, qty: brQtd(ri), qty_pos: Number(perna.qty) || brQtd(ri) };
+    brDetalheStrangle([linha]).then(function (detalhe) { PntBoca.rolagem({
+        detalheHtml: detalhe,
         titulo: '🔁 Rolagem ' + perna.ticker + ' → ' + alt.ticker + ' — Pnt',
         pares: [{ atual: { ticker: perna.ticker, side: perna.side, qty: brQtd(ri), tipo: perna.opt_type,
                            strike: perna.strike, exp: perna.exp, preco: alt.close_price },
                   nova:  { ticker: alt.ticker, tipo: perna.opt_type, strike: alt.strike, exp: alt.exp, preco: alt.open_price } }]
-    });
+    }); });
 };
 window.brPntLinhas = function () {
     if (!BR_LINHAS.length) { alert('Nenhuma linha confirmada: escolha uma alternativa em cada posição que quer rolar.'); return; }
@@ -1257,14 +1362,15 @@ window.brPntLinhas = function () {
     var lista = Object.keys(ativos);
     if (lista.length > 1 && !confirm('As linhas confirmadas são de ativos diferentes (' + lista.join(', ') + ').\n\n'
             + 'Elas vão numa ordem só do Pnt. Continuar? (Para mandar separado, use o 📋 Pnt de cada alternativa.)')) return;
-    PntBoca.rolagem({
+    brDetalheStrangle(BR_LINHAS).then(function (detalhe) { PntBoca.rolagem({
+        detalheHtml: detalhe,
         titulo: '🔁 Rolagem — ' + BR_LINHAS.length + ' linha(s) confirmada(s) — Pnt',
         pares: BR_LINHAS.map(function (l) {
             return { atual: { ticker: l.current_ticker, side: l.side, qty: Number(l.qty) || 0, tipo: l.opt_type,
                               strike: l.current_strike, exp: l.current_exp, preco: l.close_price },
                      nova:  { ticker: l.new_ticker, tipo: l.opt_type, strike: l.new_strike, exp: l.new_exp, preco: l.open_price } };
         })
-    });
+    }); });
 };
 
 window.brEscolheAlternativa = function (ri, ai) {

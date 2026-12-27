@@ -5583,7 +5583,7 @@ def api_cadeia(ticker):
     if request.args.get('source') == 'brapi':
         if request.args.get('n_meses') is not None:
             try:
-                n_meses_brapi = max(1, min(12, int(request.args.get('n_meses', 3))))
+                n_meses_brapi = max(1, min(24, int(request.args.get('n_meses', 3))))
             except (TypeError, ValueError):
                 n_meses_brapi = 3
         elif request.args.get('days') is not None:

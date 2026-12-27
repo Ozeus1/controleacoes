@@ -130,8 +130,8 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
               style="background:var(--card-bg);color:var(--text-primary);
                      border:1px solid var(--border-color);border-radius:5px;
                      padding:.35rem .5rem;font-size:.85rem;">
-        {% for i in range(1, 13) %}
-        <option value="{{ i }}" {{ 'selected' if i == 3 else '' }}>{{ i }}</option>
+        {% for i in [3, 6, 12, 18, 24] %}
+        <option value="{{ i }}" {{ 'selected' if i == 12 else '' }}>{{ i }}</option>
         {% endfor %}
       </select>
     </div>
@@ -349,7 +349,7 @@ function nStrikes(){
 
 /* Vencimentos: N mensais (padrao 3) + semanais do intervalo, se marcado */
 function cadeiaWeekly(){ var c=document.getElementById('cadeia-weekly'); return c&&c.checked?'1':'0'; }
-function cadeiaNMeses(){ var s=document.getElementById('cadeia-n-meses'); return s?s.value:'3'; }
+function cadeiaNMeses(){ var s=document.getElementById('cadeia-n-meses'); return s?s.value:'12'; }
 (function(){
   var wk=document.getElementById('cadeia-weekly'), nm=document.getElementById('cadeia-n-meses');
   if(wk){
@@ -360,10 +360,10 @@ function cadeiaNMeses(){ var s=document.getElementById('cadeia-n-meses'); return
     });
   }
   if(nm){
-    var sn=localStorage.getItem('cadeia-n-meses');
-    if(sn && +sn>=1 && +sn<=12) nm.value=sn;
+    var sn=localStorage.getItem('cadeia-n-meses-v2');      // chave nova: o padrão passou a ser 12
+    if(['3','6','12','18','24'].indexOf(sn)>=0) nm.value=sn;
     nm.addEventListener('change',function(){
-      localStorage.setItem('cadeia-n-meses', nm.value);
+      localStorage.setItem('cadeia-n-meses-v2', nm.value);
       if(curTicker) loadCadeia(curTicker);
     });
   }
@@ -496,11 +496,15 @@ function renderTable(expData,spot){
     +'<th class="call-side" style="text-align:left">Cód.Call</th>'
     +'<th class="call-side">Último</th>'
     +'<th class="call-side" title="Valor teórico: Black-Scholes com a EWMA do ativo, como na OpLab. ~ = estimado com a VI da série">Teór.</th>'
-    +'<th class="call-side">Vol.Fin.</th><th class="call-side">Var.</th>'
+    +'<th class="call-side">Vol.Fin.</th>'
+    +'<th class="call-side" title="Contratos em aberto (posições da B3, via brapi)">C.Abertos</th>'
+    +'<th class="call-side">Var.</th>'
     +'<th class="call-side">Mid</th><th class="call-side">Bid&nbsp;/&nbsp;Ask</th>'
     +'<th class="strike-col" title="Passe o mouse no strike para ver a distância % até o spot">⇅ Strike</th>'
     +'<th class="put-side">Bid&nbsp;/&nbsp;Ask</th><th class="put-side">Mid</th>'
-    +'<th class="put-side">Var.</th><th class="put-side">Vol.Fin.</th>'
+    +'<th class="put-side">Var.</th>'
+    +'<th class="put-side" title="Contratos em aberto (posições da B3, via brapi)">C.Abertos</th>'
+    +'<th class="put-side">Vol.Fin.</th>'
     +'<th class="put-side" title="Valor teórico: Black-Scholes com a EWMA do ativo, como na OpLab. ~ = estimado com a VI da série">Teór.</th>'
     +'<th class="put-side">Último</th>'
     +'<th class="put-side" style="text-align:left">Cód.Put</th>'
@@ -520,22 +524,23 @@ function renderTable(expData,spot){
       var cE=enc(c.symbol,'CALL','SELL',c.close,s,exp,c.iv);
       html+='<td style="text-align:left"><span class="sym-link" data-opt="'+cE+'" title="VENDER">'+c.symbol+'</span></td>';
       html+=fCV(c,'CALL',s,exp,c.close)+fTeor(c,'CALL',s,exp);
-      html+='<td class="val">'+brlK(c.vol_fin)+'</td>'+fVar(c.var_pct)+fCV(c,'CALL',s,exp,c.mid||null);
+      html+='<td class="val">'+brlK(c.vol_fin)+'</td>'+fOI(c)+fVar(c.var_pct)+fCV(c,'CALL',s,exp,c.mid||null);
       html+=baCell(c.symbol,'CALL',c.bid,c.ask,s,exp,c.close,c.iv);
-    } else { html+='<td class="empty">—</td>'.repeat(7); }
+    } else { html+='<td class="empty">—</td>'.repeat(8); }
     html+='<td class="'+sClass+'"'+sTitle+'>R$ '+brl(s)+(isSpot?' ◀':'')+'</td>';
     if(p){
       html+=baCell(p.symbol,'PUT',p.bid,p.ask,s,exp,p.close,p.iv);
-      html+=fCV(p,'PUT',s,exp,p.mid||null)+fVar(p.var_pct)+'<td class="val">'+brlK(p.vol_fin)+'</td>';
+      html+=fCV(p,'PUT',s,exp,p.mid||null)+fVar(p.var_pct)+fOI(p)+'<td class="val">'+brlK(p.vol_fin)+'</td>';
       html+=fTeor(p,'PUT',s,exp)+fCV(p,'PUT',s,exp,p.close);
       var pE=enc(p.symbol,'PUT','SELL',p.close,s,exp,p.iv);
       html+='<td style="text-align:left"><span class="sym-link" data-opt="'+pE+'" title="VENDER">'+p.symbol+'</span></td>';
-    } else { html+='<td class="empty">—</td>'.repeat(7); }
+    } else { html+='<td class="empty">—</td>'.repeat(8); }
     html+='</tr>';
   });
   html+='</tbody></table></div>';
   var wrap=document.getElementById('cadeia-tables');
-  wrap.innerHTML=html;
+  wrap.innerHTML=html+'<div class="cad-hint" id="cadeia-oi-info"></div>';
+  carregaOI(curTicker, exp);
   wrap.querySelectorAll('[data-opt]').forEach(function(el){
     el.addEventListener('click',function(){
       var opt=JSON.parse(el.dataset.opt);
@@ -1240,6 +1245,38 @@ window.carregaSimulacaoC=function(id){
 };
 
 /* ════ Format helpers ════ */
+// Contratos em aberto: vêm da brapi (a cadeia da OpLab não traz), um vencimento por vez
+var OI_CACHE={};
+function fOI(o){ return '<td class="val oi" data-oi="'+_escC(o.symbol)+'">…</td>'; }
+function carregaOI(ticker, exp){
+  var chave=ticker+'|'+exp, d=OI_CACHE[chave];
+  if(d && !d.carregando){ pintaOI(d); return; }
+  if(d) return;
+  OI_CACHE[chave]={carregando:true};
+  fetch('/api/busca-opcao-oi/'+encodeURIComponent(ticker)+'?exp='+exp)
+    .then(function(r){ return r.json().then(function(j){ if(!r.ok||j.error) throw new Error(j.error||('Erro HTTP '+r.status)); return j; }); })
+    .then(function(j){ OI_CACHE[chave]=j; })
+    .catch(function(e){ OI_CACHE[chave]={erro:e.message}; })
+    .then(function(){
+      var r=OI_CACHE[chave];
+      if(curTicker===ticker && curExp===exp) pintaOI(r);
+      if(r.erro) delete OI_CACHE[chave];     // falhou: tenta de novo na próxima vez
+    });
+}
+function pintaOI(d){
+  document.querySelectorAll('#cadeia-tables td.oi').forEach(function(td){
+    var n=d.oi && d.oi[td.getAttribute('data-oi')];
+    td.textContent = n>0 ? brlOI(n) : '-';
+  });
+  var info=document.getElementById('cadeia-oi-info'); if(!info) return;
+  info.textContent = d.erro ? 'Contratos abertos indisponíveis: '+d.erro
+    : (d.data ? 'Contratos abertos (B3, via brapi) de '+fmtDate(String(d.data).slice(0,10))+'.' : 'Sem posições em aberto informadas para este vencimento.');
+}
+function brlOI(v){
+  var n=function(x,c){ return x.toLocaleString('pt-BR',{maximumFractionDigits:c}); };
+  return v>=1e6 ? n(v/1e6,2)+'M' : v>=1e4 ? n(v/1e3,1)+'k' : n(v,0);
+}
+
 function brl(v){
   if(v===null||v===undefined) return '-';
   return Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});

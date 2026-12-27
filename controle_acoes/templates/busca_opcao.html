@@ -25,6 +25,7 @@
 #bo-pesq{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:.8rem .9rem;margin-bottom:1rem;}
 .bo-pesq-campos{display:flex;flex-wrap:wrap;gap:.7rem;align-items:flex-end;}
 .bo-pesq-campos label,.bo-pesq-campos .bo-tipo-bloco{display:flex;flex-direction:column;gap:.2rem;font-size:.72rem;color:#94a3b8;font-weight:600;margin:0;}
+#pq-lista{min-width:130px;}
 .bo-pesq-campos input,.bo-pesq-campos select{background:#0f172a;border:1px solid #334155;color:#f1f5f9;border-radius:6px;
   padding:.35rem .6rem;font-size:.9rem;margin:0;min-height:36px;}
 #pq-papel{width:110px;text-transform:uppercase;}
@@ -158,18 +159,23 @@
   <!-- Pesquisar o código: papel → vencimento → tipo -->
   <div id="bo-pesq" style="display:none;">
     <div class="bo-pesq-campos">
-      <label>1. Papel<input id="pq-papel" type="text" maxlength="8" placeholder="BOVA11" autocomplete="off"
+      <label>1. Papel<select id="pq-lista" onchange="pqPapelLista()"{% if not liquidez %} style="display:none;"{% endif %}>
+          <option value="">escolha…</option>
+          {% for t in liquidez %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+          <option value="_outro">Outro papel…</option>
+        </select></label>
+      <label id="pq-outro"{% if liquidez %} style="display:none;"{% endif %}>Outro papel<input id="pq-papel" type="text" maxlength="8" placeholder="Ex.: BOVA11" autocomplete="off"
              oninput="this.value=this.value.toUpperCase()" onchange="pqCarrega()" onkeydown="if(event.key==='Enter'){event.preventDefault();pqCarrega();}"></label>
-      <label>2. Vencimento<select id="pq-venc" onchange="pqRender()" disabled><option>informe o papel</option></select></label>
+      <label>2. Vencimento<select id="pq-venc" onchange="pqCarregaOI();pqRender()" disabled><option>informe o papel</option></select></label>
       <div class="bo-tipo-bloco"><span>3. Tipo</span>
         <div class="bo-tipo" role="group" aria-label="Tipo da opção">
           <button type="button" data-t="call" onclick="pqTipo('call')" aria-pressed="false">CALL</button>
           <button type="button" data-t="put" onclick="pqTipo('put')" aria-pressed="false">PUT</button>
         </div></div>
     </div>
-    <div id="pq-info" aria-live="polite">Informe o papel e pressione Enter.</div>
+    <div id="pq-info" aria-live="polite">Escolha o papel na lista com liquidez, ou "Outro papel…".</div>
     <div class="bo-pesq-rolagem"><table id="bo-pesq-tab" class="no-datatable" style="display:none;">
-      <thead><tr><th>Código</th><th>Strike</th><th>Teórico</th><th>Último</th><th>Ask</th><th>Bid</th><th>Mid</th></tr></thead>
+      <thead><tr><th>Código</th><th>Strike</th><th>Teórico</th><th>Último</th><th>Ask</th><th>Bid</th><th>Mid</th><th title="Volume financeiro negociado no pregão (R$)">Vol. fin.</th><th title="Contratos em aberto (B3, via brapi)">Contr. abertos</th></tr></thead>
       <tbody></tbody>
     </table></div>
   </div>
@@ -321,13 +327,32 @@ function buscar(){
 }
 
 /* ── Pesquisar o código: papel → vencimento → tipo ── */
-var PQ = { cad: null, papel: '', tipo: 'call', req: 0 };
+var PQ = { cad: null, papel: '', tipo: 'call', req: 0, oi: {} };
 function _pq(id){ return document.getElementById(id); }
 function pqAlterna(){
   var p = _pq('bo-pesq'), abrir = p.style.display === 'none';
   p.style.display = abrir ? 'block' : 'none';
   _pq('bo-lupa').setAttribute('aria-expanded', abrir ? 'true' : 'false');
-  if(abrir) _pq('pq-papel').focus();
+  if(abrir) (_pq('pq-lista').style.display === 'none' ? _pq('pq-papel') : _pq('pq-lista')).focus();
+}
+function pqPapelLista(){
+  var v = _pq('pq-lista').value, outro = v === '_outro';
+  _pq('pq-outro').style.display = outro ? '' : 'none';
+  if(outro){ _pq('pq-papel').value = ''; _pq('pq-papel').focus(); return; }
+  _pq('pq-papel').value = v;
+  pqCarrega();
+}
+// Contratos em aberto do vencimento escolhido (vem à parte; a lista aparece sem esperar)
+function pqCarregaOI(){
+  var j = PQ.cad, i = _pq('pq-venc').value;
+  if(!j || i === '') return;
+  var exp = j.expirations[+i].exp, chave = PQ.papel + '|' + exp;
+  if(PQ.oi[chave]) return;
+  PQ.oi[chave] = { carregando: true };
+  fetch('/api/busca-opcao-oi/' + encodeURIComponent(PQ.papel) + '?exp=' + exp)
+    .then(function(r){ return r.json().then(function(d){ if(!r.ok || d.error) throw new Error(d.error || 'erro'); return d; }); })
+    .then(function(d){ PQ.oi[chave] = d; pqRender(true); })
+    .catch(function(){ PQ.oi[chave] = { falhou: true }; pqRender(true); });
 }
 function pqCarrega(){
   var papel = _pq('pq-papel').value.trim().toUpperCase();
@@ -370,7 +395,7 @@ function pqTipo(t){
   });
   pqRender();
 }
-function pqRender(){
+function pqRender(semRolar){
   var j = PQ.cad, tab = _pq('bo-pesq-tab'), info = _pq('pq-info');
   if(!j) return;
   var i = _pq('pq-venc').value;
@@ -385,18 +410,27 @@ function pqRender(){
   function esc(x){ return String(x).replace(/[^A-Za-z0-9]/g, ''); }
   var atm = -1, menor = Infinity;
   if(j.spot) linhas.forEach(function(o, k){ var d = Math.abs(o.strike - j.spot); if(d < menor){ menor = d; atm = k; } });
+  var pos = PQ.oi[PQ.papel + '|' + j.expirations[+i].exp] || {};
+  function curto(x){
+    if(!(x > 0)) return '—';
+    var n = function(y, d){ return y.toLocaleString('pt-BR',{maximumFractionDigits:d}); };
+    return x >= 1e6 ? n(x / 1e6, 1) + ' mi' : x >= 1e4 ? n(x / 1e3, 0) + ' mil' : n(x, 0);
+  }
   tab.querySelector('tbody').innerHTML = linhas.map(function(o, k){
     var mid = (o.bid > 0 && o.ask > 0) ? (o.bid + o.ask) / 2 : 0;
     return '<tr tabindex="0" data-cod="' + esc(o.symbol) + '"' + (k === atm ? ' class="atm" title="Strike mais próximo da cotação"' : '') + '>'
       + '<td class="cod">' + esc(o.symbol) + '</td><td>' + v(o.strike) + '</td><td>' + v(o.teorico) + '</td><td>' + v(o.close)
-      + '</td><td>' + v(o.ask) + '</td><td>' + v(o.bid) + '</td><td>' + v(mid) + '</td></tr>';
+      + '</td><td>' + v(o.ask) + '</td><td>' + v(o.bid) + '</td><td>' + v(mid) + '</td><td>' + curto(o.vol_fin)
+      + '</td><td>' + (pos.carregando ? '…' : curto(pos.oi && pos.oi[o.symbol])) + '</td></tr>';
   }).join('');
   tab.style.display = linhas.length ? '' : 'none';
   info.textContent = linhas.length
     ? PQ.papel + (j.spot ? ' a R$ ' + v(j.spot) : '') + ' · ' + linhas.length + ' séries · fonte ' + j._fonte
-      + (j.market_open === false ? ' · pregão fechado: bid/ask podem estar vazios ou antigos' : '') + ' · toque na linha para abrir a opção.'
+      + (j.market_open === false ? ' · pregão fechado: bid/ask podem estar vazios ou antigos' : '')
+      + (pos.data ? ' · contratos abertos de ' + String(pos.data).slice(0,10).split('-').reverse().join('/') : pos.falhou ? ' · contratos abertos indisponíveis' : '')
+      + ' · toque na linha para abrir a opção.'
     : 'Sem séries desse tipo nesse vencimento.';
-  if(atm >= 0){
+  if(atm >= 0 && semRolar !== true){
     var tr = tab.querySelectorAll('tbody tr')[atm], box = tab.parentNode;
     box.scrollTop = Math.max(0, tr.offsetTop - box.clientHeight / 2);
   }

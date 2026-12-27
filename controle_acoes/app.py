@@ -3559,7 +3559,34 @@ def _hv_fallback(underlying):
 @login_required
 def busca_opcao():
     """Busca detalhada de uma opção via OpLab."""
-    return render_template('busca_opcao.html')
+    return render_template('busca_opcao.html',
+                           liquidez=_sugestoes_liquidez(current_user.id))     # lista "Com liquidez"
+
+
+@app.route('/api/busca-opcao-oi/<ticker>')
+@login_required
+def api_busca_opcao_oi(ticker):
+    """Contratos em aberto por série (BRAPI /positions) de um ativo num vencimento,
+    para a pesquisa de código da Busca de Opção — a cadeia da OpLab não traz esse número."""
+    t = ticker.strip().upper()
+    exp = (request.args.get('exp') or '').strip()
+    try:
+        datetime.strptime(exp, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'error': 'Informe o vencimento.'}), 400
+    par = {'underlying': t, 'expirationDate': exp}
+    pos, err = _brapi_opt_get('/positions', par, current_user.id, timeout=12)
+    if err:
+        return jsonify({'error': err}), 502
+    # Sem data a BRAPI omite séries paradas há dias: repete com a data real das posições.
+    data_ref = _oi_data_real(pos)
+    if data_ref:
+        pos2, _e2 = _brapi_opt_get('/positions', dict(par, date=data_ref), current_user.id, timeout=12)
+        if (pos2 or {}).get('positions'):
+            pos = pos2
+    return jsonify({'data': data_ref,
+                    'oi': {(o.get('symbol') or '').upper(): o.get('openInterest') or 0
+                           for o in _oi_vigentes(pos, data_ref)}})
 
 
 @app.route('/api/busca-opcao/<ticker>')

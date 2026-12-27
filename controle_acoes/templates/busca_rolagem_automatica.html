@@ -1726,6 +1726,23 @@ window.brSalvarProducao = function () {
     if (falta.length) alert('⚠️ ' + falta.length + ' perna(s) não estão entre as posições abertas e não foram adicionadas.');
 })();
 
+// Pré-preenchimento vindo da Simulação de Opções (botão 🔁 Rolagem): ?sim=TICKER:LADO:QTD:PREMIO:TIPO:STRIKE:VENC,…&und=ATIVO
+// Entram como ticker manual: não são posições da carteira (a busca confere tipo, strike e vencimento na cadeia).
+(function () {
+    var q = new URLSearchParams(window.location.search), lista = q.get('sim');
+    if (!lista) return;
+    var und = (q.get('und') || '').toUpperCase();
+    lista.split(',').forEach(function (ref) {
+        var c = ref.split(':');
+        if (!/^[A-Z0-9]+$/.test(c[0] || '')) return;
+        BR_INPUTS.push({ origem: 'manual', ticker: c[0], side: c[1] === 'BUY' ? 'BUY' : 'SELL',
+                         qty: parseInt(c[2], 10) || 100, avg_price: parseFloat(c[3]) || 0,
+                         opt_type: c[4] === 'PUT' ? 'PUT' : 'CALL', strike: parseFloat(c[5]) || 0,
+                         exp: c[6] || '', underlying: und });
+    });
+    if (window.history && history.replaceState) history.replaceState(null, '', window.location.pathname);
+})();
+
 brRenderInputs();
 })();
 </script>

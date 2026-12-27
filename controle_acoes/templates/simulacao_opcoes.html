@@ -18,6 +18,19 @@
     background: var(--card-bg); color: var(--text-primary);
     border: 1px solid var(--border-color); border-radius: 4px; padding: .25rem .4rem;
 }
+/* ── Modal de rolagem ── */
+#sim-rol-modal { display:none; position:fixed; inset:0; z-index:19050; background:rgba(0,0,0,.75); align-items:center; justify-content:center; padding:1rem; }
+.sim-rol-caixa { background:var(--card-bg,#1e293b); border:1px solid var(--border-color); border-radius:10px; width:min(96vw,560px); max-height:88vh; display:flex; flex-direction:column; }
+.sim-rol-topo, .sim-rol-pe { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.7rem 1.1rem; }
+.sim-rol-topo { border-bottom:1px solid var(--border-color); }
+.sim-rol-pe { border-top:1px solid var(--border-color); }
+.sim-rol-x { background:none; border:none; font-size:1.4rem; color:var(--text-secondary); cursor:pointer; line-height:1; }
+.sim-rol-item { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; padding:.45rem .3rem; cursor:pointer; border-bottom:1px solid rgba(148,163,184,.12); margin:0; }
+.sim-rol-item input { width:auto !important; height:auto !important; margin:0; }
+.sim-rol-tag { font-size:.72rem; font-weight:700; padding:.1rem .4rem; border-radius:4px; }
+.sim-rol-tag.c { background:rgba(34,197,94,.15); color:#22c55e; }
+.sim-rol-tag.v { background:rgba(239,68,68,.15); color:#ef4444; }
+.sim-rol-det { color:var(--text-secondary); font-size:.82rem; }
 /* ── Lista de simulações salvas ── */
 .sim-panel-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem; }
 .sim-panel-title {
@@ -581,6 +594,8 @@
                     title="Abre esta estrutura (como está na tela, mesmo sem salvar) no SimFlex: curvas, gregas e probabilidades">🧩 Abrir no SimFlex</button>
             <button type="button" class="btn btn-sm btn-azul" onclick="abrirEmPagina('/simulador-estudo')"
                     title="Salva e abre esta estrutura no Simulador de Estudo (busca por ticker, gregas e papel de hedge)">🔬 Abrir no Estudo</button>
+            <button type="button" class="btn btn-sm btn-azul" onclick="simRolAbre()"
+                    title="Escolher a(s) perna(s) e simular a rolagem na Busca de Rolagem Automática">🔁 Rolagem</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-pnt-sim" onclick="exportarPntSim(this)"
                     title="Copia tickers, C/V, quantidades e o spread da montagem para armar a estratégia (Pnt)">📋 Exportar Pnt</button>
             <button type="submit" class="btn btn-primary btn-sm">💾 Salvar</button>
@@ -594,6 +609,30 @@
         </div>
 
     </form>
+
+    {# ── Rolagem: escolha da(s) perna(s) ── #}
+    <div id="sim-rol-modal" onclick="if(event.target===this)simRolFecha()">
+        <div class="sim-rol-caixa">
+            <div class="sim-rol-topo">
+                <h5 style="margin:0;">🔁 Rolagem — escolha a(s) perna(s)</h5>
+                <button type="button" class="sim-rol-x" onclick="simRolFecha()" aria-label="Fechar">&times;</button>
+            </div>
+            <div style="overflow-y:auto; padding:.7rem 1.1rem;">
+                <div id="sim-rol-lista"></div>
+                <div style="font-size:.78rem; color:var(--text-secondary); margin-top:.6rem;">
+                    As pernas marcadas vão para a Busca de Rolagem Automática; lá escolha os critérios e clique em
+                    <em>Buscar alternativas</em>. Nada é gravado na carteira.
+                </div>
+            </div>
+            <div class="sim-rol-pe">
+                <a href="#" onclick="simRolTodas(); return false;" style="font-size:.8rem;">marcar todas</a>
+                <div style="display:flex; gap:.5rem;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="simRolFecha()">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="simRolIr()">🔁 Rolagem</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     {# Métricas #}
     <div id="metrics">
@@ -2239,6 +2278,47 @@ function exportarPntSim(btn) {
     PntBoca.montagem({ titulo: '📋 Exportar Pnt — ' + (nome || 'simulação'), pernas: pernas,
                        lucroMax: PntBoca.lerBRL('m-gain', false), perdaMax: PntBoca.lerBRL('m-loss', true),
                        txtLucro: txt('m-gain'), txtPerda: txt('m-loss') });
+}
+
+// ── Rolagem: escolhe a(s) perna(s) e abre a Busca de Rolagem Automática (mesmo atalho do Payoff) ──
+// As pernas vão como estão na tela (mesmo sem salvar), como "ticker manual": a busca não grava nada na carteira.
+var SIM_ROL = [];
+function simRolAbre() {
+    SIM_ROL = [];
+    document.querySelectorAll('#legs-body .leg-row').forEach(function (row) {
+        var on = row.querySelector('.leg-on'); if (on && !on.checked) return;
+        var tp = row.querySelector('[name=leg_type]').value;
+        var tk = (row.querySelector('[name=leg_ticker]').value || '').trim().toUpperCase();
+        if (tp === 'STOCK' || !/^[A-Z0-9]+$/.test(tk)) return;
+        SIM_ROL.push({ tk: tk, tp: tp, side: row.querySelector('[name=leg_side]').value,
+                       qty: parseInt(row.querySelector('[name=leg_qty]').value, 10) || 100,
+                       premio: parseVal(row.querySelector('[name=leg_premium]').value),
+                       k: parseVal(row.querySelector('[name=leg_strike]').value),
+                       exp: (row.querySelector('[name=leg_exp]') || {}).value || '' });
+    });
+    if (!SIM_ROL.length) { alert('Preencha o ticker de ao menos uma perna de opção para rolar.'); return; }
+    document.getElementById('sim-rol-lista').innerHTML = SIM_ROL.map(function (l, i) {
+        var v = l.side === 'SELL';
+        return '<label class="sim-rol-item"><input type="checkbox" class="sim-rol-chk" value="' + i + '"'
+             + (SIM_ROL.length === 1 ? ' checked' : '') + '>'
+             + '<span class="sim-rol-tag ' + (v ? 'v' : 'c') + '">' + (v ? 'V' : 'C') + '</span>'
+             + '<strong>' + l.tk + '</strong><span class="sim-rol-det">' + l.tp
+             + (l.k ? ' · K ' + l.k.toFixed(2).replace('.', ',') : '') + ' · ' + l.qty + 'x'
+             + (l.exp ? ' · ' + l.exp.split('-').reverse().join('/') : '') + '</span></label>';
+    }).join('');
+    document.getElementById('sim-rol-modal').style.display = 'flex';
+}
+function simRolFecha() { document.getElementById('sim-rol-modal').style.display = 'none'; }
+function simRolTodas() { document.querySelectorAll('.sim-rol-chk').forEach(function (c) { c.checked = true; }); }
+function simRolIr() {
+    var sel = Array.prototype.filter.call(document.querySelectorAll('.sim-rol-chk'), function (c) { return c.checked; })
+        .map(function (c) { var l = SIM_ROL[+c.value];
+            return [l.tk, l.side, l.qty, l.premio, l.tp, l.k, l.exp].join(':'); });
+    if (!sel.length) { alert('Marque ao menos uma perna para simular a rolagem.'); return; }
+    var und = (((document.querySelector('[name=underlying]') || {}).value) || '').trim().toUpperCase();
+    simRolFecha();
+    window.open('{{ url_for("busca_rolagem_automatica") }}?sim=' + encodeURIComponent(sel.join(','))
+                + '&und=' + encodeURIComponent(und), '_blank');
 }
 
 // Abre a estrutura (como está na tela, mesmo sem salvar) no SimFlex, em nova aba.

@@ -70,6 +70,30 @@
 .sim-met .lbl { font-size:.72rem; color:var(--text-secondary); display:block; }
 .sim-met .val { font-size:1rem; font-weight:700; }
 
+/* ── Tabela de cálculo da estrutura ─────────────────────────────── */
+.re-titulo { margin:1rem 0 .4rem; font-weight:700; }
+.re-tab { width:100%; border-collapse:collapse; font-size:.82rem; }
+.re-tab th, .re-tab td { border:1px solid var(--border-color); padding:.4rem .65rem; vertical-align:middle;
+    white-space:normal !important; text-align:left !important; }
+.re-tab .re-conta { text-align:right !important; }
+.re-tab thead th { color:var(--text-secondary); font-size:.72rem; text-transform:uppercase; background:var(--hover-bg); }
+.re-tab tbody th { font-weight:700; white-space:nowrap; }
+.re-tab .re-conta { font-variant-numeric:tabular-nums; }
+.re-tab .re-res { text-align:right !important; font-weight:700; white-space:nowrap !important; }
+.re-tab .re-res.positive { color:var(--success-color); }
+.re-tab .re-res.negative { color:var(--danger-color, #f87171); }
+.re-nota { font-size:.74rem; color:var(--text-secondary); margin:.35rem 0 0; }
+@media (max-width: 768px) {
+    .re-tab, .re-tab tbody, .re-tab tr, .re-tab th, .re-tab td { display:block; width:auto; }
+    .re-tab thead { display:none; }
+    .re-tab tr { border:1px solid var(--border-color); border-radius:8px; margin-bottom:.5rem; overflow:hidden; }
+    .re-tab th, .re-tab td { border:0; padding:.2rem .65rem; }
+    .re-tab .re-conta, .re-tab .re-res { text-align:left !important; }
+    .re-tab tbody th { background:var(--hover-bg); padding:.4rem .65rem; }
+    .re-tab td[data-rot]::before { content:attr(data-rot) ": "; color:var(--text-secondary); font-weight:400; font-size:.72rem; }
+    .re-tab .re-res { padding-bottom:.4rem; font-size:.95rem; }
+}
+
 #payoff-canvas { display:block; width:100%; }
 #chart-wrap {
     position:relative; width:100%; background:var(--hover-bg);
@@ -252,7 +276,7 @@
     <div class="sim-met"><span class="lbl">Custo de saída</span><span class="val" id="m-sai">—</span></div>
     <div class="sim-met" id="m-margem-box"><span class="lbl" title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. É uma estimativa — a corretora/B3 define a margem real.">Margem estimada</span><span class="val" id="m-margem">—</span></div>
     <div class="sim-met"><span class="lbl" title="Delta líquido da estrutura hoje, no preço atual do ativo — soma de delta(Black-Scholes) × quantidade × sinal C/V de cada perna (1.0 por ação na perna de Ativo). Mede a quantas ações a posição equivale no preço atual.">Delta estrutural</span><span class="val" id="m-delta-estrutural">—</span></div>
-    <div class="sim-met"><span class="lbl" title="Diferença entre o delta estrutural hoje e o delta estrutural no vencimento mais curto (só valor intrínseco) — mostra como a exposição da estrutura muda conforme o tempo passa até lá.">Delta de transição</span><span class="val" id="m-delta-transicao">—</span></div>
+    <div class="sim-met"><span class="lbl" title="Diferença entre o delta estrutural hoje e o delta estrutural no vencimento mais curto (pernas que vencem nele só com valor intrínseco; as mais longas com o prazo que sobra) — mostra como a exposição da estrutura muda conforme o tempo passa até lá.">Delta de transição</span><span class="val" id="m-delta-transicao">—</span></div>
     <div class="sim-met"><span class="lbl">Vencimento mais curto</span><span class="val" id="m-dte">—</span></div>
   </div>
 
@@ -266,6 +290,8 @@
     Roda: zoom no X (preço) · arraste: mover no X · Shift+roda: zoom no Y (R$) · Shift+arraste: mover no Y · duplo clique: resetar.
     O gráfico mostra o payoff no vencimento mais curto.
   </p>
+
+  <div id="sim-resumo" aria-live="polite"></div>
 
   <!-- Gráfico do ativo (MyChart) com breakevens, aberto sob demanda -->
   <div id="simu-ativo-graf"></div>
@@ -344,6 +370,7 @@
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/resumo_estrutura.js') }}?v=1"></script>
 <script>
 AtivoGraf.mount(document.getElementById('simu-ativo-graf'), {
     ticker: function () { return (document.getElementById('sim-ativo') || {}).value || ''; },
@@ -1079,6 +1106,7 @@ function desenha(legs) {
         ['m-net','m-gain','m-gain-pct','m-gain-selic','m-loss','m-be','m-pop','m-delta-estrutural','m-delta-transicao','m-margem'].forEach(function (id) {
             document.getElementById(id).textContent = '—';
         });
+        ResumoEstrutura.renderizar(document.getElementById('sim-resumo'), null);
         document.getElementById('sim-aviso').style.display = 'none';
         if (window.AtivoGraf) AtivoGraf.update({ bes: [] });
         return;
@@ -1222,12 +1250,18 @@ function desenha(legs) {
     var netEl = document.getElementById('m-net');
     netEl.textContent = fmtBRL(net) + (net >= 0 ? ' (crédito)' : ' (débito)');
     netEl.className = 'val ' + (net >= 0 ? 'positive' : 'negative');
-    document.getElementById('m-gain').textContent = maxGain > 1e7 ? '∞' : fmtBRL(maxGain);
+    var resumo = ResumoEstrutura.calcular(uteis, net,
+        function (S) { return payoffAt(S, uteis, multiExp, refDateStr); }, stockRef, multiExp);
+    ResumoEstrutura.renderizar(document.getElementById('sim-resumo'), resumo);
+    var lucroMax = resumo.ganhoIlimitado ? Infinity : resumo.ganhoMax;
+    var prejMax = resumo.perdaIlimitada ? -Infinity : resumo.perdaMax;
+    document.getElementById('m-gain').textContent = lucroMax === Infinity ? '∞'
+        : (lucroMax < 0 ? '-' : '') + fmtBRL(lucroMax);
     // Sinal explícito só quando há perda de fato — uma estrutura que não
     // perde (piso positivo) não pode aparecer como negativa.
     document.getElementById('m-loss').textContent =
-        maxLoss < -1e7 ? '-∞' : (maxLoss < 0 ? '-' : '') + fmtBRL(maxLoss);
-    document.getElementById('m-be').textContent = bes.length ? bes.map(fmtBRL).join(' / ') : '—';
+        prejMax === -Infinity ? '-∞' : (prejMax < -0.005 ? '-' : '') + fmtBRL(prejMax);
+    document.getElementById('m-be').textContent = resumo.bes.length ? resumo.bes.map(fmtBRL).join(' / ') : '—';
 
     // Lucro máximo em % sobre o valor investido (custo de saída — o
     // desembolso das pernas compradas) e o quanto isso representa frente
@@ -1240,12 +1274,12 @@ function desenha(legs) {
         var custoSaida = uteis.reduce(function (acc, l) {
             return acc + (l.side === 'BUY' ? l.qty * l.premium : 0);
         }, 0);
-        if (custoSaida <= 0 || maxGain > 1e7 || !refDateStr) {
+        if (custoSaida <= 0 || lucroMax === Infinity || !refDateStr) {
             pctEl.textContent = '—'; pctEl.className = 'val';
             selicEl.textContent = '—'; selicEl.className = 'val';
             return;
         }
-        var pctGain = maxGain / custoSaida * 100;
+        var pctGain = lucroMax / custoSaida * 100;
         pctEl.textContent = fmtNum(pctGain, 1) + '%';
         pctEl.className = 'val ' + (pctGain >= 0 ? 'positive' : 'negative');
 
@@ -1319,7 +1353,11 @@ function desenha(legs) {
             return d != null ? Math.max(d, 0) / 365.25 : 0;
         }
         var deltaHoje = deltaEstrutural(uteis, stockRef, Thoje);
-        var deltaVenc = deltaEstrutural(uteis, stockRef, function () { return 0; });
+        // No vencimento mais curto, as pernas mais longas ainda têm prazo
+        var deltaVenc = deltaEstrutural(uteis, stockRef, function (exp) {
+            if (!exp || !refDateStr || exp <= refDateStr) return 0;
+            return (new Date(exp) - new Date(refDateStr)) / (365.25 * 86400000);
+        });
         estEl.textContent = fmtNum(deltaHoje, 0);
         estEl.className = 'val ' + (deltaHoje >= 0 ? 'positive' : 'negative');
         var transicao = deltaHoje - deltaVenc;

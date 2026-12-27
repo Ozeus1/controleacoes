@@ -1668,7 +1668,11 @@ function desenha(legs) {
             return d != null ? Math.max(d, 0) / 365.25 : 0;
         }
         var deltaHoje = deltaEstrutural(uteis, stockRef, Thoje);
-        var deltaVenc = deltaEstrutural(uteis, stockRef, function () { return 0; });
+        // No vencimento mais curto, as pernas mais longas ainda têm prazo
+        var deltaVenc = deltaEstrutural(uteis, stockRef, function (exp) {
+            if (!exp || !refDateStr || exp <= refDateStr) return 0;
+            return (new Date(exp) - new Date(refDateStr)) / (365.25 * 86400000);
+        });
         estEl.textContent = fmtNum(deltaHoje, 0);
         estEl.className = 'val ' + (deltaHoje >= 0 ? 'positive' : 'negative');
         var transicao = deltaHoje - deltaVenc;

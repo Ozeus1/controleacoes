@@ -13,35 +13,40 @@
 #bo-btn{background:#7c3aed;border:0;border-radius:7px;color:#fff;
   padding:.43rem 1.1rem;font-size:.92rem;cursor:pointer;font-weight:600;}
 #bo-btn:hover{background:#6d28d9;}
-#bo-rtd-btn{background:#0369a1;border:0;border-radius:7px;color:#fff;
-  padding:.43rem .95rem;font-size:.85rem;cursor:pointer;font-weight:600;}
-#bo-rtd-btn:hover{background:#075985;}
+#bo-lupa{background:#0369a1;border:0;border-radius:7px;color:#fff;padding:.43rem .7rem;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:36px;}
+#bo-lupa:hover,#bo-lupa[aria-expanded="true"]{background:#075985;}
+#bo-lupa:focus-visible,.bo-tipo button:focus-visible,#bo-pesq-tab tr:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}
 #bo-loading{display:none;color:#94a3b8;font-size:.85rem;}
 #bo-error{display:none;color:#f87171;font-size:.88rem;background:rgba(248,113,113,.08);
   border-left:3px solid #f87171;padding:.5rem .9rem;border-radius:4px;margin-bottom:.8rem;}
 
-/* painel RTD */
-#rtd-panel{background:#1e293b;border:1px solid #334155;border-radius:9px;
-  padding:.9rem 1rem;margin-bottom:1rem;display:none;}
-#rtd-panel h3{margin:0 0 .5rem 0;font-size:.88rem;font-weight:700;color:#f1f5f9;}
-.rtd-btn-row{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem;}
-.rtd-action-btn{background:#334155;border:1px solid #475569;border-radius:5px;
-  color:#e2e8f0;font-size:.8rem;padding:.28rem .75rem;cursor:pointer;white-space:nowrap;}
-.rtd-action-btn:hover{background:#475569;}
-.rtd-action-link{background:#334155;border:1px solid #475569;border-radius:5px;
-  color:#e2e8f0;font-size:.8rem;padding:.28rem .75rem;text-decoration:none;
-  display:inline-block;white-space:nowrap;}
-.rtd-action-link:hover{background:#475569;}
-#rtd-count{font-size:.76rem;color:#94a3b8;}
-#rtd-map-text{background:#0f172a;border:1px solid #334155;border-radius:6px;
-  padding:.6rem;font-size:.66rem;color:#94a3b8;overflow:auto;
-  white-space:pre;max-height:240px;display:block;width:100%;box-sizing:border-box;}
-.rtd-searched-list{display:flex;flex-wrap:wrap;gap:.3rem;}
-.rtd-searched-chip{display:inline-flex;align-items:center;gap:.2rem;
-  background:#0c4a6e;border:1px solid #0369a1;border-radius:5px;
-  padding:.12rem .4rem;font-size:.73rem;color:#bae6fd;}
-.rtd-searched-chip button{background:none;border:none;color:#f87171;
-  cursor:pointer;font-size:.78rem;line-height:1;padding:0;}
+/* pesquisa do código (papel → vencimento → tipo) */
+#bo-pesq{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:.8rem .9rem;margin-bottom:1rem;}
+.bo-pesq-campos{display:flex;flex-wrap:wrap;gap:.7rem;align-items:flex-end;}
+.bo-pesq-campos label,.bo-pesq-campos .bo-tipo-bloco{display:flex;flex-direction:column;gap:.2rem;font-size:.72rem;color:#94a3b8;font-weight:600;margin:0;}
+.bo-pesq-campos input,.bo-pesq-campos select{background:#0f172a;border:1px solid #334155;color:#f1f5f9;border-radius:6px;
+  padding:.35rem .6rem;font-size:.9rem;margin:0;min-height:36px;}
+#pq-papel{width:110px;text-transform:uppercase;}
+#pq-venc{min-width:190px;}
+.bo-tipo{display:inline-flex;border:1px solid #334155;border-radius:6px;overflow:hidden;}
+.bo-tipo button{background:#0f172a;border:0;color:#94a3b8;font-weight:700;font-size:.85rem;padding:.35rem .9rem;min-height:34px;cursor:pointer;margin:0;}
+.bo-tipo button.on[data-t="call"]{background:rgba(52,211,153,.18);color:#34d399;}
+.bo-tipo button.on[data-t="put"]{background:rgba(248,113,113,.18);color:#f87171;}
+#pq-info{font-size:.76rem;color:#94a3b8;margin:.5rem 0 .3rem;}
+.bo-pesq-rolagem{max-height:380px;overflow:auto;}
+#bo-pesq-tab{width:100%;min-width:0 !important;border-collapse:collapse;font-size:.82rem;color:#f1f5f9;}
+#bo-pesq-tab th,#bo-pesq-tab td{padding:.35rem .5rem !important;text-align:right;white-space:nowrap;}
+#bo-pesq-tab th::before,#bo-pesq-tab th::after{content:none !important;}
+#bo-pesq-tab th:first-child,#bo-pesq-tab td:first-child{text-align:left;}
+#bo-pesq-tab thead th{position:sticky;top:0;background:#1e293b;color:#94a3b8;font-size:.68rem;text-transform:uppercase;z-index:1;}
+#bo-pesq-tab tbody tr{cursor:pointer;border-top:1px solid rgba(148,163,184,.12);}
+#bo-pesq-tab tbody tr:hover td{background:rgba(96,165,250,.14);}
+#bo-pesq-tab tr.atm td{background:rgba(251,191,36,.12);}
+#bo-pesq-tab tbody td:first-child{background:#1e293b !important;color:#c4b5fd;font-weight:700;}
+#bo-pesq-tab thead th{background:#1e293b !important;color:#94a3b8;}
+#bo-pesq-tab tbody tr.atm td:first-child{background:#3a3a34 !important;}
+@media(max-width:440px){ #bo-pesq{padding:.6rem .4rem;} #bo-pesq-tab{font-size:.7rem !important;} #bo-pesq-tab th,#bo-pesq-tab td{padding:.45rem .14rem !important;letter-spacing:0;} #bo-pesq-tab thead th{font-size:.6rem !important;} }
 
 /* cabeçalho ficha */
 #bo-ficha{display:none;}
@@ -134,41 +139,39 @@
 {% block content %}
 <div id="bo-wrap">
   <div style="margin-bottom:.9rem;">
-    <h2 style="font-size:1.25rem;font-weight:700;color:#f1f5f9;margin:0 0 .15rem 0;">🔍 Busca de Opção</h2>
-    <p style="color:#94a3b8;font-size:.83rem;margin:0;">Busca via OpLab. A opção buscada é adicionada à lista RTD por 10 dias.</p>
+    <h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary,#f1f5f9);margin:0 0 .15rem 0;">🔍 Busca de Opção</h2>
+    <p style="color:#94a3b8;font-size:.83rem;margin:0;">Busca via OpLab. Não sabe o código? Use a lupa para pesquisar por papel, vencimento e tipo.</p>
   </div>
 
   <div id="bo-search">
     <input id="bo-ticker" type="text" placeholder="Ex: PETRH230" maxlength="12" autocomplete="off"
            oninput="this.value=this.value.toUpperCase()" onkeydown="if(event.key==='Enter')buscar()">
     <button id="bo-btn" onclick="buscar()">Buscar</button>
-    <button id="bo-rtd-btn" onclick="toggleRtdPanel()">📋 Lista RTD</button>
+    <button type="button" id="bo-lupa" onclick="pqAlterna()" aria-expanded="false" aria-controls="bo-pesq"
+            title="Pesquisar o código de uma opção" aria-label="Pesquisar o código de uma opção">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><line x1="16" y1="16" x2="21" y2="21"/></svg>
+    </button>
     <span id="bo-loading">⏳ Buscando…</span>
   </div>
   <div id="bo-error"></div>
 
-  <!-- Painel RTD -->
-  <div id="rtd-panel">
-    <h3>📄 RTD Export — RTDTrading</h3>
-    <div style="font-size:.78rem;color:#94a3b8;margin-bottom:.6rem;">
-      Fórmulas =RTD para colar no Excel/LibreOffice. Inclui ações, FIIs, subjacentes e opções ativas + buscadas (10 dias).
+  <!-- Pesquisar o código: papel → vencimento → tipo -->
+  <div id="bo-pesq" style="display:none;">
+    <div class="bo-pesq-campos">
+      <label>1. Papel<input id="pq-papel" type="text" maxlength="8" placeholder="BOVA11" autocomplete="off"
+             oninput="this.value=this.value.toUpperCase()" onchange="pqCarrega()" onkeydown="if(event.key==='Enter'){event.preventDefault();pqCarrega();}"></label>
+      <label>2. Vencimento<select id="pq-venc" onchange="pqRender()" disabled><option>informe o papel</option></select></label>
+      <div class="bo-tipo-bloco"><span>3. Tipo</span>
+        <div class="bo-tipo" role="group" aria-label="Tipo da opção">
+          <button type="button" data-t="call" onclick="pqTipo('call')" aria-pressed="false">CALL</button>
+          <button type="button" data-t="put" onclick="pqTipo('put')" aria-pressed="false">PUT</button>
+        </div></div>
     </div>
-    <div class="rtd-btn-row">
-      <button class="rtd-action-btn" onclick="rtdGerar()">🔄 Gerar</button>
-      <button class="rtd-action-btn" onclick="rtdCopiarTudo()">📋 Copiar tudo</button>
-      <a class="rtd-action-link" href="/download-rtd-tsv">💾 Salvar .txt/.tsv…</a>
-      <span id="rtd-count"></span>
-    </div>
-    <pre id="rtd-map-text">Clique em 🔄 Gerar para visualizar…</pre>
-    <div style="margin-top:.65rem;border-top:1px solid rgba(255,255,255,.05);padding-top:.55rem;">
-      <div style="font-size:.74rem;color:#94a3b8;margin-bottom:.35rem;">Opções buscadas (últimos 10 dias):</div>
-      <div class="rtd-searched-list" id="rtd-searched-list">
-        <span style="color:#64748b;font-size:.77rem;">Clique em Gerar para carregar…</span>
-      </div>
-    </div>
-    <div style="font-size:.69rem;color:#64748b;margin-top:.45rem;">
-      Cole na célula A1. Fórmulas <code>=RTD("RTDTrading.RTDServer";…)</code> preenchem quando RTDTrading estiver ativo.
-    </div>
+    <div id="pq-info" aria-live="polite">Informe o papel e pressione Enter.</div>
+    <div class="bo-pesq-rolagem"><table id="bo-pesq-tab" class="no-datatable" style="display:none;">
+      <thead><tr><th>Código</th><th>Strike</th><th>Teórico</th><th>Último</th><th>Ask</th><th>Bid</th><th>Mid</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
   </div>
 
   <!-- Ficha -->
@@ -313,67 +316,102 @@ function buscar(){
       _setLoading(false);
       if(!res.ok){ _setError(res.j.error || 'Erro desconhecido.'); return; }
       _render(res.j);
-      if(document.getElementById('rtd-panel').style.display !== 'none') rtdGerar();
     })
     .catch(function(e){ _setLoading(false); _setError('Erro: '+e.message); });
 }
 
-/* ── RTD ── */
-var _rtdContent = '', _rtdLoaded = false;
-function toggleRtdPanel(){
-  var p = document.getElementById('rtd-panel');
-  p.style.display = (p.style.display==='none'||p.style.display==='') ? 'block' : 'none';
+/* ── Pesquisar o código: papel → vencimento → tipo ── */
+var PQ = { cad: null, papel: '', tipo: 'call', req: 0 };
+function _pq(id){ return document.getElementById(id); }
+function pqAlterna(){
+  var p = _pq('bo-pesq'), abrir = p.style.display === 'none';
+  p.style.display = abrir ? 'block' : 'none';
+  _pq('bo-lupa').setAttribute('aria-expanded', abrir ? 'true' : 'false');
+  if(abrir) _pq('pq-papel').focus();
 }
-function rtdGerar(){
-  var pre = document.getElementById('rtd-map-text');
-  var cnt = document.getElementById('rtd-count');
-  pre.textContent = '⏳ Gerando…'; cnt.textContent = '';
-  fetch('/api/rtd-text')
-    .then(function(r){ return r.json(); })
-    .then(function(d){
-      _rtdContent = d.content || '';
-      pre.textContent = _rtdContent;
-      cnt.textContent = '✓ '+(d.count||0)+' ticker(s)';
-      _rtdLoaded = true;
-      fetch('/api/rtd-map')
-        .then(function(r2){ return r2.json(); })
-        .then(function(d2){ _renderSearched(d2.searched_options||[]); })
-        .catch(function(){});
+function pqCarrega(){
+  var papel = _pq('pq-papel').value.trim().toUpperCase();
+  if(!papel || (PQ.cad && PQ.papel === papel)) return;
+  var req = ++PQ.req, sel = _pq('pq-venc');
+  PQ.papel = papel; PQ.cad = null;
+  sel.disabled = true; sel.innerHTML = '<option>carregando…</option>';
+  _pq('bo-pesq-tab').style.display = 'none';
+  _pq('pq-info').textContent = '⏳ Buscando as opções de ' + papel + '…';
+  var url = '/api/cadeia/' + encodeURIComponent(papel) + '?n_meses=12&weekly=1&n=todos';
+  function pede(u){ return fetch(u).then(function(r){ return r.json().then(function(j){ if(!r.ok || j.error) throw new Error(j.error || 'erro na consulta'); return j; }); }); }
+  // OpLab fora do ar: tenta a BRAPI (só último negócio, sem book)
+  pede(url).then(function(j){ j._fonte = 'OpLab'; return j; })
+    .catch(function(erro){ return pede(url + '&source=brapi').then(function(j){ j._fonte = 'BRAPI (sem book)'; return j; }).catch(function(){ throw erro; }); })
+    .then(function(j){
+      if(req !== PQ.req) return;
+      var exps = (j.expirations || []).filter(function(e){ return (e.rows || []).length; });
+      if(!exps.length) throw new Error('Sem opções para ' + papel + '.');
+      j.expirations = exps; PQ.cad = j;
+      var hoje = new Date(); hoje.setHours(0,0,0,0);
+      sel.innerHTML = '<option value="">escolha…</option>' + exps.map(function(e, i){
+        var d = Math.round((new Date(e.exp + 'T00:00:00') - hoje) / 86400000);
+        return '<option value="' + i + '">' + e.exp.split('-').reverse().join('/') + ' (' + d + 'd)</option>';
+      }).join('');
+      sel.disabled = false;
+      pqRender(); sel.focus();
     })
-    .catch(function(e){ pre.textContent = 'Erro: '+e.message; });
-}
-function rtdCopiarTudo(){
-  if(!_rtdContent.trim()){ alert('Clique em 🔄 Gerar primeiro.'); return; }
-  navigator.clipboard.writeText(_rtdContent)
-    .then(function(){ alert('Copiado! Cole na célula A1 do Excel.'); })
-    .catch(function(){
-      var ta=document.createElement('textarea');
-      ta.value=_rtdContent; document.body.appendChild(ta);
-      ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-      alert('Copiado!');
+    .catch(function(e){
+      if(req !== PQ.req) return;
+      PQ.papel = '';
+      sel.innerHTML = '<option>informe o papel</option>';
+      _pq('pq-info').textContent = '⚠️ ' + e.message;
     });
 }
-function _renderSearched(list){
-  var ct = document.getElementById('rtd-searched-list');
-  if(!list||!list.length){
-    ct.innerHTML='<span style="color:#64748b;font-size:.77rem">Nenhuma opção buscada nos últimos 10 dias.</span>';
+function pqTipo(t){
+  PQ.tipo = t; PQ.tipoOk = true;
+  Array.prototype.forEach.call(document.querySelectorAll('.bo-tipo button'), function(b){
+    var on = b.getAttribute('data-t') === t;
+    b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  pqRender();
+}
+function pqRender(){
+  var j = PQ.cad, tab = _pq('bo-pesq-tab'), info = _pq('pq-info');
+  if(!j) return;
+  var i = _pq('pq-venc').value;
+  if(i === '' || !PQ.tipoOk){
+    tab.style.display = 'none';
+    info.textContent = i === '' ? 'Escolha o vencimento.' : 'Escolha CALL ou PUT.';
     return;
   }
-  ct.innerHTML='';
-  list.forEach(function(s){
-    var chip=document.createElement('span');
-    chip.className='rtd-searched-chip';
-    chip.innerHTML='<span>'+s.ticker+'</span>'
-      +'<span style="opacity:.6;font-size:.7rem;margin-left:.2rem">('+s.expires_in+'d)</span>'
-      +'<button title="Remover" onclick="removeSearched(\''+s.ticker+'\')">×</button>';
-    ct.appendChild(chip);
-  });
+  var linhas = j.expirations[+i].rows.filter(function(r){ return r[PQ.tipo]; })
+    .map(function(r){ return Object.assign({ strike: r.strike }, r[PQ.tipo]); });
+  function v(x){ return x > 0 ? Number(x).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'; }
+  function esc(x){ return String(x).replace(/[^A-Za-z0-9]/g, ''); }
+  var atm = -1, menor = Infinity;
+  if(j.spot) linhas.forEach(function(o, k){ var d = Math.abs(o.strike - j.spot); if(d < menor){ menor = d; atm = k; } });
+  tab.querySelector('tbody').innerHTML = linhas.map(function(o, k){
+    var mid = (o.bid > 0 && o.ask > 0) ? (o.bid + o.ask) / 2 : 0;
+    return '<tr tabindex="0" data-cod="' + esc(o.symbol) + '"' + (k === atm ? ' class="atm" title="Strike mais próximo da cotação"' : '') + '>'
+      + '<td class="cod">' + esc(o.symbol) + '</td><td>' + v(o.strike) + '</td><td>' + v(o.teorico) + '</td><td>' + v(o.close)
+      + '</td><td>' + v(o.ask) + '</td><td>' + v(o.bid) + '</td><td>' + v(mid) + '</td></tr>';
+  }).join('');
+  tab.style.display = linhas.length ? '' : 'none';
+  info.textContent = linhas.length
+    ? PQ.papel + (j.spot ? ' a R$ ' + v(j.spot) : '') + ' · ' + linhas.length + ' séries · fonte ' + j._fonte
+      + (j.market_open === false ? ' · pregão fechado: bid/ask podem estar vazios ou antigos' : '') + ' · toque na linha para abrir a opção.'
+    : 'Sem séries desse tipo nesse vencimento.';
+  if(atm >= 0){
+    var tr = tab.querySelectorAll('tbody tr')[atm], box = tab.parentNode;
+    box.scrollTop = Math.max(0, tr.offsetTop - box.clientHeight / 2);
+  }
 }
-function removeSearched(ticker){
-  fetch('/api/rtd-map/searched/delete/'+ticker,{method:'POST',
-    headers:{'X-CSRFToken':document.querySelector('meta[name=csrf-token]')?.content||''}})
-  .then(function(){ rtdGerar(); }).catch(function(){});
+function pqEscolhe(tr){
+  if(!tr || !tr.getAttribute('data-cod')) return;
+  _pq('bo-ticker').value = tr.getAttribute('data-cod');
+  pqAlterna();
+  buscar();
 }
+document.addEventListener('DOMContentLoaded', function(){
+  var tab = _pq('bo-pesq-tab');
+  tab.addEventListener('click', function(e){ pqEscolhe(e.target.closest('tbody tr')); });
+  tab.addEventListener('keydown', function(e){ if(e.key === 'Enter') pqEscolhe(e.target.closest('tbody tr')); });
+});
 
 /* ── Gerar Pnt ──
    Linha do Basket do Robô Direcional (Iceberg / Price hunter), 7 colunas separadas por TAB, como no plano em 2 ordens

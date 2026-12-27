@@ -2,7 +2,13 @@
 {% block extra_scripts %}
 <style>
 /* ── Tabela de pernas ── */
-#legs-table { width: 100%; border-collapse: collapse; font-size: .87rem; }
+/* Anula as regras das tabelas grandes do style.css (largura minima, celula larga, a direita, 1a coluna fixa) */
+#legs-table { width: 100%; min-width: 0 !important; border-collapse: collapse !important; font-size: .87rem; }
+#legs-table th, #legs-table td { text-align: left; vertical-align: middle; }
+#legs-table td input, #legs-table td select { margin: 0; }
+#legs-table td select[name=leg_type] { min-width: 92px; }
+#legs-table td select[name=leg_side] { min-width: 118px; }
+#legs-table th:first-child, #legs-table td:first-child { position: static; }
 #legs-table th { padding: .4rem .5rem; text-align: left; white-space: nowrap; background: var(--hover-bg); }
 #legs-table td { padding: .3rem .4rem; }
 /* Perna desmarcada: fica fora do cálculo e esmaecida */
@@ -444,7 +450,7 @@
     <button type="button" id="sim-qtd-mais" class="btn btn-secondary btn-sm" style="padding:.1rem .45rem;" aria-label="Aumentar quantidade">▲</button>
   </span>
 </div>
-<table id="legs-table">
+<table id="legs-table" class="no-datatable">
             <thead>
                 <tr>
                     <th class="col-on-hdr" title="Marque para incluir a perna no cálculo">✓</th>

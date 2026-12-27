@@ -63,7 +63,8 @@
   </label>
 </div>
 <div style="overflow-x:auto; margin-bottom:1rem;">
-            <table id="legs-table" style="width:100%; border-collapse:collapse; font-size:.88rem;">
+            <style>#legs-table td{vertical-align:middle;} #legs-table td input, #legs-table td select{margin:0;} #legs-table td select[name=leg_opt_type]{min-width:92px;} #legs-table td select[name=leg_side]{min-width:118px;}</style>
+            <table id="legs-table" class="no-datatable" style="width:100%; min-width:0 !important; border-collapse:collapse !important; font-size:.88rem;">
                 <thead>
                     <tr style="background:var(--hover-bg);">
                         <th style="padding:.5rem .4rem; text-align:left;">Ticker</th>

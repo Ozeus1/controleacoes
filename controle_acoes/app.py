@@ -18061,6 +18061,7 @@ def _mannerheim_calc(ticker, args):
         cl_meses = min(max(int(args.get('cl_meses') or 0), 0), 12) if cal_line else 0
     except (TypeError, ValueError):
         cl_meses = 3 if cal_line else 0
+    dupla = cal_line and str(args.get('dupla') or '') == '1'
 
     # ── Cadeia ───────────────────────────────────────────────────────────
     if usar_brapi:
@@ -18179,11 +18180,12 @@ def _mannerheim_calc(ticker, args):
                 return jsonify({'error': _vi, 'expirations': exps_out}), 404
             exp_v = _lst[_vi[0]]
         _pos = [e for e in _all_m if e > exp_v]
-        if len(_pos) < cl_meses:
+        if len(_pos) < (1 if dupla else cl_meses):
             return jsonify({'error': f'{ticker} tem só {len(_pos)} vencimento(s) mensal(is) depois de '
                             f'{_date.fromisoformat(exp_v).strftime("%d/%m/%Y")}; reduza os meses da comprada.',
                             'expirations': exps_out}), 404
-        _exp_c = _pos[cl_meses - 1]
+        _exps_dupla = _pos[:cl_meses]          # Dupla: todos os mensais de +1 até +N que existirem
+        _exp_c = _exps_dupla[-1]
         monthlies = sorted(set(_lst) | {exp_v, _exp_c})
         exp_v_i = monthlies.index(exp_v)
         exp_c_candidates = [monthlies.index(_exp_c)]
@@ -18219,6 +18221,53 @@ def _mannerheim_calc(ticker, args):
                 'bid_raw': bid if bid >= 0.05 else None,
                 'ask_raw': ask if ask >= 0.05 else None,
                 'src': src, 'has_boca': has_book}
+
+    if dupla:
+        # Calendar Line Dupla: vende CALL + PUT ATM no vencimento vendido e compra CALL + PUT ATM em cada vencimento de
+        # +N até +1 mensal. Quantidade 1:1; o único filtro é o investimento máximo (débito por ação).
+        def _por_strike(pool, exp):
+            return {r['strike']: r for r in pool.get(exp, [])}
+
+        def _atm(calls, puts, lado, alvo):
+            ks = [k for k in set(calls) & set(puts) if _eff(calls[k])[lado] and _eff(puts[k])[lado]
+                  and not (market_open and not _eff(calls[k])['has_boca'])]
+            return min(ks, key=lambda k: (abs(k - alvo), k)) if ks else None
+
+        vc_map, vp_map = _por_strike(calls_by_exp, exp_v), _por_strike(puts_by_exp, exp_v)
+        k_v = _atm(vc_map, vp_map, 'bid_eff', spot)
+        if k_v is None:
+            return jsonify({'error': 'Sem CALL e PUT ATM negociáveis no vencimento das vendidas.',
+                            'expirations': exps_out}), 404
+
+        def _perna(rw, lado):
+            e = _eff(rw)
+            return {'symbol': rw['symbol'], 'strike': rw['strike'], 'px': round(e[lado], 2),
+                    'bid': e['bid_raw'], 'ask': e['ask_raw'], 'src': e['src']}
+
+        vc, vp = _perna(vc_map[k_v], 'bid_eff'), _perna(vp_map[k_v], 'bid_eff')
+        rows, acima, sem_serie = [], [], []
+        for n, exp_c in enumerate(_exps_dupla, 1):
+            cc_map, cp_map = _por_strike(calls_by_exp, exp_c), _por_strike(puts_by_exp, exp_c)
+            k_c = _atm(cc_map, cp_map, 'ask_eff', k_v)      # mesmo strike da vendida; sem ele, o mais próximo
+            if k_c is None:
+                sem_serie.append(exp_c)
+                continue
+            cc, cp = _perna(cc_map[k_c], 'ask_eff'), _perna(cp_map[k_c], 'ask_eff')
+            debito = round(cc['px'] + cp['px'] - vc['px'] - vp['px'], 2)
+            linha = {'strike': k_v, 'strike_dist': round((k_v - spot) / spot * 100, 1), 'k_c': k_c,
+                     'meses': n, 'exp_c': exp_c, 'dc_c': max((_date.fromisoformat(exp_c) - today).days, 1),
+                     'vc': vc, 'vp': vp, 'cc': cc, 'cp': cp, 'debito': debito, 'is_credito': debito < -0.005}
+            (rows if debito <= invest_max + 1e-9 else acima).append(linha)
+        menor = min(acima, key=lambda r: r['debito']) if acima else None
+        rows.sort(key=lambda r: -r['meses'])
+        return jsonify({
+            'ticker': ticker, 'spot': spot, 'spot_change': spot_change, 'market_open': market_open,
+            'expirations': exps_out, 'cl_tipo': 'dupla', 'exp_v': exp_v,
+            'dc_v': max((_date.fromisoformat(exp_v) - today).days, 1),
+            'invest_max': invest_max, 'cl_meses': cl_meses, 'rows': rows, 'total': len(rows),
+            'acima': len(acima), 'menor': ({'debito': menor['debito'], 'exp_c': menor['exp_c']} if menor else None),
+            'sem_serie': sem_serie, 'source': 'brapi' if usar_brapi else 'oplab',
+        })
 
     # Tipo da opcao VENDIDA a descoberto e o tipo usado nas THLs (o oposto)
     if tipo == 'put':
@@ -18373,6 +18422,8 @@ def api_fyt_calendar_line(ticker):
     Bull = vende PUT + N THLs de CALL (viés de alta); Bear = vende CALL + N THLs de PUT (viés de baixa).
     Dual = as duas estratégias na mesma montagem, no mesmo strike: vende 1 PUT + 1 CALL; o crédito da PUT paga N THLs de
     CALL (Bull) e o da CALL paga M THLs de PUT (Bear); o financeiro é a soma das duas.
+    Dupla = vende CALL + PUT ATM no vencimento vendido e compra CALL + PUT ATM em cada vencimento mensal de +1 até
+    +meses_c; lista os que cabem em invest_max (não usa min_thl nem a faixa de strikes).
     O vencimento da vendida (a descoberto e perna curta das THLs) é escolhido (data); o da comprada (perna longa das THLs) é
     fixo: o N-ésimo vencimento MENSAL depois do da vendida (meses_c, padrão 3).
     Lista TODOS os strikes da faixa (k_min/k_max), em ordem de strike: em cada um, a venda da PUT/CALL e o uso do crédito
@@ -18389,7 +18440,7 @@ def api_fyt_calendar_line(ticker):
             return None
 
     _t = (request.args.get('tipo') or '').strip().lower()
-    tipo = _t if _t in ('bear', 'dual') else 'bull'
+    tipo = _t if _t in ('bear', 'dual', 'dupla') else 'bull'
     try:
         exp_v = min(max(int(request.args.get('exp_v', 0)), 0), 1)
         off_c = min(max(int(request.args.get('off_c', 1)), 1), 3)
@@ -18412,6 +18463,10 @@ def api_fyt_calendar_line(ticker):
         if isinstance(resp, tuple):
             resp, status = resp[0], resp[1]
         return resp.get_json() or {}, status
+
+    if tipo == 'dupla':
+        # straddle vendido x straddle comprado, só ATM: não usa a faixa de strikes nem o mínimo de THLs
+        return _mannerheim_calc(ticker, {**base_args, 'tipo': 'put', 'dupla': '1'})
 
     if tipo == 'dual':
         # Bull (vende PUT, THLs de CALL) e Bear (vende CALL, THLs de PUT) no mesmo strike; cada uma se financia com o seu prêmio

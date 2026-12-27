@@ -10,7 +10,7 @@
     function brl(v) { return (v < -0.005 ? '-' : '') + 'R$ ' + num(Math.abs(v)); }
 
     /* legs: pernas; premio: saldo da montagem (+ crédito); resultado(S): payoff no vencimento mais curto */
-    function calcular(legs, premio, resultado, spot, multiExp) {
+    function calcular(legs, premio, resultado, spot, multiExp, faixa) {
         var strikes = [];
         legs.forEach(function (l) {
             if (l.type !== 'STOCK' && l.strike > 0 && strikes.indexOf(l.strike) < 0) strikes.push(l.strike);
@@ -55,7 +55,17 @@
             }
         }
 
+        // pior e melhor resultado com o ativo dentro da faixa provável
+        var prov = null;
+        if (faixa && faixa.lo > 0 && faixa.hi > faixa.lo) {
+            var pts = [faixa.lo, faixa.hi].concat(strikes.filter(function (k) { return k > faixa.lo && k < faixa.hi; }));
+            for (var q = 1; q < 600; q++) pts.push(faixa.lo + (faixa.hi - faixa.lo) * q / 600);
+            var v = pts.map(resultado);
+            prov = { lo: faixa.lo, hi: faixa.hi, min: Math.min.apply(null, v), max: Math.max.apply(null, v) };
+        }
+
         return {
+            faixa: prov,
             legs: legs, premio: premio, strikes: strikes, resultado: resultado, multiExp: !!multiExp,
             ganhoIlimitado: inclinacao > 1e-9,
             perdaIlimitada: inclinacao < -1e-9,
@@ -201,6 +211,12 @@
             function () { return '[' + num(risco) + ' ÷ ' + num(retorno) + '] : 1'; },
             function () { return num(risco / retorno) + ' : 1'; });
 
+        if (r.faixa) {
+            linha('Faixa provável (2 desvios)', 'Pior e melhor resultado com o ativo entre os dois desvios do gráfico',
+                'R$ ' + num(r.faixa.lo) + ' a R$ ' + num(r.faixa.hi),
+                'pior ' + brl(r.faixa.min) + '<br>melhor ' + brl(r.faixa.max));
+        }
+
         var notas = [];
         if (r.multiExp) notas.push('Vencimentos diferentes: os valores são estimados no vencimento mais curto (Black-Scholes).');
         if (r.legs.some(function (l) { return l.type === 'STOCK'; }))
@@ -212,5 +228,23 @@
             '<tbody>' + linhas.join('') + '</tbody></table><p class="re-nota">' + notas.join(' ') + '</p>';
     }
 
-    window.ResumoEstrutura = { calcular: calcular, renderizar: renderizar };
+    /* Faixa de 2σ igual à do gráfico (PayoffStyle) */
+    function faixa2s(legs, spot, selicPct, venc) {
+        if (!(spot > 0) || !venc || !window.PayoffStyle || !PayoffStyle.volEstrutura) return null;
+        var sd = PayoffStyle.volEstrutura(legs, spot, selicPct) * Math.sqrt(Math.max(PayoffStyle.diasUteisAte(venc), 1) / 252);
+        return { lo: spot * Math.exp(-2 * sd), hi: spot * Math.exp(2 * sd) };
+    }
+
+    /* Probabilidade de resultado positivo (log-normal), em % */
+    function pop(resultado, mu, sd) {
+        var N = 4000, dz = 12 / N, soma = 0, total = 0;
+        for (var i = 0; i < N; i++) {
+            var z = -6 + (i + 0.5) * dz, peso = Math.exp(-z * z / 2);
+            total += peso;
+            if (resultado(Math.exp(mu + sd * z)) > 0) soma += peso;
+        }
+        return soma / total * 100;
+    }
+
+    window.ResumoEstrutura = { calcular: calcular, renderizar: renderizar, faixa2s: faixa2s, pop: pop };
 })();

@@ -1,0 +1,23 @@
+/* ── Tabela de cálculo da estrutura ─────────────────────────────── */
+.re-titulo { margin:1rem 0 .4rem; font-weight:700; }
+.re-tab { width:100%; border-collapse:collapse; font-size:.82rem; }
+.re-tab th, .re-tab td { border:1px solid var(--border-color); padding:.4rem .65rem; vertical-align:middle;
+    white-space:normal !important; text-align:left !important; }
+.re-tab .re-conta { text-align:right !important; }
+.re-tab thead th { color:var(--text-secondary); font-size:.72rem; text-transform:uppercase; background:var(--hover-bg); }
+.re-tab tbody th { font-weight:700; white-space:nowrap; }
+.re-tab .re-conta { font-variant-numeric:tabular-nums; }
+.re-tab .re-res { text-align:right !important; font-weight:700; white-space:nowrap !important; }
+.re-tab .re-res.positive { color:var(--success-color); }
+.re-tab .re-res.negative { color:var(--danger-color, #f87171); }
+.re-nota { font-size:.74rem; color:var(--text-secondary); margin:.35rem 0 0; }
+@media (max-width: 768px) {
+    .re-tab, .re-tab tbody, .re-tab tr, .re-tab th, .re-tab td { display:block; width:auto; }
+    .re-tab thead { display:none; }
+    .re-tab tr { border:1px solid var(--border-color); border-radius:8px; margin-bottom:.5rem; overflow:hidden; }
+    .re-tab th, .re-tab td { border:0; padding:.2rem .65rem; }
+    .re-tab .re-conta, .re-tab .re-res { text-align:left !important; }
+    .re-tab tbody th { background:var(--hover-bg); padding:.4rem .65rem; }
+    .re-tab td[data-rot]::before { content:attr(data-rot) ": "; color:var(--text-secondary); font-weight:400; font-size:.72rem; }
+    .re-tab .re-res { padding-bottom:.4rem; font-size:.95rem; }
+}

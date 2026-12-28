@@ -588,7 +588,9 @@ window.brBuscar = function () {
         // o Salvar/Gravar usarem o ativo certo (não a raiz "ASAI").
         BR_RESULTADOS.forEach(function (r, i) {
             var inp = BR_INPUTS[i], p = r.perna_atual;
-            if (!inp || !p || inp.origem !== 'manual') return;
+            if (!inp || !p) return;
+            if (p.strike) inp.strike = p.strike;             // strike vigente da cadeia (ajustado por proventos)
+            if (inp.origem !== 'manual') return;
             ['underlying', 'opt_type', 'strike', 'exp'].forEach(function (k) {
                 if (p[k] && !inp[k]) inp[k] = p[k];
             });
@@ -654,7 +656,8 @@ function brRenderResultadosHtml(wrap) {
         var head = '<div class="br-result-head"><strong>' + escHtml(perna.ticker || '?') + '</strong>'
             + '<span class="br-hint">' + (perna.side === 'SELL' ? 'Vendida' : 'Comprada') + ' '
             + escHtml(perna.opt_type || '') + (perna.strike ? ' K=' + fmtBRL(perna.strike) : '')
-            + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '') + '</span>'
+            + (perna.exp ? ' · vence ' + dataBR(perna.exp) : '')
+            + (perna.strike_cadastro ? ' · <span class="br-parcial" title="Strike vigente na cadeia; o cadastro da carteira não foi ajustado">strike ajustado (cadastro: ' + fmtBRL(perna.strike_cadastro) + ')</span>' : '') + '</span>'
             + (perna.ticker && !res.error ? '<button type="button" class="br-bk-btn' + (bk ? ' on' : '') + '" onclick="brBookAbre(' + ri + ',-1)"'
                + ' title="Livro de ofertas da opção a ser rolada, com a substituta escolhida (ou a 1ª da lista) ao lado e o plano em 2 ordens; clique numa linha abaixo para trocar a substituta">📖 Book</button>'
                + '<button type="button" class="br-bk-btn" onclick="brCadeiaAbre(' + ri + ')"'

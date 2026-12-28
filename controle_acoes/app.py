@@ -4942,6 +4942,14 @@ def api_busca_rolagem_buscar():
                 if not perna['avg_price']:
                     perna['avg_price'] = achado.get('close') or 0
 
+        # O strike muda quando há proventos e o cadastro da carteira fica com o
+        # antigo: vale sempre o da cadeia, achado pelo código da opção.
+        serie = next((o for o in cadeia['options'] if o['symbol'] == (perna['ticker'] or '').upper()), None)
+        if serie and serie['strike'] > 0:
+            if perna['strike'] and abs(serie['strike'] - perna['strike']) >= 0.01:
+                perna['strike_cadastro'] = round(float(perna['strike']), 2)
+            perna['strike'] = serie['strike']
+
         if not perna['opt_type']:
             resultados.append({'input': inp, 'perna_atual': perna,
                                'error': 'Não foi possível identificar essa opção na cadeia.'})

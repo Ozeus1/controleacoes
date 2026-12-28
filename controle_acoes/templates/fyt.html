@@ -317,7 +317,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         <input type="number" id="fyt-ln-off" min="1" max="12" step="1" value="3">
       </div>
       <div class="fyt-campo">
-        <label for="fyt-ln-inv" title="Investimento máximo (R$ por opção vendida): define quantas THLs se montam (N × custo da THL − prêmio ≤ esse valor). 0 = só as que o prêmio paga. Se nem 1 THL cabe, a linha mostra 1 THL marcada como acima do máx.">Investimento máx. (R$)</label>
+        <label for="fyt-ln-inv" title="Investimento máximo TOTAL da operação (R$), já descontado o prêmio das vendidas, para o Lote base. Ex.: lote 100 e máximo R$ 100 = R$ 1,00 por opção vendida. Define quantas THLs se montam (no Dual, o valor vale para cada lado). 0 = só as que o prêmio paga">Investimento máx. total (R$)</label>
         <input type="number" id="fyt-ln-inv" min="0" step="0.01" placeholder="0 = zero ou crédito">
       </div>
       <div class="fyt-campo" id="fyt-ln-min-wrap">
@@ -1841,7 +1841,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       <ul>
         <li><strong>Tipo:</strong> Bull (vende PUT, THLs de CALL), Bear (vende CALL, THLs de PUT), Dual (os dois juntos, no mesmo strike) ou Dupla (CALL + PUT vendidas e CALL + PUT compradas, só ATM).</li>
         <li><strong>Comprada: meses após a vendida:</strong> a perna longa das THLs vence no N-ésimo vencimento mensal depois do da vendida (padrão 3).</li>
-        <li><strong>Investimento máx. (R$):</strong> valor máximo a pagar, por opção vendida, depois de descontar o prêmio (define quantas THLs se montam). O sugerido é ~0,2% do preço do ativo. Linhas que passam do máximo ficam marcadas.</li>
+        <li><strong>Investimento máx. total (R$):</strong> valor máximo a pagar pela operação inteira, para o Lote base, depois de descontar o prêmio (define quantas THLs se montam; no Dual vale para cada lado). Ex.: lote 100 e máximo R$ 100 = R$ 1,00 por opção vendida. O sugerido é ~0,2% do preço do ativo × lote. Linhas que passam do máximo ficam marcadas.</li>
         <li><strong>Mín. THLs:</strong> quantidade mínima de THLs por opção vendida.</li>
         <li><strong>Colunas:</strong> opção vendida, THL (compra o longo / vende o curto), custo de 1 THL, THLs que se montam e o <strong>financeiro</strong> (crédito, zero ou investimento).</li>
         <li>Clique numa linha para ver o detalhamento, abrir a simulação, o SimFlex ou exportar para o Pnt.</li>
@@ -3083,7 +3083,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
         currentEstrutura = estrutura;
         if (estrutura === 'thl') { window.__TC.ajusta(res.j.spot); renderThlCal(res.j); }
         else if (estrutura === 'mannerheim') { window.__MN.ajusta(res.j.spot); renderMannEsp(res.j); }
-        else if (estrutura === 'calendar_line') { window.__LN.ajusta(res.j.spot); renderCalLine(res.j); }
+        else if (estrutura === 'calendar_line') { window.__LN.ajusta(res.j.spot); res.j.lote = window.__LN.lote(); renderCalLine(res.j); }
         else if (estrutura === 'box_temporal') { window.__BT.ajusta(res.j.spot); renderBoxTemporal(res.j); }
         else if (estrutura === 'trava_alta') { window.__TA.ajusta(res.j.spot); renderTravaN(res.j, false); }
         else if (estrutura === 'trava_baixa') { window.__TB.ajusta(res.j.spot); renderTravaN(res.j, true); }
@@ -4526,6 +4526,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
   // ── Calendar Line (Bull / Bear): vende 1 opção ATM e financia N THLs ATM, com zero ou pequeno investimento ──────
   function lnUI() {
     var $ = function(id) { return document.getElementById('fyt-ln-' + id); }, ready = false, tkPrep = '';
+    var lote = function() { return parseInt(document.getElementById('fytm-qty').value, 10) || 100; };
     function dual() { var lo = parseFloat($('k-a').value), hi = parseFloat($('k-b').value); return lo <= hi ? [lo, hi] : [hi, lo]; }
     function desenha() {
       var mn = parseFloat($('k-a').min), mx = parseFloat($('k-a').max), r = dual(), span = (mx - mn) || 1, f = $('k-faixa');
@@ -4537,7 +4538,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       var lo = Math.floor(spot * 0.8), hi = Math.ceil(spot * 1.2);
       ['k-a', 'k-b'].forEach(function(x) { $(x).min = lo; $(x).max = hi; });
       $('k-a').value = Math.round(spot * 0.95 * 100) / 100; $('k-b').value = Math.round(spot * 1.05 * 100) / 100;
-      if (!$('inv').value) $('inv').value = Math.max(0.05, Math.round(spot * 0.002 * 100) / 100).toFixed(2);   // ~0,2% do ativo
+      if (!$('inv').value) $('inv').value = (Math.max(0.05, Math.round(spot * 0.002 * 100) / 100) * lote()).toFixed(2);   // ~0,2% do ativo × lote
       ready = true; desenha();
     }
     function prepara() {
@@ -4555,18 +4556,20 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     $('tipo').addEventListener('change', ajustaTipo); ajustaTipo();
     elTicker.addEventListener('change', reprep); elTickerL.addEventListener('change', reprep);
     return {
-      prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); },
+      prepara: prepara, ajusta: function(spot) { if (!ready && spot) poe(spot); }, lote: lote,
       query: function() { var k = dual(); return new URLSearchParams({ tipo: $('tipo').value, meses_c: $('off').value || '3',
-        invest_max: $('inv').value || '0', min_thl: $('min').value || '', k_min: ready ? k[0] : '', k_max: ready ? k[1] : '' }); }
+        invest_max: String((parseFloat($('inv').value) || 0) / lote()), min_thl: $('min').value || '', k_min: ready ? k[0] : '', k_max: ready ? k[1] : '' }); }
     };
   }
   window.__LN = lnUI();
 
-  function clFin(r) {          // financeiro por opção vendida: crédito, zero ou investimento
-    if (r.is_credito) return {t: 'crédito ' + brl(Math.abs(r.financeiro)), c: 'cred'};
+  function clFin(r) {          // financeiro total do lote base: crédito, zero ou investimento
+    var tot = r.financeiro * (lastData.lote || 100);
+    if (r.is_credito) return {t: 'crédito ' + brl(Math.abs(tot)), c: 'cred'};
     if (Math.abs(r.financeiro) < 0.005) return {t: 'zero', c: 'cred'};
-    return {t: 'invest. ' + brl(r.financeiro) + (r.acima_inv ? ' · acima do máx.' : ''), c: 'deb'};
+    return {t: 'invest. ' + brl(tot) + (r.acima_inv ? ' · acima do máx.' : ''), c: 'deb'};
   }
+  function clMax(d) { return brl((d.invest_max || 0) * (d.lote || 100)); }
   function renderCalLine(d) {
     if (d.cl_tipo === 'dual') { renderCalLineDual(d); return; }
     if (d.cl_tipo === 'dupla') { renderCalLineDupla(d); return; }
@@ -4584,7 +4587,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📏 <strong>Calendar Line ' + (bull ? 'Bull' : 'Bear') + '</strong> — vende 1 ' + d.tipo_vendida +
       ' ATM + N THLs de ' + d.tipo_thl + ' · 📆 Vendida: <strong>' + dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd)' +
       (d.exp_c ? ' · THLs compradas: <strong>' + dateBR(d.exp_c) + '</strong>' + (d.cl_meses ? ' (+' + d.cl_meses + ' mensais)' : '') : '') +
-      ' · investimento máx. <strong>' + brl(d.invest_max || 0) + '</strong>' +
+      ' · lote <strong>' + d.lote + '</strong> · investimento máx. total <strong>' + clMax(d) + '</strong>' +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
       ' · <strong>' + d.rows.length + '</strong> montagem(ns)' +
       '<br><span style="color:#fbbf24;">⚠️ ' + d.tipo_vendida + ' vendida A DESCOBERTO: ' +
@@ -4595,7 +4598,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="Composição da THL: compra o vencimento longo, vende o curto">THL (' + d.tipo_thl + ')</th>' +
       '<th title="Custo unitário de 1 THL (longa − curta)">Custo THL</th>' +
       '<th title="THLs que se montam: maior número inteiro que o prêmio da vendida paga (mais o investimento máx.). Se nem 1 THL é paga, mostra 1 THL">THLs</th>' +
-      '<th title="N × custo da THL − prêmio da vendida, por opção vendida. Crédito/zero = se paga; investimento = valor a pagar (marcado se passa do máximo)">Financeiro</th>' +
+      '<th title="(N × custo da THL − prêmio da vendida) × lote base: total em R$. Crédito/zero = se paga; investimento = valor a pagar (marcado se passa do máximo)">Financeiro total</th>' +
       '</tr></thead><tbody>';
     var marcou = false;
     d.rows.forEach(function(r, i) {
@@ -4668,9 +4671,10 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
 
   // ── Calendar Line Dupla: vende CALL + PUT ATM (venc. curto) e compra CALL + PUT ATM (venc. longos), 1:1 ──────
   function dpFin(r) {
-    if (r.is_credito) return {t: 'crédito ' + brl(Math.abs(r.debito)), c: 'cred'};
+    var tot = r.debito * (lastData.lote || 100);
+    if (r.is_credito) return {t: 'crédito ' + brl(Math.abs(tot)), c: 'cred'};
     if (Math.abs(r.debito) < 0.005) return {t: 'zero', c: 'cred'};
-    return {t: 'invest. ' + brl(r.debito), c: 'deb'};
+    return {t: 'invest. ' + brl(tot), c: 'deb'};
   }
   function renderCalLineDupla(d) {
     lastData = d;
@@ -4680,17 +4684,17 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       (d.source === 'brapi' ? ' <span style="color:#fbbf24;">🅱 BRAPI</span>' : '');
     var avisos = [];
     if (d.acima) avisos.push(d.acima + ' vencimento(s) acima do investimento máx.' +
-      (d.menor ? ' (o mais barato: ' + brl(d.menor.debito) + ' em ' + dateBR(d.menor.exp_c) + ')' : ''));
+      (d.menor ? ' (o mais barato: ' + brl(d.menor.debito * d.lote) + ' em ' + dateBR(d.menor.exp_c) + ')' : ''));
     if (d.sem_serie && d.sem_serie.length) avisos.push('sem CALL e PUT negociáveis em ' + d.sem_serie.map(dateBR).join(', '));
     var rodape = avisos.length ? '<div style="font-size:.8rem;color:var(--text-secondary);margin:.5rem 0;">ℹ️ ' + avisos.join(' · ') + '.</div>' : '';
     if (!d.rows.length) {
       results.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-secondary);">Nenhum par cabe no investimento máx. de <strong>' +
-        brl(d.invest_max) + '</strong>.</div>' + rodape;
+        clMax(d) + '</strong> (lote ' + d.lote + ').</div>' + rodape;
       return;
     }
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📏 <strong>Calendar Line Dupla</strong> — vende CALL + PUT ATM em <strong>' +
       dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd) e compra CALL + PUT ATM (compradas de +1 a +' + d.cl_meses + ' mensais)' +
-      ' · investimento máx. <strong>' + brl(d.invest_max) + '</strong>' +
+      ' · lote <strong>' + d.lote + '</strong> · investimento máx. total <strong>' + clMax(d) + '</strong>' +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
       ' · <strong>' + d.rows.length + '</strong> par(es)' +
       '<br><span style="color:#fbbf24;">⚠️ Straddle vendido no vencimento curto, coberto pelas compradas longas: o resultado piora com movimento forte do ativo.</span></div>';
@@ -4699,7 +4703,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="CALL e PUT vendidas no vencimento curto, pelo bid">Vendidas</th>' +
       '<th title="CALL e PUT compradas no vencimento longo, pelo ask">Compradas</th>' +
       '<th title="Bid × ask: vendidas em cima, compradas embaixo">Boca</th>' +
-      '<th title="Compradas − vendidas, por ação">Financeiro</th></tr></thead><tbody>';
+      '<th title="Compradas − vendidas, total do lote base">Financeiro total</th></tr></thead><tbody>';
     var cin = '<br><span style="font-size:.72rem;color:var(--text-secondary);">';
     d.rows.forEach(function(r, i) {
       var f = dpFin(r), dif = Math.abs(r.k_c - r.strike) > 0.004;
@@ -4884,7 +4888,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
     }
     var h = '<div style="font-size:.82rem;color:var(--text-secondary);margin:.2rem 0 .6rem;">📏 <strong>Calendar Line Dual</strong> — vende 1 PUT + 1 CALL ATM; o prêmio da PUT paga N THLs de CALL (Bull) e o da CALL paga M THLs de PUT (Bear) · 📆 Vendida: <strong>' + dateBR(d.exp_v) + '</strong> (' + d.dc_v + 'd)' +
       (d.exp_c ? ' · THLs compradas: <strong>' + dateBR(d.exp_c) + '</strong>' + (d.cl_meses ? ' (+' + d.cl_meses + ' mensais)' : '') : '') +
-      ' · investimento máx. <strong>' + brl(d.invest_max || 0) + '</strong> por lado' +
+      ' · lote <strong>' + d.lote + '</strong> · investimento máx. total <strong>' + clMax(d) + '</strong> por lado' +
       (d.market_open === false ? ' · 🕐 pregão fechado: prêmios pelo último negócio' : '') +
       ' · <strong>' + d.rows.length + '</strong> montagem(ns)' +
       '<br><span style="color:#fbbf24;">⚠️ PUT e CALL vendidas A DESCOBERTO (straddle vendido): risco na queda forte e risco ilimitado na alta forte.</span></div>';
@@ -4893,7 +4897,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
       '<th title="Opções vendidas a descoberto (venc. vendida)">Vendidas</th><th title="Bid × ask de cada vendida">Boca vend.</th>' +
       '<th title="Bull: o prêmio da PUT vendida paga THLs de CALL">THLs de CALL (Bull)</th>' +
       '<th title="Bear: o prêmio da CALL vendida paga THLs de PUT">THLs de PUT (Bear)</th>' +
-      '<th title="Soma dos dois lados: N × custo da THL de CALL + M × custo da THL de PUT − prêmios da PUT e da CALL, por par de vendidas">Financeiro</th>' +
+      '<th title="Soma dos dois lados: N × custo da THL de CALL + M × custo da THL de PUT − prêmios da PUT e da CALL, total do lote base">Financeiro total</th>' +
       '</tr></thead><tbody>';
     var marcou = false, thl = function(x) {
       return '<span class="fyt-badge buy">+' + x.thl_c_symbol + '</span> <span class="fyt-badge sell">−' + x.thl_v_symbol + '</span><br>' +
@@ -4909,7 +4913,7 @@ table.fyt-tab tr:hover{background:rgba(124,58,237,.12);cursor:pointer;}
           '<span class="fyt-badge sell">−1× ' + s2.vend_symbol + '</span> <span style="font-size:.72rem;color:var(--text-secondary);">@ ' + brl(s2.vend_px) + '</span></td>' +
         '<td>' + bocaCel(b.vend_bid, b.vend_ask, b.vend_src) + '<br>' + bocaCel(s2.vend_bid, s2.vend_ask, s2.vend_src) + '</td>' +
         '<td>' + thl(b) + '</td><td>' + thl(s2) + '</td>' +
-        '<td><span class="fyt-badge ' + f.c + '">' + f.t + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">Bull ' + fmt(b.financeiro) + ' · Bear ' + fmt(s2.financeiro) + '</span></td></tr>';
+        '<td><span class="fyt-badge ' + f.c + '">' + f.t + '</span><br><span style="font-size:.72rem;color:var(--text-secondary);">Bull ' + fmt(b.financeiro * d.lote) + ' · Bear ' + fmt(s2.financeiro * d.lote) + '</span></td></tr>';
     });
     results.innerHTML = h + '</tbody></table></div>';
     results.querySelectorAll('tr[data-i]').forEach(function(tr) { tr.addEventListener('click', function() { openModal(parseInt(tr.dataset.i)); }); });

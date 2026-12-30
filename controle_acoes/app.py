@@ -5,7 +5,8 @@ import sqlite3
 import math
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, g
 from dotenv import load_dotenv
-from models import db, Asset, Settings, User, TradeHistory, Option, OptionSpread, FixedIncome, InvestmentFund, Crypto, Pension, International, Dividend, MarketIndex, StudyOption, StudyStock, StudyIntlStock, StudyStrategy, StructuredOp, StructuredLeg, SimulacaoOpcoes, SimulacaoLeg, OptionRollSimulation, PutSale, CollarSimulation, SelicMensal, RankingVol, RankingVolExcluded, SearchedOption, RtdOptionData, RtdPlanilha, PortfolioSnapshot, PMEvent, AssetTxn, Mt5Quote
+from models import db, Asset, Settings, User, TradeHistory, Option, OptionSpread, FixedIncome, InvestmentFund, Crypto, Pension, International, Dividend, MarketIndex, StudyOption, StudyStock, StudyIntlStock, StudyStrategy, StructuredOp, StructuredLeg, SimulacaoOpcoes, SimulacaoLeg, OptionRollSimulation, PutSale, CollarSimulation, SelicMensal, RankingVol, RankingVolExcluded, SearchedOption, RtdOptionData, RtdPlanilha, PortfolioSnapshot, PMEvent, AssetTxn, Mt5Quote, RollLog
+import rolagens as _rolagens
 from services import get_quotes, get_raw_quote_data
 from flask_login import LoginManager, login_user, login_required, logout_user, current_user
 import requests
@@ -23322,8 +23323,145 @@ def _append_roll(obj, entry: dict):
     import json as _json
     history = _json.loads(obj.roll_history) if obj.roll_history else []
     entry['rolled_at'] = now_brt().strftime('%d/%m/%Y %H:%M')
+    if not entry.get('roll_date'):
+        entry['roll_date'] = request.form.get('roll_date') or now_brt().date().isoformat()
     history.append(entry)
     obj.roll_history = _json.dumps(history, ensure_ascii=False)
+    try:
+        r, origem, nome, und = _rolagem_da_posicao(obj, entry)
+        if r:
+            _rolagem_grava(obj.user_id, r, origem, nome, und)
+    except Exception:
+        app.logger.exception('registro da rolagem falhou')   # nunca impede a rolagem em si
+
+
+def _rolagem_da_posicao(obj, entry):
+    """(rolagem normalizada, origem, nome da operação, ativo) de uma entrada de roll_history."""
+    if isinstance(obj, Option):
+        lado = 'SELL' if obj.option_type in ('VENDA_CALL', 'VENDA_PUT') else 'BUY'
+        return (_rolagens.de_opcao(entry, lado, obj.quantity), 'opcao',
+                (obj.option_type or 'Opção').replace('_', ' ').title(), obj.underlying_asset)
+    if isinstance(obj, PutSale):
+        return _rolagens.de_opcao(entry, 'SELL', obj.quantity), 'put', 'Venda de Put', obj.underlying_asset
+    if isinstance(obj, OptionSpread):
+        return (_rolagens.de_trava(entry, obj.quantity), 'trava',
+                (obj.spread_type or 'Trava').replace('_', ' ').title(), obj.underlying_asset)
+    return _rolagens.de_estruturada(entry), 'estrutura', obj.name or 'Estruturada', obj.underlying_asset
+
+
+def _rolagem_grava(user_id, r, origem, nome, und):
+    """Acrescenta a rolagem ao registro (sem commit: vai junto com quem chamou)."""
+    import json as _json
+    db.session.add(RollLog(
+        user_id=user_id, roll_date=r['data'] or now_brt().date(), underlying=(und or '')[:15],
+        operation=(nome or '')[:80], origin=origem, roll_type=(r['tipo'] or '')[:12],
+        old_legs=_json.dumps(r['saiu']), new_legs=_json.dumps(r['entrou']),
+        net_cash=r['caixa'], realized=r['resultado'], notes=r['obs'], source_key=_rolagens.chave(r)))
+
+
+def _rolagens_recupera(user_id):
+    """Traz para o registro as rolagens antigas: as das posições abertas (roll_history) e as que restaram
+    no detalhamento dos trades encerrados. Não repete nem ressuscita excluídas."""
+    import json as _json
+    from collections import Counter
+
+    abertas, encerradas = [], []
+    for modelo in (Option, OptionSpread, StructuredOp, PutSale):
+        for obj in modelo.query.filter(modelo.user_id == user_id, modelo.roll_history.isnot(None)).all():
+            try:
+                for entry in _json.loads(obj.roll_history or '[]'):
+                    r, origem, nome, und = _rolagem_da_posicao(obj, entry)
+                    if r and r['data']:
+                        abertas.append((r, origem, nome, und))
+            except Exception:
+                app.logger.exception('rolagens: histórico ilegível em %s %s', modelo.__name__, obj.id)
+    for t in TradeHistory.query.filter(TradeHistory.user_id == user_id, TradeHistory.details.isnot(None)).all():
+        try:
+            for r in _rolagens.de_trade_encerrado(_json.loads(t.details or '{}')):
+                if r['data']:
+                    encerradas.append((r, 'encerrado', t.ticker, t.underlying))
+        except Exception:
+            app.logger.exception('rolagens: detalhamento ilegível no trade %s', t.id)
+
+    tem = Counter(k for (k,) in db.session.query(RollLog.source_key).filter_by(user_id=user_id).all())
+    n_abertas = Counter(_rolagens.chave(x[0]) for x in abertas)
+    novas = 0
+    # Uma saída parcial deixa a mesma rolagem na posição e no trade: a posição aberta vale.
+    for item in abertas + [x for x in encerradas if _rolagens.chave(x[0]) not in n_abertas]:
+        k = _rolagens.chave(item[0])
+        if tem[k] > 0:
+            tem[k] -= 1
+            continue
+        _rolagem_grava(user_id, *item)
+        novas += 1
+    if novas:
+        db.session.commit()
+
+
+def _rolagens_da_tela(user_id):
+    import json as _json
+    try:
+        _rolagens_recupera(user_id)
+    except Exception:
+        db.session.rollback()
+        app.logger.exception('rolagens: recuperação falhou')
+    out = []
+    for l in (RollLog.query.filter_by(user_id=user_id, deleted=False)
+              .order_by(RollLog.roll_date.desc(), RollLog.id.desc()).all()):
+        saiu, entrou = _json.loads(l.old_legs or '[]'), _json.loads(l.new_legs or '[]')
+        out.append({'log': l, 'saiu': saiu, 'entrou': entrou,
+                    'saiu_txt': _rolagens.texto_pernas(saiu), 'entrou_txt': _rolagens.texto_pernas(entrou)})
+    return out
+
+
+@app.route('/history/rolagem/salvar', methods=['POST'])
+@login_required
+def rolagem_log_salvar():
+    """Cria (avulsa) ou edita uma linha do registro de rolagens. Não mexe em posições nem no lucro."""
+    import json as _json
+    f = request.form
+    try:
+        dia = _rolagens.data_de(f.get('data'))
+        saiu, entrou = _rolagens.le_pernas(f.get('saiu')), _rolagens.le_pernas(f.get('entrou'))
+        if not dia:
+            raise ValueError('Informe a data da rolagem.')
+        if not saiu and not entrou:
+            raise ValueError('Informe ao menos uma perna que saiu ou entrou.')
+        try:
+            caixa = _rolagens.numero_opcional(f.get('caixa'))
+            resultado = _rolagens.numero_opcional(f.get('resultado'))
+        except ValueError:
+            raise ValueError('Crédito/débito e resultado devem ser números (ex.: -250,00).')
+    except ValueError as e:
+        flash(f'Rolagem não salva. {e}', 'danger')
+        return redirect(url_for('history', rolagens=1))
+
+    if f.get('id'):
+        log = RollLog.query.filter_by(id=f.get('id', type=int), user_id=current_user.id).first_or_404()
+    else:
+        log = RollLog(user_id=current_user.id, origin='avulso', source_key=f'avulso|{uuid.uuid4().hex}')
+        db.session.add(log)
+    log.roll_date = dia
+    log.underlying = (f.get('ativo') or '').strip().upper()[:15]
+    log.operation = (f.get('operacao') or '').strip()[:80]
+    log.roll_type = (f.get('tipo') or '')[:12]
+    log.old_legs, log.new_legs = _json.dumps(saiu), _json.dumps(entrou)
+    log.net_cash = caixa if caixa is not None else _rolagens.caixa_das_pernas(saiu, entrou)
+    log.realized = resultado
+    log.notes = (f.get('obs') or '').strip()
+    db.session.commit()
+    flash('Rolagem salva no registro.', 'success')
+    return redirect(url_for('history', rolagens=1))
+
+
+@app.route('/history/rolagem/<int:id>/excluir', methods=['POST'])
+@login_required
+def rolagem_log_excluir(id):
+    log = RollLog.query.filter_by(id=id, user_id=current_user.id).first_or_404()
+    log.deleted = True
+    db.session.commit()
+    flash('Rolagem excluída do registro (a posição não foi alterada).', 'success')
+    return redirect(url_for('history', rolagens=1))
 
 
 @app.route('/roll_option/<int:id>', methods=['POST'])
@@ -27404,6 +27542,8 @@ def history():
             daily_data[month_key][day_key] = dict(strats)
 
     return render_template('history.html',
+        rolagens_log=_rolagens_da_tela(current_user.id),
+        hoje_iso=now_brt().date().isoformat(),
         trades=trades,
         total_profit=total_profit,
         strategies=strategies,

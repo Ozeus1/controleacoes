@@ -1,0 +1,167 @@
+{# Registro de rolagens (página Histórico). Oculto por padrão, como a tabela de trades. #}
+{% macro br(v) %}{{ '{:,.2f}'.format(v).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endmacro %}
+{% set ORIGEM = {'opcao': 'Opção', 'trava': 'Trava', 'estrutura': 'Estrutura', 'put': 'Venda de Put', 'encerrado': 'Trade encerrado', 'avulso': 'Avulso'} %}
+{% set TIPO = {'TEMPO': 'Tempo', 'TIME': 'Tempo', 'STRIKE': 'Strike', 'AMBOS': 'Tempo + Strike', 'MANEJO': 'Manejo'} %}
+<div class="card mt-4" id="rolagens">
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:1rem; flex-wrap:wrap; gap:.5rem;">
+        <h3 style="margin:0;">Registro de Rolagens</h3>
+        <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="rolForm()">+ Registrar rolagem</button>
+            <button type="button" id="rol-toggle" class="btn btn-secondary btn-sm" onclick="rolToggle()"
+                    aria-expanded="false" aria-controls="rol-wrap">▸ Mostrar tabela de rolagens</button>
+        </div>
+    </div>
+
+    <div id="rol-wrap" style="display:none;">
+        <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; padding:0 1rem .75rem;">
+            <select id="rol-mes" class="rol-campo" onchange="rolFiltra()" aria-label="Mês">
+                <option value="">Todos os meses</option>
+                {% for m in rolagens_log|map(attribute='log.roll_date')|map('string')|map('truncate', 7, true, '', 0)|unique %}
+                <option value="{{ m }}">{{ m[5:7] }}/{{ m[0:4] }}</option>
+                {% endfor %}
+            </select>
+            <input id="rol-busca" class="rol-campo" type="search" placeholder="🔍 Ativo, opção, operação..." oninput="rolFiltra()" aria-label="Buscar rolagem">
+            <span id="rol-total" style="font-size:.85rem; color:var(--text-secondary);"></span>
+        </div>
+        <div class="table-scroll">
+        <table class="no-datatable" id="rol-tabela">
+            <thead>
+                <tr><th>Data</th><th>Ativo</th><th>Operação</th><th>Tipo</th><th>Saiu</th><th>Entrou</th>
+                    <th title="Caixa da rolagem: positivo = crédito">Crédito/Débito</th>
+                    <th title="Ganho ou perda das pernas encerradas">Resultado</th><th>Ações</th></tr>
+            </thead>
+            <tbody>
+            {% for dia, itens in rolagens_log|groupby('log.roll_date')|reverse %}
+                <tr class="rol-dia" data-dia="{{ dia }}">
+                    <td colspan="9"><strong>{{ dia.strftime('%d/%m/%Y') }}</strong> <span class="rol-dia-resumo"></span></td>
+                </tr>
+                {% for i in itens %}{% set l = i.log %}
+                <tr class="rol-linha" data-dia="{{ dia }}" data-mes="{{ dia.strftime('%Y-%m') }}"
+                    data-caixa="{{ l.net_cash or 0 }}" data-res="{{ l.realized or 0 }}"
+                    data-busca="{{ l.underlying }} {{ l.operation }} {{ i.saiu_txt }} {{ i.entrou_txt }} {{ l.notes or '' }}">
+                    <td>{{ dia.strftime('%d/%m') }}</td>
+                    <td><span class="ticker-badge ticker-badge-alt">{{ l.underlying or '—' }}</span></td>
+                    <td class="rol-op">{{ l.operation or '—' }}<small>{{ ORIGEM.get(l.origin, l.origin) }}{% if l.notes %} · {{ l.notes }}{% endif %}</small></td>
+                    <td>{{ TIPO.get(l.roll_type, l.roll_type) or '—' }}</td>
+                    {% for pernas in (i.saiu, i.entrou) %}
+                    <td class="rol-pernas">
+                        {% for p in pernas %}<div><b class="{{ 'negative' if p.s == 'SELL' else 'positive' }}">{{ 'V' if p.s == 'SELL' else 'C' }}</b> {{ p.t }} <small>{{ p.q }}×{% if p.p is not none %} a {{ br(p.p) }}{% endif %}</small></div>{% else %}—{% endfor %}
+                    </td>
+                    {% endfor %}
+                    <td class="{{ 'positive' if (l.net_cash or 0) >= 0 else 'negative' }}">{% if l.net_cash is not none %}R$ {{ br(l.net_cash) }}{% else %}—{% endif %}</td>
+                    <td class="{{ 'positive' if (l.realized or 0) >= 0 else 'negative' }}">{% if l.realized is not none %}R$ {{ br(l.realized) }}{% else %}—{% endif %}</td>
+                    <td style="white-space:nowrap;">
+                        <button type="button" class="btn btn-sm btn-info" title="Editar" aria-label="Editar rolagem"
+                                data-rol='{{ {"id": l.id, "data": l.roll_date.isoformat(), "ativo": l.underlying, "operacao": l.operation, "tipo": l.roll_type, "saiu": i.saiu_txt, "entrou": i.entrou_txt, "caixa": br(l.net_cash) if l.net_cash is not none else "", "resultado": br(l.realized) if l.realized is not none else "", "obs": l.notes or ""}|tojson }}'
+                                onclick="rolForm(JSON.parse(this.dataset.rol))">✏️</button>
+                        <form method="post" action="{{ url_for('rolagem_log_excluir', id=l.id) }}" style="display:inline;"
+                              onsubmit="return confirm('Excluir esta rolagem do registro? A posição não é alterada.')">
+                            <button type="submit" class="btn btn-sm btn-danger" title="Excluir" aria-label="Excluir rolagem">🗑️</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            {% else %}
+                <tr><td colspan="9" style="text-align:center;">Nenhuma rolagem registrada ainda.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+
+<div id="rol-modal" role="dialog" aria-modal="true" aria-labelledby="rol-modal-titulo">
+    <form method="post" action="{{ url_for('rolagem_log_salvar') }}" id="rol-form">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h3 id="rol-modal-titulo" style="margin:0; font-size:1rem;">Registrar rolagem</h3>
+            <button type="button" onclick="rolFecha()" aria-label="Fechar" class="rol-x">&times;</button>
+        </div>
+        <input type="hidden" name="id">
+        <div class="rol-grid">
+            <label>Data<input type="date" name="data" class="rol-campo" required></label>
+            <label>Ativo<input name="ativo" class="rol-campo" placeholder="PETR4" maxlength="15"></label>
+            <label>Operação<input name="operacao" class="rol-campo" placeholder="Venda de Put" maxlength="80"></label>
+            <label>Tipo<select name="tipo" class="rol-campo">
+                <option value="TEMPO">Tempo</option><option value="STRIKE">Strike</option>
+                <option value="AMBOS">Tempo + Strike</option><option value="">Outro</option></select></label>
+        </div>
+        <label>Saiu (pernas encerradas)<textarea name="saiu" class="rol-campo" rows="3" placeholder="V PETRM549 1300 9,09"></textarea></label>
+        <label>Entrou (pernas abertas)<textarea name="entrou" class="rol-campo" rows="3" placeholder="V PETRN574 1300 10,98"></textarea></label>
+        <small>Uma perna por linha: C (comprada) ou V (vendida), código, quantidade e preço.</small>
+        <div class="rol-grid">
+            <label>Crédito/débito (R$)<input name="caixa" class="rol-campo" inputmode="decimal" placeholder="vazio = calcular"></label>
+            <label>Resultado (R$)<input name="resultado" class="rol-campo" inputmode="decimal" placeholder="opcional"></label>
+        </div>
+        <label>Observação<input name="obs" class="rol-campo"></label>
+        <small>Só grava no registro: não altera posições nem o Lucro Total.</small>
+        <div style="display:flex; justify-content:flex-end; gap:.5rem;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="rolFecha()">Cancelar</button>
+            <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+        </div>
+    </form>
+</div>
+
+<style>
+#rol-tabela th, #rol-tabela td { text-align:left; vertical-align:middle; }
+#rol-tabela tr.rol-dia td { background:var(--input-bg); font-size:.82rem; }
+#rol-tabela .rol-dia-resumo { color:var(--text-secondary); margin-left:.5rem; }
+#rol-tabela td.rol-op small { display:block; max-width:220px; overflow:hidden; text-overflow:ellipsis; color:var(--text-secondary); font-size:.72rem; }
+#rol-tabela td.rol-pernas { font-family:monospace; font-size:.8rem; }
+#rol-tabela td.rol-pernas small { color:var(--text-secondary); }
+.rol-campo { padding:.4rem .6rem; font-size:.85rem; border-radius:.5rem; background:var(--input-bg); border:1px solid var(--border-color); color:var(--input-color); }
+#rol-modal { display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.75); align-items:center; justify-content:center; padding:1rem; }
+#rol-form { background:var(--card-bg,#1e293b); border-radius:10px; padding:1.2rem; width:min(96vw,560px); max-height:92vh; overflow-y:auto; display:flex; flex-direction:column; gap:.6rem; }
+#rol-form label { display:flex; flex-direction:column; gap:.2rem; font-size:.8rem; margin:0; }
+#rol-form .rol-campo { width:100%; margin:0; }
+#rol-form textarea { font-family:monospace; }
+#rol-form small { color:var(--text-secondary); font-size:.74rem; }
+.rol-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:.6rem; }
+.rol-x { background:none; border:none; font-size:1.4rem; color:var(--text-secondary); cursor:pointer; line-height:1; }
+</style>
+<script>
+function rolToggle(show) {
+    var w = document.getElementById('rol-wrap'), b = document.getElementById('rol-toggle');
+    if (typeof show !== 'boolean') show = w.style.display === 'none';
+    w.style.display = show ? '' : 'none';
+    b.textContent = show ? '▾ Ocultar tabela de rolagens' : '▸ Mostrar tabela de rolagens';
+    b.setAttribute('aria-expanded', show ? 'true' : 'false');
+}
+function rolFiltra() {
+    var mes = document.getElementById('rol-mes').value, q = document.getElementById('rol-busca').value.trim().toLowerCase();
+    var dias = {}, n = 0, caixa = 0, res = 0;
+    var brl = function (v) { return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    document.querySelectorAll('#rol-tabela tr.rol-linha').forEach(function (tr) {
+        var ok = (!mes || tr.dataset.mes === mes) && (!q || tr.dataset.busca.toLowerCase().indexOf(q) >= 0);
+        tr.style.display = ok ? '' : 'none';
+        if (!ok) return;
+        var d = dias[tr.dataset.dia] = dias[tr.dataset.dia] || { n: 0, caixa: 0, res: 0 };
+        d.n++; d.caixa += +tr.dataset.caixa; d.res += +tr.dataset.res;
+        n++; caixa += +tr.dataset.caixa; res += +tr.dataset.res;
+    });
+    var texto = function (x) { return x.n + (x.n === 1 ? ' rolagem' : ' rolagens') + ' · crédito/débito ' + brl(x.caixa) + ' · resultado ' + brl(x.res); };
+    document.querySelectorAll('#rol-tabela tr.rol-dia').forEach(function (tr) {
+        var d = dias[tr.dataset.dia];
+        tr.style.display = d ? '' : 'none';
+        if (d) tr.querySelector('.rol-dia-resumo').textContent = texto(d);
+    });
+    document.getElementById('rol-total').textContent = texto({ n: n, caixa: caixa, res: res });
+}
+function rolForm(dados) {
+    var f = document.getElementById('rol-form');
+    f.reset();
+    f.elements.id.value = '';
+    f.elements.data.value = '{{ hoje_iso }}';
+    if (dados) {
+        var tipo = dados.tipo === 'TIME' ? 'TEMPO' : dados.tipo;
+        ['id', 'data', 'ativo', 'operacao', 'saiu', 'entrou', 'caixa', 'resultado', 'obs'].forEach(function (k) { f.elements[k].value = dados[k]; });
+        f.elements.tipo.value = ['TEMPO', 'STRIKE', 'AMBOS'].indexOf(tipo) >= 0 ? tipo : '';
+    }
+    document.getElementById('rol-modal-titulo').textContent = dados ? 'Editar rolagem' : 'Registrar rolagem';
+    document.getElementById('rol-modal').style.display = 'flex';
+    f.elements.data.focus();
+}
+function rolFecha() { document.getElementById('rol-modal').style.display = 'none'; }
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') rolFecha(); });
+rolFiltra();
+if (new URLSearchParams(location.search).get('rolagens')) { rolToggle(true); document.getElementById('rolagens').scrollIntoView(); }
+</script>

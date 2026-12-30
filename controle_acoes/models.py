@@ -491,6 +491,26 @@ class SimulacaoLeg(db.Model):
     iv          = db.Column(db.Float, default=0.0)   # volatilidade implícita % (ex: 30.0)
 
 
+class RollLog(db.Model):
+    """Registro permanente de rolagens (gravadas pelo sistema ou digitadas), independente da posição."""
+    __tablename__ = 'roll_log'
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    roll_date  = db.Column(db.Date, nullable=False)
+    underlying = db.Column(db.String(15), default='')
+    operation  = db.Column(db.String(80), default='')
+    origin     = db.Column(db.String(12), default='avulso')  # opcao | trava | estrutura | put | encerrado | avulso
+    roll_type  = db.Column(db.String(12), default='')
+    old_legs   = db.Column(db.Text, default='[]')   # pernas encerradas (JSON)
+    new_legs   = db.Column(db.Text, default='[]')   # pernas abertas (JSON)
+    net_cash   = db.Column(db.Float, nullable=True)  # R$; positivo = crédito
+    realized   = db.Column(db.Float, nullable=True)  # R$ das pernas encerradas
+    notes      = db.Column(db.Text, default='')
+    source_key = db.Column(db.String(200), default='')
+    deleted    = db.Column(db.Boolean, default=False, nullable=False)  # excluída: não é recuperada de novo
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+
 class OptionRollSimulation(db.Model):
     """Simulacao salva de rolagem de opcoes."""
     __tablename__ = 'option_roll_simulation'

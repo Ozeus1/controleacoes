@@ -347,7 +347,7 @@ def _oplab_get_json_base(path_or_url, token, params=None, timeout=15, retries=2)
         raise OplabApiError('OpLab retornou resposta invalida em vez de JSON.', resp.status_code, preview) from exc
 
 
-DIARIO_TRADE_BASE = 'https://diariotrade.casatemporadaceara.cloud/api/v1'
+DIARIO_TRADE_BASE = 'https://diariodotrade.orleibarbosa.com.br/api/v1'
 
 
 class DiarioTradeApiError(Exception):

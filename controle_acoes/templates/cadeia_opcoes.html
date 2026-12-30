@@ -6,7 +6,6 @@
 .cad-hint{font-size:.78rem;color:var(--text-secondary);}
 /* ── Vencimentos ── */
 #venc-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:.8rem 0;}
-table.cadeia tr.leg-strike-hl td{background:rgba(251,191,36,.16)!important;box-shadow:inset 0 1px 0 rgba(251,191,36,.5),inset 0 -1px 0 rgba(251,191,36,.5);}
 .venc-tab{padding:.3rem .8rem;border:1px solid #475569;border-radius:5px;font-size:.82rem;
   cursor:pointer;color:#e2e8f0;background:var(--hover-bg);transition:background .12s;}
 .venc-tab.active{background:#3b82f6;border-color:#3b82f6;color:#fff;font-weight:700;}
@@ -54,6 +53,26 @@ table.cadeia tr:hover .cv-b, .cv-b:hover{opacity:1;}
 #cadeia-spot .chg-neg{color:#f87171;font-size:.85rem;}
 #cadeia-loading{display:none;padding:2rem;text-align:center;color:var(--text-secondary);}
 #cadeia-error{display:none;color:#f87171;padding:1rem;}
+/* ── Linha ATM: strike mais próximo da cotação ── */
+table.cadeia tbody tr.atm-row td{border-top:2px solid #3b82f6;border-bottom:2px solid #3b82f6;background-color:rgba(59,130,246,.14);}
+table.cadeia tbody tr.atm-row td.strike-col{background:#2563eb;color:#fff;font-weight:800;}
+table.cadeia tbody tr.atm-row td.strike-col::after{content:'ATM';margin-left:.3rem;font-size:.56rem;letter-spacing:.04em;vertical-align:super;}
+/* ── Linhas das pernas: compra em amarelo, venda em verde, só no lado (CALL ou PUT) da perna ── */
+table.cadeia tbody tr.lc-buy  td:not(.strike-col):not(.strike-col ~ td), table.cadeia tbody tr.lp-buy  td.strike-col ~ td
+  {background:rgba(245,180,0,.20);border-top:1px solid #f5b400;border-bottom:1px solid #f5b400;}
+table.cadeia tbody tr.lc-sell td:not(.strike-col):not(.strike-col ~ td), table.cadeia tbody tr.lp-sell td.strike-col ~ td
+  {background:rgba(34,197,94,.20);border-top:1px solid #22c55e;border-bottom:1px solid #22c55e;}
+.perna-tag{display:inline-flex;align-items:center;gap:.25rem;margin-right:.3rem;padding:0 0 0 .4rem;border-radius:4px;
+  font-size:.7rem;font-weight:800;line-height:1.5;cursor:grab;user-select:none;touch-action:none;vertical-align:middle;}
+.perna-tag.buy{background:#f5b400;color:#1a1300;}
+.perna-tag.sell{background:#22c55e;color:#03210f;}
+.perna-tag button{background:rgba(0,0,0,.18);border:0;border-radius:0 4px 4px 0;color:inherit;cursor:pointer;
+  padding:0 .3rem;margin:0;width:auto;font-size:.66rem;line-height:1.6;}
+.ba-cell .perna-tag{margin-right:auto;}
+body.perna-arrastando, body.perna-arrastando *{cursor:grabbing !important;user-select:none;}
+table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2px 0 #e2e8f0;}
+#perna-fantasma{position:fixed;z-index:9999;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.5);}
+@media (pointer:coarse){ .perna-tag{font-size:.8rem;line-height:2;} }
 /* ── Simulador ── */
 #sim-section{margin-top:1.5rem;border-top:1px solid var(--border-color);padding-top:1.2rem;}
 #legs-table-wrap{overflow-x:auto;margin-bottom:.7rem;}
@@ -496,7 +515,7 @@ function destacaEstrutura(semRolar){
 
 function renderTable(expData,spot){
   var rows=expData.rows, exp=expData.exp;
-  var html='<div class="cadeia-wrap"><table class="cadeia"><thead><tr>'
+  var html='<div class="cadeia-wrap"><table class="cadeia no-datatable"><thead><tr>'
     +'<th class="call-side" style="text-align:left">Cód.Call</th>'
     +'<th class="call-side">Último</th>'
     +'<th class="call-side" title="Valor teórico: Black-Scholes com a EWMA do ativo, como na OpLab. ~ = estimado com a VI da série">Teór.</th>'
@@ -523,7 +542,7 @@ function renderTable(expData,spot){
     var dPct=spot?((s-spot)/spot*100):null;
     var sTitle=dPct==null?'':(' title="'+(dPct>=0?'+':'')+dPct.toFixed(2).replace('.',',')
       +'% em relação ao spot (R$ '+brl(spot)+')"');
-    html+='<tr>';
+    html+='<tr data-k="'+s+'" data-call="'+_escC(c?c.symbol:'')+'" data-put="'+_escC(p?p.symbol:'')+'">';
     if(c){
       var cE=enc(c.symbol,'CALL','SELL',c.close,s,exp,c.iv);
       html+='<td style="text-align:left"><span class="sym-link" data-opt="'+cE+'" title="VENDER">'+c.symbol+'</span></td>';
@@ -543,7 +562,10 @@ function renderTable(expData,spot){
   });
   html+='</tbody></table></div>';
   var wrap=document.getElementById('cadeia-tables');
-  wrap.innerHTML=html+'<div class="cad-hint" id="cadeia-oi-info"></div>';
+  wrap.innerHTML=html+'<div class="cad-hint" id="cadeia-oi-info"></div>'
+    +'<div class="cad-hint">Arraste o selo <b>C</b>/<b>V</b> de uma perna para outro strike para trocá-la na Simulação; ✕ remove.</div>';
+  marcaATM(rows, spot);
+  marcaPernas();
   carregaOI(curTicker, exp);
   wrap.querySelectorAll('[data-opt]').forEach(function(el){
     el.addEventListener('click',function(){
@@ -570,6 +592,110 @@ function baCell(sym,type,bid,ask,strike,exp,close,iv){
     +'<span class="ba-v bid" data-opt="'+bE+'" title="VENDER">'+(bid?brl(bid):'-')+'</span>'
     +'<span class="ba-v ask" data-opt="'+aE+'" title="COMPRAR">'+(ask?brl(ask):'-')+'</span>'
     +'</div></td>';
+}
+
+/* ════════ Linha ATM e pernas da Simulação marcadas na cadeia ════════ */
+function marcaATM(rows, spot){
+  if(!spot||!rows.length) return;
+  var perto=rows.reduce(function(a,b){ return Math.abs(b.strike-spot)<Math.abs(a.strike-spot)?b:a; });
+  var tr=document.querySelector('#cadeia-tables tr[data-k="'+perto.strike+'"]');
+  if(tr) tr.classList.add('atm-row');
+}
+// Linha da cadeia (e o lado) de uma perna: pelo código; sem código, por strike + vencimento + ativo.
+function linhaDaPerna(row){
+  var tipo=row.querySelector('[name=leg_type]').value;
+  if(tipo==='STOCK') return null;
+  var on=row.querySelector('.leg-on'); if(on&&!on.checked) return null;
+  var tk=row.querySelector('[name=leg_ticker]').value.trim().toUpperCase();
+  var trs=Array.prototype.slice.call(document.querySelectorAll('#cadeia-tables tbody tr[data-k]'));
+  for(var i=0;i<trs.length;i++){
+    if(tk&&trs[i].dataset.call===tk) return {tr:trs[i],lado:'CALL'};
+    if(tk&&trs[i].dataset.put===tk) return {tr:trs[i],lado:'PUT'};
+  }
+  if(tk) return null;
+  var und=document.getElementById('sim-underlying-input').value.trim().toUpperCase();
+  var exp=row.querySelector('[name=leg_exp]').value, k=parseValC(row.querySelector('[name=leg_strike]').value);
+  if((und&&und!==curTicker)||exp!==curExp||!k) return null;
+  var tr=trs.find(function(t){ return Math.abs(+t.dataset.k-k)<0.005; });
+  return tr?{tr:tr,lado:tipo}:null;
+}
+function marcaPernas(){
+  var cad=document.getElementById('cadeia-tables'); if(!cad) return;
+  cad.querySelectorAll('.perna-tag').forEach(function(e){ e.remove(); });
+  cad.querySelectorAll('tr[data-k]').forEach(function(tr){ tr.classList.remove('lc-buy','lc-sell','lp-buy','lp-sell'); });
+  document.querySelectorAll('#legs-body .leg-row').forEach(function(row){
+    var m=linhaDaPerna(row); if(!m) return;
+    var compra=row.querySelector('[name=leg_side]').value==='BUY';
+    var qtd=parseInt(row.querySelector('[name=leg_qty]').value,10)||0;
+    m.tr.classList.add((m.lado==='CALL'?'lc-':'lp-')+(compra?'buy':'sell'));
+    var tag=document.createElement('span');
+    tag.className='perna-tag '+(compra?'buy':'sell');
+    tag.title=(compra?'Compra':'Venda')+' de '+qtd+' — arraste para outro strike';
+    tag.appendChild(document.createTextNode((compra?'C ':'V ')+qtd.toLocaleString('pt-BR')));
+    var x=document.createElement('button');
+    x.type='button'; x.textContent='✕'; x.title='Remover esta perna';
+    x.setAttribute('aria-label','Remover perna '+(compra?'comprada':'vendida'));
+    x.addEventListener('click',function(e){
+      e.stopPropagation();
+      if(document.querySelectorAll('#legs-body .leg-row').length<=1) clearLegsC();
+      else { row.remove(); updateIVVisibilityC(); scheduleRedrawC(); }
+    });
+    tag.appendChild(x);
+    tag.addEventListener('pointerdown',function(e){ if(e.target!==x) arrastaPerna(e,tag,row,m.lado); });
+    // CALL: no começo da linha; PUT: junto do strike, para não sumir na rolagem lateral
+    var celula=m.lado==='CALL'?m.tr.cells[0]:m.tr.querySelector('td.strike-col').nextElementSibling;
+    var alvo=celula.querySelector('.ba-cell')||celula;
+    alvo.insertBefore(tag,alvo.firstChild);
+  });
+}
+// Troca a perna para a série do mesmo tipo (CALL/PUT) no strike onde foi solta.
+function trocaPerna(row,tipo,tr){
+  var exp=allData&&allData.expirations.find(function(e){return e.exp===curExp;});
+  var linha=exp&&exp.rows.find(function(r){return r.strike===+tr.dataset.k;});
+  var o=linha&&(tipo==='CALL'?linha.call:linha.put);
+  if(!o) return;
+  var compra=row.querySelector('[name=leg_side]').value==='BUY';
+  var preco=(compra?o.ask:o.bid)||o.mid||o.close||0;
+  var iv=row.querySelector('[name=leg_iv]'); if(iv) iv.value='';
+  delete row.dataset.ivAuto;
+  fillLegRowC(row,tipo,compra?'BUY':'SELL',0,o.symbol,brl(preco),curExp,brl(linha.strike),o.iv);
+  updateIVVisibilityC();
+  scheduleRedrawC();
+  marcaPernas();
+}
+function arrastaPerna(ev,tag,row,tipo){
+  if(ev.button>0) return;
+  ev.preventDefault();
+  var x0=ev.clientX, y0=ev.clientY, fantasma=null, alvo=null, y=y0, rolagem=null;
+  function acha(cx,cy){
+    var el=document.elementFromPoint(cx,cy), tr=el&&el.closest('#cadeia-tables tr[data-k]');
+    if(tr&&!tr.dataset[tipo==='CALL'?'call':'put']) tr=null;   // strike sem série desse tipo
+    if(tr!==alvo){ if(alvo) alvo.classList.remove('perna-alvo'); alvo=tr; if(tr) tr.classList.add('perna-alvo'); }
+  }
+  function move(e){
+    y=e.clientY;
+    if(!fantasma){
+      if(Math.abs(e.clientX-x0)+Math.abs(e.clientY-y0)<4) return;
+      fantasma=tag.cloneNode(true); fantasma.id='perna-fantasma';
+      document.body.appendChild(fantasma); document.body.classList.add('perna-arrastando');
+      // perto da borda de cima/baixo, a página rola junto
+      rolagem=setInterval(function(){ var d=y<60?-14:(y>window.innerHeight-60?14:0); if(d) window.scrollBy(0,d); },30);
+    }
+    fantasma.style.left=(e.clientX+10)+'px'; fantasma.style.top=(e.clientY-10)+'px';
+    acha(e.clientX,e.clientY);
+  }
+  function fim(e){
+    document.removeEventListener('pointermove',move);
+    document.removeEventListener('pointerup',fim);
+    document.removeEventListener('pointercancel',fim);
+    if(rolagem) clearInterval(rolagem);
+    if(fantasma) fantasma.remove();
+    document.body.classList.remove('perna-arrastando');
+    if(alvo){ alvo.classList.remove('perna-alvo'); if(e.type==='pointerup'&&fantasma) trocaPerna(row,tipo,alvo); }
+  }
+  document.addEventListener('pointermove',move);
+  document.addEventListener('pointerup',fim);
+  document.addEventListener('pointercancel',fim);
 }
 
 /* ════════════════ SIMULADOR ════════════════ */
@@ -1110,7 +1236,7 @@ function fmtBRLsimC(v){return 'R$ '+Math.abs(v).toLocaleString('pt-BR',{minimumF
 var _rdTimerC=null;
 function scheduleRedrawC(){
   if(_rdTimerC) clearTimeout(_rdTimerC);
-  _rdTimerC=setTimeout(function(){updateIVVisibilityC();drawChartC(readLegsC());},120);
+  _rdTimerC=setTimeout(function(){updateIVVisibilityC();drawChartC(readLegsC());marcaPernas();},120);
 }
 window.addEventListener('resize',function(){drawChartC(readLegsC());});
 document.getElementById('legs-body').addEventListener('change',function(){updateIVVisibilityC();scheduleRedrawC();});

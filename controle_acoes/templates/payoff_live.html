@@ -58,9 +58,18 @@ table.pl-grid tr:hover .vc{opacity:.9;}
 }
 @media (max-width:768px){ .pl-h{flex-wrap:wrap;} .pl-h>span[style*="margin-left:auto"]{margin-left:0!important;flex:1 1 100%;} }
 table.pl-grid td.tk{color:var(--text-secondary);} table.pl-grid td.teor{background:rgba(37,99,235,.10);}
-table.pl-grid td.inleg{box-shadow:inset 0 0 0 2px #fbbf24;}
-table.pl-grid td.inleg[draggable=true]{cursor:grab;} table.pl-grid td.inleg[draggable=true]:active{cursor:grabbing;}
-table.pl-grid tr.drop-alvo td{background:rgba(251,191,36,.16)!important;}
+/* Pernas na grade (como na Cadeia de Opções): o lado da linha fica amarelo (compra) ou verde (venda) e a etiqueta se arrasta */
+table.pl-grid tbody tr.lc-buy td:not(.k):not(.k ~ td), table.pl-grid tbody tr.lp-buy td.k ~ td{background:rgba(245,180,0,.22)!important;}
+table.pl-grid tbody tr.lc-sell td:not(.k):not(.k ~ td), table.pl-grid tbody tr.lp-sell td.k ~ td{background:rgba(34,197,94,.22)!important;}
+.perna-tag{display:inline-flex;align-items:center;gap:.25rem;padding:0 0 0 .4rem;margin:0 .3rem;border-radius:4px;font-size:.7rem;font-weight:800;line-height:1.6;white-space:nowrap;cursor:grab;touch-action:none;user-select:none;vertical-align:middle;}
+.perna-tag.buy{background:#f5b400;color:#1a1300;}
+.perna-tag.sell{background:#22c55e;color:#03210f;}
+.perna-tag button{background:rgba(0,0,0,.18);border:0;border-radius:0 4px 4px 0;color:inherit;cursor:pointer;font-size:.62rem;font-weight:800;line-height:1.6;min-height:0!important;margin:0;padding:0 .35rem;width:auto;}
+.perna-tag button:hover{background:rgba(0,0,0,.35);}
+#perna-fantasma{position:fixed;z-index:19400;pointer-events:none;opacity:.92;box-shadow:0 6px 18px rgba(0,0,0,.45);}
+body.perna-arrastando{cursor:grabbing;user-select:none;}
+@media (pointer:coarse){ .perna-tag{font-size:.8rem;line-height:2.1;} .perna-tag button{line-height:2.1;padding:0 .55rem;} }
+table.pl-grid tbody tr.drop-alvo td{background:rgba(96,165,250,.34)!important;box-shadow:inset 0 2px 0 #60a5fa,inset 0 -2px 0 #60a5fa;}
 .pl-sep-c{background:linear-gradient(rgba(52,211,153,.14),rgba(52,211,153,.14)),var(--card-bg,#111827)!important;color:#34d399!important;text-align:center!important;}
 .pl-sep-p{background:linear-gradient(rgba(248,113,113,.14),rgba(248,113,113,.14)),var(--card-bg,#111827)!important;color:#f87171!important;text-align:center!important;}
 .pl-foot{display:flex;gap:1rem;align-items:center;font-size:.76rem;color:var(--text-secondary);margin-top:.35rem;flex-wrap:wrap;}
@@ -144,7 +153,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
 
   <div class="pl-card">
     <div class="pl-h">☰ Grade de opções <span style="color:#34d399;">CALLS</span> | <span style="color:#f87171;">PUTS</span> <span id="pl-live" style="color:#34d399;font-weight:600;text-transform:none;letter-spacing:0;"></span>
-      <span style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;">clique no <span style="color:#f87171;">v</span> (vender) ou no <span style="color:#34d399;">c</span> (comprar) ao lado do preço — cliques repetidos somam/subtraem a quantidade · arraste as pernas no gráfico para trocar o strike</span></div>
+      <span style="margin-left:auto;font-weight:400;text-transform:none;letter-spacing:0;">clique no <span style="color:#f87171;">v</span> (vender) ou no <span style="color:#34d399;">c</span> (comprar) ao lado do preço — cliques repetidos somam/subtraem a quantidade · arraste a etiqueta da perna (C/V) para outro strike, aqui ou no gráfico · ✕ remove</span></div>
     <div class="pl-grid-wrap" id="pl-grid-wrap"><div class="pl-empty">Escolha o ativo e carregue a cadeia.</div></div>
     <div class="pl-foot">
       <span class="pl-seg" id="pl-lado"><button data-v="CP" class="on">C+P</button><button data-v="C">C</button><button data-v="P">P</button></span>
@@ -423,7 +432,6 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
     var vazio = '<td>—</td>';
     if (!x) return call ? vazio.repeat(15) : vazio.repeat(15);
     var o = x.o, itm = call ? K < S.spot : K > S.spot, cls = itm ? ' class="itm"' : '';
-    var em = S.legs.some(function(l) { return l.ticker === o.symbol; });
     var c = [
       '<td' + cls + '>' + (o.vol_fin ? brlK(o.vol_fin).replace('R$ ', '') : '—') + '</td>',
       '<td' + cls + '>' + (x.ivb ? fmt(x.ivb * 100, 1) + '%' : '—') + '</td>',
@@ -436,7 +444,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       '<td' + cls + '>' + (o.close ? fmt(o.close) + vc(o.symbol, o.close, 'vc', 'ult') : '—') + '</td>',
       '<td class="teor" title="Valor teórico (BS com a EWMA do ativo)">' + (o.teorico ? fmt(o.teorico) + vc(o.symbol, o.teorico, 'vc', 'teor') : '—') + '</td>',
       '<td>' + (o.estilo === 'AM' ? '🇺🇸' : (o.estilo === 'EU' ? '🇪🇺' : '—')) + '</td>',
-      '<td class="tk' + (em ? ' inleg' : '') + '"' + (em ? ' draggable="true" data-tk="' + o.symbol + '" title="Arraste para outro strike para trocar a perna"' : '') + '>' + o.symbol.slice(4) + '</td>'
+      '<td class="tk" data-tk="' + o.symbol + '">' + o.symbol.slice(4) + '</td>'
     ];
     return call ? c.join('') : c.slice().reverse().join('');
   }
@@ -454,8 +462,12 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
       h += '<tr data-k="' + r.strike + '"' + (r.strike === atm ? ' class="atm" id="pl-atm"' : '') + '>' + (showC ? celulas(linhaOpc(r.call, r.strike, T, true), true, r.strike) : '') +
         '<td class="k">' + fmt(r.strike) + (r.strike === atm ? '<span class="atm-b">ATM</span>' : '') + '</td>' + (showP ? celulas(linhaOpc(r.put, r.strike, T, false), false, r.strike) : '') + '</tr>';
     });
-    $('pl-grid-wrap').innerHTML = h + '</tbody></table>';
-    var a = $('pl-atm'); if (a) $('pl-grid-wrap').scrollTop = a.offsetTop - 180;
+    var wrap = $('pl-grid-wrap'), chave = S.ticker + '|' + S.exp + '|' + S.lado, topo = wrap.scrollTop, esq = wrap.scrollLeft,
+        mesma = wrap.dataset.chave === chave && !!wrap.querySelector('table');
+    wrap.innerHTML = h + '</tbody></table>'; wrap.dataset.chave = chave;
+    var a = $('pl-atm');
+    if (mesma) { wrap.scrollTop = topo; wrap.scrollLeft = esq; } else if (a) wrap.scrollTop = a.offsetTop - 180;
+    marcaPernas();
     $('pl-f-spot').textContent = fmt(S.spot); $('pl-f-fwd').textContent = fmt(S.spot * Math.exp(R * T));
     $('pl-f-n').textContent = e.rows.length + ' strikes · ' + dias(e.exp) + ' d.c.';
   }
@@ -512,29 +524,85 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   function avisaMovida(t0, k0, l) {
     toast('↔ <b>Perna movida:</b> ' + t0 + ' (K ' + fmt(k0) + ') → <b>' + l.ticker + '</b> (K ' + fmt(l.strike) + ')<br><span style="color:#94a3b8;">Pernas agora:</span> ' + resumoPernas());
   }
-  var gdrag = null;
-  function limpaAlvo() { [].forEach.call($('pl-grid-wrap').querySelectorAll('tr.drop-alvo'), function(t) { t.classList.remove('drop-alvo'); }); }
-  $('pl-grid-wrap').addEventListener('dragstart', function(ev) {
-    var td = ev.target.closest && ev.target.closest('td.inleg[data-tk]'); if (!td) return;
-    gdrag = td.dataset.tk; ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', gdrag); } catch (e) {}
-  });
-  $('pl-grid-wrap').addEventListener('dragover', function(ev) {
-    if (!gdrag) return; var tr = ev.target.closest('tr[data-k]'); if (!tr) return;
-    ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; if (!tr.classList.contains('drop-alvo')) { limpaAlvo(); tr.classList.add('drop-alvo'); }
-  });
-  $('pl-grid-wrap').addEventListener('drop', function(ev) {
-    if (!gdrag) return; ev.preventDefault();
-    var tr = ev.target.closest('tr[data-k]'), tk = gdrag; gdrag = null; limpaAlvo(); if (!tr) return;
-    var l = S.legs.filter(function(z) { return z.ticker === tk; })[0]; if (!l) return;
-    var k = parseFloat(tr.dataset.k), t0 = l.ticker, k0 = l.strike; if (k === k0) return;
+  // Destaca na grade as pernas da estrutura: tinge o lado da linha e põe a etiqueta "C 100 ✕" / "V 200 ✕" junto ao ticker
+  function marcaPernas() {
+    var wrap = $('pl-grid-wrap');
+    [].forEach.call(wrap.querySelectorAll('.perna-tag'), function(e) { e.remove(); });
+    [].forEach.call(wrap.querySelectorAll('tr[data-k]'), function(t) { t.classList.remove('lc-buy', 'lc-sell', 'lp-buy', 'lp-sell'); });
+    S.legs.forEach(function(l) {
+      if (l.type === 'STOCK' || !l.on || !l.ticker) return;
+      var td = wrap.querySelector('td[data-tk="' + l.ticker.replace(/[^A-Z0-9]/g, '') + '"]'); if (!td) return;
+      var compra = l.side === 'BUY', tr = td.parentNode;
+      var call = !!(td.compareDocumentPosition(tr.querySelector('td.k')) & Node.DOCUMENT_POSITION_FOLLOWING);
+      tr.classList.add((call ? 'lc-' : 'lp-') + (compra ? 'buy' : 'sell'));
+      var tag = document.createElement('span');
+      tag.className = 'perna-tag ' + (compra ? 'buy' : 'sell');
+      tag.title = (compra ? 'Compra' : 'Venda') + ' de ' + l.qty + ' — arraste para outro strike';
+      tag.appendChild(document.createTextNode((compra ? 'C ' : 'V ') + l.qty.toLocaleString('pt-BR')));
+      var x = document.createElement('button');
+      x.type = 'button'; x.textContent = '✕'; x.title = 'Remover esta perna';
+      x.setAttribute('aria-label', 'Remover perna ' + (compra ? 'comprada' : 'vendida'));
+      x.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        var i = S.legs.indexOf(l); if (i < 0) return;
+        S.legs.splice(i, 1); marcaAlterado(); renderChips(); renderGrade(); renderLegs();
+      });
+      tag.appendChild(x);
+      tag.addEventListener('pointerdown', function(ev) { if (ev.target !== x) arrastaPerna(ev, tag, l); });
+      tag.addEventListener('click', function(ev) { ev.stopPropagation(); });
+      if (call) td.insertBefore(tag, td.firstChild); else td.appendChild(tag);
+    });
+  }
+  // Troca a perna para a série do mesmo tipo e vencimento no strike onde a etiqueta foi solta
+  function trocaPerna(l, k) {
+    if (S.legs.indexOf(l) < 0 || k === l.strike) return;
+    var t0 = l.ticker, k0 = l.strike;
     var e = S.d && S.d.expirations.filter(function(z) { return z.exp === l.exp; })[0];
     var r = e && e.rows.filter(function(z) { return z.strike === k; })[0], o = r && (l.type === 'CALL' ? r.call : r.put);
     if (!o) { toast('Não há ' + l.type + ' no strike ' + fmt(k) + ' neste vencimento.'); return; }
     if (S.legs.some(function(z) { return z !== l && z.ticker === o.symbol; })) { toast('Já existe uma perna em ' + o.symbol + ' (K ' + fmt(k) + '): some ou remova uma delas.'); return; }
     if (!moveStrike(l, k)) return;
     marcaAlterado(); renderChips(); renderGrade(); renderLegs(); avisaMovida(t0, k0, l);
-  });
-  $('pl-grid-wrap').addEventListener('dragend', function() { gdrag = null; limpaAlvo(); });
+  }
+  function arrastaPerna(ev, tag, l) {
+    if (ev.button > 0) return;
+    ev.preventDefault();
+    var wrap = $('pl-grid-wrap'), x0 = ev.clientX, y0 = ev.clientY, x = x0, y = y0, fantasma = null, alvo = null, rolagem = null;
+    function acha() {
+      var el = document.elementFromPoint(x, y), tr = el && el.closest('#pl-grid-wrap tbody tr[data-k]');
+      if (tr !== alvo) { if (alvo) alvo.classList.remove('drop-alvo'); alvo = tr; if (tr) tr.classList.add('drop-alvo'); }
+    }
+    function rola() {      // perto da borda, a grade (ou a página) rola junto
+      var r = wrap.getBoundingClientRect(), d = y < r.top + 45 ? -12 : (y > r.bottom - 30 ? 12 : 0);
+      if (d) wrap.scrollTop += d;
+      var p = y < 50 ? -14 : (y > window.innerHeight - 50 ? 14 : 0);
+      if (p) window.scrollBy(0, p);
+      if (d || p) acha();
+    }
+    function move(e) {
+      x = e.clientX; y = e.clientY;
+      if (!fantasma) {
+        if (Math.abs(x - x0) + Math.abs(y - y0) < 4) return;
+        fantasma = tag.cloneNode(true); fantasma.id = 'perna-fantasma';
+        document.body.appendChild(fantasma); document.body.classList.add('perna-arrastando');
+        rolagem = setInterval(rola, 30);
+      }
+      fantasma.style.left = (x + 10) + 'px'; fantasma.style.top = (y - 10) + 'px';
+      acha();
+    }
+    function fim(e) {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', fim);
+      document.removeEventListener('pointercancel', fim);
+      if (rolagem) clearInterval(rolagem);
+      if (fantasma) fantasma.remove();
+      document.body.classList.remove('perna-arrastando');
+      if (alvo) { alvo.classList.remove('drop-alvo'); if (e.type === 'pointerup' && fantasma) trocaPerna(l, parseFloat(alvo.dataset.k)); }
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', fim);
+    document.addEventListener('pointercancel', fim);
+  }
 
   function marcaAlterado() { $('pl-estado').textContent = S.simId ? '· editada (não salva)' : '· rascunho'; }
   // Saída = marcação a mercado pelo último negócio (ação: spot)
@@ -558,7 +626,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
   var SEL = 'font-size:.66rem;background:var(--card-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:4px;';
   function renderLegs() {
     var tb = $('pl-legs-body'), man = S.modo === 'manual';
-    if (!S.legs.length) { tb.innerHTML = '<tr><td colspan="11" class="pl-empty">Clique no v / c da grade para montar a estrutura.</td></tr>'; $('pl-res').textContent = 'R$ 0,00'; desenhar(); return; }
+    if (!S.legs.length) { tb.innerHTML = '<tr><td colspan="11" class="pl-empty">Clique no v / c da grade para montar a estrutura.</td></tr>'; $('pl-res').textContent = 'R$ 0,00'; marcaPernas(); desenhar(); return; }
     tb.innerHTML = S.legs.map(function(l, i) {
       var sd = saidaDe(l), pnl = pnlLeg(l), st = l.type === 'STOCK';
       return '<tr data-i="' + i + '" style="' + (l.on ? '' : 'opacity:.45;') + '">' +
@@ -578,6 +646,7 @@ table.pl-legs input{width:60px;height:22px!important;background:var(--card-bg);c
         '<td><button class="pl-btn" data-f="del" title="Remover perna" style="padding:0 .35rem;">✕</button></td></tr>';
     }).join('');
     atualizaTotais();
+    marcaPernas();
     desenhar();
   }
   function pv(x) { return parseFloat(String(x).replace(/\./g, '').replace(',', '.')) || 0; }

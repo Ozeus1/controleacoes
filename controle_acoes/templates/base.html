@@ -54,7 +54,11 @@
             document.documentElement.appendChild(st);
             document.documentElement.classList.add('app-embed');
         } else {
-            var MAX = 8, tabs = [], ativa = null, barra = null, quadros = null, CHAVE = 'appTabs.v1';
+            var MAX = 10, tabs = [], ativa = null, barra = null, quadros = null, CHAVE = 'appTabs.v1';
+            // 1ª aba (a página principal): pode ser fechada (semPrincipal) e mudar de lugar na faixa (posPrincipal).
+            var semPrincipal = false, posPrincipal = 0, arrastada;
+            function cheio() { return tabs.length + (semPrincipal ? 0 : 1) >= MAX; }
+            function aqui() { return location.pathname + location.search; }
             // Telas de payoff/manejo: as "abas de payoff". Quando o limite de abas é atingido, uma nova tela de payoff
             // substitui a última aba desse tipo.
             function ehPayoff(path) { return /^\/(payoff|manejo)/.test(path || ''); }
@@ -64,6 +68,7 @@
                 try {
                     sessionStorage.setItem(CHAVE, JSON.stringify({
                         a: tabs.indexOf(ativa),
+                        p: semPrincipal ? aqui() : '', o: posPrincipal,
                         t: tabs.map(function(k) { return { c: k.atual || k.chave, t: k.titulo }; })
                     }));
                 } catch (e) {}
@@ -86,8 +91,10 @@
                 var st = null;
                 try { st = JSON.parse(sessionStorage.getItem(CHAVE) || 'null'); } catch (e) {}
                 if (!st || !st.t || !st.t.length || !ui()) return;
+                semPrincipal = !!st.p && st.p === aqui();          // fechada só vale para a mesma página
+                posPrincipal = st.o | 0;
                 st.t.slice(0, MAX).forEach(function(x) { if (x && x.c) tabs.push({ chave: x.c, titulo: x.t || 'Nova aba', frame: null }); });
-                if (tabs.length) ativar(st.a >= 0 && tabs[st.a] ? tabs[st.a] : null);
+                if (tabs.length) ativar(st.a >= 0 && tabs[st.a] ? tabs[st.a] : (semPrincipal ? tabs[0] : null));
             }
             var sufixo = /\s*[—–|-]\s*MyInvest.*$/i;
             function rotulo(doc, url) {
@@ -114,6 +121,9 @@
                     '#app-tabs .at{display:inline-flex;align-items:center;gap:.45rem;padding:.5rem .85rem;cursor:pointer;flex:0 0 auto;' +
                     'font-size:.82rem;font-weight:600;color:var(--text-secondary,#8b9bb4);border:1px solid transparent;border-bottom:none;' +
                     'border-radius:8px 8px 0 0;max-width:260px;user-select:none}' +
+                    '#app-tabs .at.levando{opacity:.4}' +
+                    '#app-tabs .at.antes{box-shadow:inset 3px 0 0 var(--nav-accent,#60a5fa)}' +
+                    '#app-tabs .at.depois{box-shadow:inset -3px 0 0 var(--nav-accent,#60a5fa)}' +
                     '#app-tabs .at:hover{color:var(--text-primary,#f2f6fc)}' +
                     '#app-tabs .at.sel{color:var(--nav-accent,#60a5fa);background:var(--card-bg,#10151f);border-color:var(--border-color,#222c3d);margin-bottom:-1px}' +
                     '#app-tabs .at .t{overflow:hidden;text-overflow:ellipsis}' +
@@ -147,26 +157,68 @@
                 ativa.frame.style.height = Math.max(320, h) + 'px';
             }
             function avisaResize(w) { try { w.dispatchEvent(new Event('resize')); } catch (e) {} }
+            // Ordem da faixa: as sub-abas, com a principal (null) encaixada em posPrincipal.
+            function ordem() {
+                var l = tabs.slice();
+                if (!semPrincipal) l.splice(Math.max(0, Math.min(posPrincipal, l.length)), 0, null);
+                return l;
+            }
+            function move(item, alvo, depois) {
+                if (item === alvo) return;
+                var l = ordem(); l.splice(l.indexOf(item), 1);
+                l.splice(l.indexOf(alvo) + (depois ? 1 : 0), 0, item);
+                if (!semPrincipal) posPrincipal = l.indexOf(null);
+                tabs = l.filter(function(k) { return k !== null; });      // os quadros não mudam de lugar (mover recarregaria)
+                render(); salvar();
+            }
+            function limpaMarcas() {
+                barra.querySelectorAll('.at').forEach(function(e) { e.classList.remove('antes', 'depois', 'levando'); });
+            }
             function render() {
                 if (!barra) return;
                 barra.innerHTML = '';
                 barra.classList.toggle('on', tabs.length > 0);
                 if (!tabs.length) return;
-                function aba(texto, sel, onClick, onClose) {
+                ordem().forEach(function(item) {
+                    var texto = item ? item.titulo : '🏠 ' + rotulo(document, location.pathname);
+                    function fecha() { if (item) fechar(item); else fecharPrincipal(); }
                     var d = document.createElement('div');
-                    d.className = 'at' + (sel ? ' sel' : ''); d.setAttribute('role', 'tab'); d.title = texto;
+                    d.className = 'at' + (ativa === item ? ' sel' : ''); d.setAttribute('role', 'tab');
+                    d.title = texto + ' — arraste para mudar a ordem';
                     var t = document.createElement('span'); t.className = 't'; t.textContent = texto; d.appendChild(t);
-                    d.addEventListener('click', onClick);
-                    if (onClose) {
-                        var x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Fechar esta aba';
-                        x.addEventListener('click', function(ev) { ev.stopPropagation(); onClose(); });
-                        d.appendChild(x);
-                        d.addEventListener('auxclick', function(ev) { if (ev.button === 1) { ev.preventDefault(); onClose(); } });
-                    }
+                    var x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Fechar esta aba';
+                    x.addEventListener('click', function(ev) { ev.stopPropagation(); fecha(); });
+                    d.appendChild(x);
+                    d.addEventListener('click', function() { ativar(item); });
+                    d.addEventListener('auxclick', function(ev) { if (ev.button === 1) { ev.preventDefault(); fecha(); } });
+                    d.draggable = true;
+                    d.addEventListener('dragstart', function(ev) {
+                        arrastada = item; d.classList.add('levando');
+                        ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', texto);
+                    });
+                    d.addEventListener('dragover', function(ev) {
+                        if (arrastada === undefined) return;
+                        ev.preventDefault();
+                        var r = d.getBoundingClientRect(), depois = ev.clientX > r.left + r.width / 2;
+                        d.classList.toggle('antes', !depois); d.classList.toggle('depois', depois);
+                    });
+                    d.addEventListener('dragleave', function() { d.classList.remove('antes', 'depois'); });
+                    d.addEventListener('drop', function(ev) {
+                        if (arrastada === undefined) return;
+                        ev.preventDefault();
+                        var r = d.getBoundingClientRect(), levada = arrastada;
+                        arrastada = undefined; limpaMarcas();
+                        move(levada, item, ev.clientX > r.left + r.width / 2);
+                    });
+                    d.addEventListener('dragend', function() { arrastada = undefined; limpaMarcas(); });
                     barra.appendChild(d);
-                }
-                aba('🏠 ' + rotulo(document, location.pathname), ativa === null, function() { ativar(null); }, null);
-                tabs.forEach(function(t) { aba(t.titulo, ativa === t, function() { ativar(t); }, function() { fechar(t); }); });
+                });
+            }
+            function fecharPrincipal() {
+                if (!tabs.length) return;
+                var i = ordem().indexOf(null);
+                semPrincipal = true;
+                if (ativa === null) ativar(tabs[i - 1] || tabs[i] || tabs[0]); else { render(); salvar(); }
             }
             var rolagemPrincipal = 0;                    // altura da página principal quando se saiu dela (voltar mostra o mesmo ponto)
             function ativar(t) {
@@ -196,6 +248,7 @@
                 tabs.forEach(function(k) { if (k === arg || (arg && k.frame && k.frame.contentWindow === arg)) t = k; });
                 if (!t) return;
                 var i = tabs.indexOf(t); tabs.splice(i, 1);
+                if (!tabs.length) { semPrincipal = false; posPrincipal = 0; }     // fechou tudo: volta à tela normal
                 if (t.frame && t.frame.parentNode) t.frame.parentNode.removeChild(t.frame);
                 if (ativa === t) ativar(tabs[i - 1] || tabs[i] || null); else { render(); salvar(); }
             }
@@ -209,8 +262,8 @@
                     if (t.frame) { try { t.frame.contentWindow.location.replace(u.href); } catch (e) { t.frame.src = u.href; } }
                     ativar(t); return true;
                 }
-                if (tabs.length >= MAX) {
-                    if (!ehPayoff(u.pathname)) { alert('Há ' + MAX + ' sub-abas abertas. Feche alguma antes de abrir outra.'); return false; }
+                if (cheio()) {
+                    if (!ehPayoff(u.pathname)) { alert('Há ' + MAX + ' abas abertas. Feche alguma antes de abrir outra.'); return false; }
                     // Limite atingido: o payoff novo substitui a última aba de payoff aberta.
                     var alvo = null;
                     tabs.forEach(function(k) { if (ehPayoff((k.atual || k.chave).split('?')[0])) alvo = k; });
@@ -239,7 +292,7 @@
                 function bate(c) { c = c || ''; var i = c.indexOf('?'), p = i < 0 ? c : c.slice(0, i); return u.search ? c === chave : p === u.pathname; }
                 var aberta = null;
                 tabs.forEach(function(k) { if (!aberta && (bate(k.chave) || bate(k.atual))) aberta = k; });
-                var naPrincipal = bate(location.pathname + location.search);
+                var naPrincipal = !semPrincipal && bate(aqui());
                 function fechaMenus() { document.querySelectorAll('.nav-dropdown.open, #profile-dropdown.open, #main-nav.open').forEach(function(d) { d.classList.remove('open'); }); }
                 if (!ativa) {                                         // 1ª aba ativa: o conteúdo dela é substituído (navegação normal)...
                     if (!aberta || naPrincipal) return;               // ...a não ser que a página já esteja numa sub-aba: vai para ela
@@ -249,7 +302,7 @@
                 fechaMenus();                                         // a página não recarrega: fecha os submenus que o clique deixou abertos
                 if (naPrincipal) { ativar(null); return; }            // é a página da 1ª aba: volta para ela (no mesmo ponto)
                 if (aberta) { ativar(aberta); return; }               // já aberta em outra sub-aba: só direciona, sem abrir outra
-                if (tabs.length >= MAX) { ativa = null; salvar(); location.assign(a.href); return; }
+                if (cheio()) { ativa = null; semPrincipal = false; salvar(); location.assign(a.href); return; }
                 abrir(a.href);
             });
             document.addEventListener('DOMContentLoaded', restaura);

@@ -2467,7 +2467,8 @@ def edit_estruturada(id):
         return redirect(url_for('opcoes'))
 
     return render_template('estruturada_form.html', op=op, edit=True,
-                           intl=bool(getattr(op, 'intl', False)))
+                           intl=bool(getattr(op, 'intl', False)),
+                           realizado_manejos=_estruturada_roll_adjustment(op)[0])
 
 
 @app.route('/estruturada/<int:id>/close', methods=['POST'])
@@ -23775,10 +23776,14 @@ def api_payoff_leg_book_price(ticker):
     fresco pra buscar); o front decide o lado (perna vendida usa ask, o
     custo de recomprar; perna comprada usa bid, o valor de vender), então
     devolve os dois e deixa a escolha pro chamador.
+
+    ?ultimo=1 (edição da estruturada): quer só o ÚLTIMO negócio, que vale
+    também com o pregão fechado.
     """
+    ultimo = request.args.get('ultimo') == '1'
     if _modo_mt5(current_user.id):         # MT5: último book recebido do Radar (instantâneo, sem OpLab)
         row = _mt5_quote_row(current_user.id, ticker)
-        if row and (_num_pos(row.bid) or _num_pos(row.ask) or _num_pos(row.last)):
+        if row and (_num_pos(row.last) if ultimo else (_num_pos(row.bid) or _num_pos(row.ask) or _num_pos(row.last))):
             _txt, _idade = _mt5_atualizado(row)
             return jsonify({'ok': True, 'market_open': True, 'fonte': 'MT5', 'atualizado': _txt, 'idade_min': _idade,
                             'bid': _num_pos(row.bid), 'ask': _num_pos(row.ask), 'last': _num_pos(row.last)})
@@ -23789,7 +23794,7 @@ def api_payoff_leg_book_price(ticker):
 
     _now = now_brt()
     market_open = (_now.weekday() < 5 and (10, 0) <= (_now.hour, _now.minute) < _b3_fechamento())
-    if not market_open:
+    if not market_open and not ultimo:
         return jsonify({'error': 'Pregão fechado — sem book de ofertas ao vivo.',
                         'market_open': False}), 409
 
@@ -23814,6 +23819,10 @@ def api_payoff_leg_book_price(ticker):
             return None
 
     bid, ask, last = _f(d.get('bid')), _f(d.get('ask')), _f(d.get('close'))
+    if ultimo:
+        if last is None:
+            return jsonify({'error': 'Sem último negócio para este ticker.', 'market_open': market_open}), 404
+        return jsonify({'ok': True, 'market_open': market_open, 'bid': bid, 'ask': ask, 'last': last})
     if bid is None and ask is None:
         return jsonify({'error': 'Sem book de ofertas para este ticker agora.',
                         'market_open': True}), 404

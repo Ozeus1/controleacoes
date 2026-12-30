@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="card" style="max-width: 860px; margin: 0 auto; padding: 2rem; position: relative;">
+<div class="card est-form" style="max-width: 1280px; width: 100%; margin: 0 auto; padding: 2rem; position: relative;">
     {% if edit and op %}
     <button type="button" onclick="fecharJanela()" title="Fechar (voltar sem sair salvando)" aria-label="Fechar"
             style="position:absolute; top:.6rem; right:.8rem; background:none; border:none; cursor:pointer;
@@ -63,7 +63,11 @@
   </label>
 </div>
 <div style="overflow-x:auto; margin-bottom:1rem;">
-            <style>#legs-table td{vertical-align:middle;} #legs-table td input, #legs-table td select{margin:0;} #legs-table td select[name=leg_opt_type]{min-width:92px;} #legs-table td select[name=leg_side]{min-width:118px;}</style>
+            <style>#legs-table td{vertical-align:middle;} #legs-table td input, #legs-table td select{margin:0;} #legs-table td select[name=leg_opt_type]{min-width:92px;} #legs-table td select[name=leg_side]{min-width:118px;}
+/* largura de sobra: os campos acompanham a coluna em vez de ficarem presos ao tamanho mínimo */
+@media (min-width:1000px) { #legs-table td input[name=leg_ticker], #legs-table td input[name=leg_quantity], #legs-table td input[name=leg_strike],
+  #legs-table td input[name=leg_expiration], #legs-table td input[name=leg_entry_price], #legs-table td input[name=leg_current_price] { width:100% !important; min-width:90px; }
+  #legs-table td input[name=leg_ticker] { min-width:130px; } #legs-table td input[name=leg_expiration] { min-width:150px; } }</style>
             <table id="legs-table" class="no-datatable" style="width:100%; min-width:0 !important; border-collapse:collapse !important; font-size:.88rem;">
                 <thead>
                     <tr style="background:var(--hover-bg);">
@@ -128,7 +132,7 @@
                                            value="{{ '%.2f'|format(leg.current_price)|replace('.', ',') }}"
                                            placeholder="0,00" style="width:80px; text-align:right;"
                                            oninput="recalc()">
-                                    <button type="button" class="leg-refresh-btn" title="Buscar bid/ask ao vivo do book (só com o pregão aberto)"
+                                    <button type="button" class="leg-refresh-btn" title="Buscar o último negócio" aria-label="Buscar o último negócio"
                                             style="background:none; border:none; cursor:pointer; padding:.15rem;
                                                    color:var(--text-secondary); font-size:.85rem; line-height:1;
                                                    opacity:.6; transition:opacity .15s;"
@@ -180,7 +184,7 @@
                                 <div style="display:flex; align-items:center; gap:.25rem;">
                                     <input type="text" name="leg_current_price" placeholder="0,00"
                                            style="width:80px; text-align:right;" oninput="recalc()">
-                                    <button type="button" class="leg-refresh-btn" title="Buscar bid/ask ao vivo do book (só com o pregão aberto)"
+                                    <button type="button" class="leg-refresh-btn" title="Buscar o último negócio" aria-label="Buscar o último negócio"
                                             style="background:none; border:none; cursor:pointer; padding:.15rem;
                                                    color:var(--text-secondary); font-size:.85rem; line-height:1;
                                                    opacity:.6; transition:opacity .15s;"
@@ -242,6 +246,46 @@
 
 {% if edit and op %}
 <form id="form-encerrar-op" method="post" action="{{ url_for('close_estruturada', id=op.id) }}" style="display:none;"></form>
+
+<dialog id="dlg-encerrar" aria-labelledby="dlg-titulo">
+    <h3 id="dlg-titulo">Encerrar operação?</h3>
+    <p class="dlg-sub" id="dlg-nome"></p>
+    <div class="dlg-rolo">
+        <table class="no-datatable">
+            <thead><tr><th>C/V</th><th>Ticker</th><th>Qtd</th><th>Entrada</th><th>Saída</th><th>Resultado</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    <dl>
+        <div><dt>Pernas abertas</dt><dd id="dlg-atual"></dd></div>
+        <div id="dlg-manejos-linha"><dt>Manejos já realizados</dt><dd id="dlg-manejos"></dd></div>
+        <div class="dlg-total"><dt>Resultado a gravar</dt><dd id="dlg-total"></dd></div>
+    </dl>
+    <p class="dlg-sub">A operação sai das posições abertas e vai para o Histórico com as cotações acima.</p>
+    <div class="dlg-botoes">
+        <button type="button" class="btn btn-secondary" id="dlg-cancelar" onclick="this.closest('dialog').close()">Cancelar</button>
+        <button type="button" class="btn btn-danger" onclick="this.disabled=true; document.getElementById('form-encerrar-op').submit();">Encerrar operação</button>
+    </div>
+</dialog>
+<style>
+#dlg-encerrar { width:min(94vw, 560px); max-height:90vh; overflow-y:auto; padding:1.4rem; border-radius:12px; margin:auto;
+                background:var(--card-bg); color:var(--text-primary); border:1px solid var(--border-color); box-shadow:0 20px 60px rgba(0,0,0,.6); }
+#dlg-encerrar::backdrop { background:rgba(2,6,23,.72); }
+#dlg-encerrar h3 { margin:0 0 .15rem; font-size:1.15rem; }
+#dlg-encerrar .dlg-sub { margin:0 0 .8rem; font-size:.82rem; color:var(--text-secondary); }
+#dlg-encerrar .dlg-rolo { overflow-x:auto; border:1px solid var(--border-color); border-radius:8px; }
+#dlg-encerrar table { width:100%; min-width:0 !important; margin:0; font-size:.82rem; border-collapse:collapse !important; }
+#dlg-encerrar th, #dlg-encerrar td { padding:.35rem .5rem !important; text-align:right; position:static !important; }
+#dlg-encerrar th:nth-child(-n+2), #dlg-encerrar td:nth-child(-n+2) { text-align:left; }
+#dlg-encerrar .dlg-lado, #dlg-encerrar .dlg-tk { font-weight:700; }
+#dlg-encerrar dl { margin:.8rem 0; }
+#dlg-encerrar dl div { display:flex; justify-content:space-between; gap:1rem; padding:.2rem 0; font-size:.88rem; }
+#dlg-encerrar dt { font-weight:400; color:var(--text-secondary); }
+#dlg-encerrar dd { margin:0; font-weight:700; }
+#dlg-encerrar .dlg-total { border-top:1px solid var(--border-color); margin-top:.3rem; padding-top:.5rem; font-size:1.05rem; }
+#dlg-encerrar .dlg-botoes { display:flex; justify-content:flex-end; gap:.6rem; flex-wrap:wrap; }
+#dlg-encerrar .dlg-botoes .btn { width:auto; margin:0; }
+</style>
 {% endif %}
 
 <script>
@@ -264,7 +308,7 @@ function addLeg() {
         <td style="padding:.35rem .4rem;"><input type="text" name="leg_entry_price" placeholder="0,00" style="width:80px; text-align:right;" oninput="recalc()"></td>
         <td style="padding:.35rem .4rem;"><div style="display:flex; align-items:center; gap:.25rem;">
             <input type="text" name="leg_current_price" placeholder="0,00" style="width:80px; text-align:right;" oninput="recalc()">
-            <button type="button" class="leg-refresh-btn" title="Buscar bid/ask ao vivo do book (só com o pregão aberto)"
+            <button type="button" class="leg-refresh-btn" title="Buscar o último negócio" aria-label="Buscar o último negócio"
                     style="background:none; border:none; cursor:pointer; padding:.15rem;
                            color:var(--text-secondary); font-size:.85rem; line-height:1;
                            opacity:.6; transition:opacity .15s;"
@@ -311,29 +355,26 @@ function removeLeg(btn) {
     recalc();
 }
 
-// ── Botão "🔄 atualizar": busca bid/ask ao vivo (pregão aberto) ────────────
-// Perna VENDIDA usa o ASK (custo de recomprar); perna COMPRADA usa o BID
-// (valor de vender agora) — mesma convenção da tela de Payoff. O campo
-// continua editável manualmente mesmo depois de atualizar via botão.
+// ── Botão "🔄 atualizar": traz o ÚLTIMO negócio ────────────────────────────
+// Nesta tela a cotação atual vira o preço de saída no encerramento; o último
+// negócio é o que mais se aproxima do que foi executado (não o bid/ask do
+// book). O campo continua editável manualmente.
 function refreshLegPrice(btn) {
     var row = btn.closest('.leg-row');
     var ticker = (row.querySelector('[name=leg_ticker]').value || '').trim().toUpperCase();
     if (!ticker) { alert('Preencha o ticker da perna antes de atualizar.'); return; }
-    var side = row.querySelector('[name=leg_side]').value;
     var input = row.querySelector('[name=leg_current_price]');
     btn.disabled = true;
     var original = btn.textContent;
     btn.textContent = '⏳';
-    fetch('/api/payoff-leg/book_price/' + encodeURIComponent(ticker))
+    fetch('/api/payoff-leg/book_price/' + encodeURIComponent(ticker) + '?ultimo=1')
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (res) {
             btn.disabled = false;
             btn.textContent = original;
             if (!res.ok || res.d.error) throw new Error(res.d.error || 'Erro ao buscar cotação');
-            var px = side === 'SELL' ? res.d.ask : res.d.bid;
-            if (px == null) px = side === 'SELL' ? res.d.bid : res.d.ask;   // fallback pro outro lado do book
-            if (px == null) px = res.d.last;
-            if (px == null) throw new Error('Sem preço disponível');
+            var px = res.d.last;
+            if (px == null) throw new Error('Sem último negócio');
             input.value = px.toFixed(2).replace('.', ',');
             recalc();
         })
@@ -479,10 +520,36 @@ function encerrarOperacao() {
     var ativo = {{ (op.underlying_asset or '—')|tojson }};
     salvarOperacao().then(function (ok) {
         if (!ok) return;
-        var pnlTxt = document.getElementById('prev-pnl').textContent;
-        var conf = confirm('Encerrar ' + nome + ' (' + ativo + ') com as cotações salvas?\n\nLucro atual: ' + pnlTxt);
-        if (conf) document.getElementById('form-encerrar-op').submit();
+        abreConfirmacao(nome, ativo);
     });
+}
+
+// Confirmação do encerramento: mostra o que será gravado, perna a perna.
+function abreConfirmacao(nome, ativo) {
+    var dlg = document.getElementById('dlg-encerrar');
+    var corpo = dlg.querySelector('tbody');
+    corpo.textContent = '';
+    var atual = 0;
+    document.querySelectorAll('#legs-body .leg-row').forEach(function (row) {
+        var v = function (n) { return row.querySelector('[name=' + n + ']').value.trim(); };
+        if (!v('leg_ticker')) return;
+        var venda = v('leg_side') === 'SELL', q = parseInt(v('leg_quantity'), 10) || 0;
+        var ent = parseVal(v('leg_entry_price')), sai = parseVal(v('leg_current_price'));
+        var res = (venda ? ent - sai : sai - ent) * q;
+        atual += res;
+        var tr = corpo.insertRow();
+        [[venda ? 'V' : 'C', 'dlg-lado ' + (venda ? 'negative' : 'positive')], [v('leg_ticker').toUpperCase(), 'dlg-tk'],
+         [q.toLocaleString('pt-BR'), ''], [fmtBRL(ent), ''], [fmtBRL(sai), ''], [fmtBRL(res), res >= 0 ? 'positive' : 'negative']]
+            .forEach(function (c) { var td = tr.insertCell(); td.textContent = c[0]; td.className = c[1]; });
+    });
+    var manejos = {{ (realizado_manejos or 0)|tojson }};
+    var total = atual + manejos;
+    var linha = function (id, v) { var e = document.getElementById(id); e.textContent = fmtBRL(v); e.className = v >= 0 ? 'positive' : 'negative'; };
+    document.getElementById('dlg-nome').textContent = nome + ' · ' + ativo;
+    document.getElementById('dlg-manejos-linha').style.display = manejos ? '' : 'none';
+    linha('dlg-atual', atual); linha('dlg-manejos', manejos); linha('dlg-total', total);
+    dlg.showModal();
+    document.getElementById('dlg-cancelar').focus();
 }
 {% endif %}
 

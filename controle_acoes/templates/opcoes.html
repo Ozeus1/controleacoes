@@ -3,6 +3,20 @@
 {% block content %}
 {# Ícone que abre o simulador de Rolagem de Opções pré-carregado (padrão: rolagem no tempo).
    legs = ticker,tipo,side,qtd,preço médio,strike,vencimento — pernas separadas por | #}
+<style>
+/* Tabela sem dados: o cartão vira uma linha discreta (título · aviso · botão). */
+.card.card-vazio { display:flex; flex-direction:row !important; align-items:center; flex-wrap:wrap; text-align:left; gap:.25rem .9rem; padding:.3rem 1rem !important;
+                   margin:.5rem 0 0 !important; min-height:0; box-shadow:none; }
+.card.card-vazio > div:first-child { display:contents !important; }
+.card.card-vazio h3 { order:1; margin:0 !important; padding:0; border:0; font-size:.85rem; font-weight:600; color:var(--text-secondary); }
+.card.card-vazio > p { order:2; flex:1 1 auto; margin:0; font-size:.78rem; color:var(--text-secondary); opacity:.75; text-align:left; }
+.card.card-vazio a.btn { order:3; margin-left:auto; padding:.1rem .55rem; font-size:.72rem; background:transparent !important;
+                         border:1px solid var(--border-color); color:var(--text-secondary) !important; width:auto; }
+.card.card-vazio a.btn:hover, .card.card-vazio a.btn:focus-visible { color:var(--text-primary); border-color:var(--accent-color); }
+.card.card-vazio > div:first-child > div { order:3; margin-left:auto; }
+/* celular: só título e botão, na mesma linha */
+@media (max-width:640px) { .card.card-vazio { flex-wrap:nowrap; justify-content:space-between; } .card.card-vazio > p { display:none; } .card.card-vazio a.btn { flex:0 0 auto; } }
+</style>
 {% macro roll_auto_link(o) -%}
 <a href="{{ url_for('busca_rolagem_automatica') }}?add=1&id={{ o.id }}&ticker={{ o.ticker|urlencode }}&side={{ 'BUY' if 'COMPRA' in (o.option_type or '') else 'SELL' }}&opt={{ 'PUT' if 'PUT' in (o.option_type or '') else 'CALL' }}&strike={{ '%.2f'|format(o.strike_price or 0) }}&exp={{ o.expiration_date.strftime('%Y-%m-%d') if o.expiration_date else '' }}&qty={{ o.quantity or 0 }}&avg={{ '%.2f'|format(o.sale_price or 0) }}&und={{ (o.underlying_asset or '')|urlencode }}"
    class="btn btn-sm btn-teal" title="Rolagem automática — abre a busca já com esta opção" target="_blank">🔁</a>
@@ -180,14 +194,14 @@
     </table>
 </div>
 {% else %}
-<div class="card">
+<div class="card card-vazio">
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>Venda Coberta de Calls</h3>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
             <a href="{{ url_for('add_option', type='VENDA_CALL') }}" class="btn btn-primary btn-sm">Adicionar Opção</a>
         </div>
     </div>
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">Sem opções de venda coberta cadastradas</p>
+    <p>Sem opções de venda coberta cadastradas</p>
 </div>
 {% endif %}
 
@@ -336,14 +350,14 @@
     </table>
 </div>
 {% else %}
-<div class="card" style="margin-top: 2rem;">
+<div class="card card-vazio">
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>Venda a Seco de Puts</h3>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
             <a href="{{ url_for('add_option', type='VENDA_PUT') }}" class="btn btn-primary btn-sm">Adicionar Put</a>
         </div>
     </div>
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">Sem vendas a seco de Puts cadastradas</p>
+    <p>Sem vendas a seco de Puts cadastradas</p>
 </div>
 {% endif %}
 
@@ -442,14 +456,14 @@
     </table>
 </div>
 {% else %}
-<div class="card" style="margin-top: 2rem;">
+<div class="card card-vazio">
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>Compra a Seco - Calls ITM</h3>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
             <a href="{{ url_for('add_option', type='COMPRA_CALL') }}" class="btn btn-primary btn-sm">Adicionar Call</a>
         </div>
     </div>
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">Sem compras a seco de Calls cadastradas</p>
+    <p>Sem compras a seco de Calls cadastradas</p>
 </div>
 {% endif %}
 
@@ -548,20 +562,20 @@
     </table>
 </div>
 {% else %}
-<div class="card" style="margin-top: 2rem;">
+<div class="card card-vazio">
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>Compra a Seco - Puts</h3>
         <div style="display: flex; gap: 0.5rem; align-items: center;">
             <a href="{{ url_for('add_option', type='COMPRA_PUT') }}" class="btn btn-primary btn-sm">Adicionar Put</a>
         </div>
     </div>
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">Sem compras a seco de Puts cadastradas</p>
+    <p>Sem compras a seco de Puts cadastradas</p>
 </div>
 {% endif %}
 
 {# ===== MACRO: tabela de spread reutilizável ===== #}
 {% macro spread_table(items, title, type_key) %}
-<div class="card" style="margin-top: 2rem;">
+<div class="card{{ '' if items else ' card-vazio' }}"{% if items %} style="margin-top: 2rem;"{% endif %}>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>{{ title }}</h3>
         <a href="{{ url_for('add_spread', type=type_key) }}" class="btn btn-primary btn-sm">Adicionar Trava</a>
@@ -663,7 +677,7 @@
         </tfoot>
     </table>
     {% else %}
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">Sem {{ title|lower }} cadastradas</p>
+    <p>Sem {{ title|lower }} cadastradas</p>
     {% endif %}
 </div>
 {% endmacro %}
@@ -676,19 +690,19 @@
 
 {# ===== MACRO: tabela de operações estruturadas (nacional e Tastytrade) ===== #}
 {% macro estruturada_card(items, title, add_url, cur, intl=False) %}
-<div class="card est-card" style="margin-top: 2rem;">
+<div class="card est-card{{ '' if items else ' card-vazio' }}"{% if items %} style="margin-top: 2rem;"{% endif %}>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; flex-wrap: wrap; gap: 0.5rem;">
         <h3>{{ title }}</h3>
         <a href="{{ add_url }}" class="btn btn-primary btn-sm">+ Nova Operação</a>
     </div>
 
-    {% if intl %}
+    {% if intl and items %}
     <div style="margin: 0 1rem 1rem 1rem; padding: 0.6rem 1rem; background: rgba(14,165,233,0.12); border-left: 3px solid #3b82f6; border-radius: 4px; font-size: 0.85rem; color: var(--text-secondary);">
         🇺🇸 Opções internacionais em <strong>US$</strong> — prêmios atualizados <strong>manualmente</strong>
         (✏️ Editar → "Cotação atual" de cada perna). Apenas a cotação do ativo subjacente é buscada no Yahoo
         pelo "Atualizar Cotações".
     </div>
-    {% elif not oplab_token_ok %}
+    {% elif items and not oplab_token_ok %}
     <div style="margin: 0 1rem 1rem 1rem; padding: 0.6rem 1rem; background: rgba(245,158,11,0.15); border-left: 3px solid #f59e0b; border-radius: 4px; font-size: 0.85rem; color: var(--text-secondary);">
         ⚠️ Token OpLab não configurado — cotações das opções não serão atualizadas pelo botão "Atualizar Cotações".
         <a href="{{ url_for('profile') }}" style="color: #f59e0b; margin-left: 0.4rem;">Configurar →</a>
@@ -869,7 +883,7 @@
     </table>
     </div>
     {% else %}
-    <p style="text-align: center; padding: 2rem; color: var(--text-secondary);">
+    <p>
         Nenhuma operação cadastrada em {{ title }}.
         <a href="{{ add_url }}">Criar primeira operação →</a>
     </p>
@@ -1681,7 +1695,7 @@ function editDeltaPut(optId, current) {
 #rl-bar { position:absolute; z-index:1500; display:none; align-items:center; gap:.45rem; padding:.3rem .5rem;
           background:var(--card-bg); border:1px solid #10b981; border-radius:8px; box-sizing:border-box;
           box-shadow:0 4px 14px rgba(0,0,0,.5); }
-#rl-bar input[type=range] { flex:1; min-width:0; margin:0; padding:0; height:18px; border:none; background:transparent;
+#rl-bar input[type=range] { flex:1; min-width:0; margin:0; padding:0; height:18px; border:none; background:transparent !important;
                             box-shadow:none; outline:none; accent-color:#10b981; cursor:pointer; }
 #rl-bar button { background:none; border:1px solid var(--border-color); color:var(--text-primary); border-radius:5px;
                  padding:0 .45rem; cursor:pointer; font-size:.85rem; line-height:1.5; }

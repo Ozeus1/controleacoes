@@ -23410,6 +23410,7 @@ def _rolagens_da_tela(user_id):
               .order_by(RollLog.roll_date.desc(), RollLog.id.desc()).all()):
         saiu, entrou = _json.loads(l.old_legs or '[]'), _json.loads(l.new_legs or '[]')
         out.append({'log': l, 'saiu': saiu, 'entrou': entrou,
+                    'categoria': _rolagens.categoria(saiu, entrou, l.roll_type, l.origin),
                     'saiu_txt': _rolagens.texto_pernas(saiu), 'entrou_txt': _rolagens.texto_pernas(entrou)})
     return out
 

@@ -194,3 +194,21 @@ def caixa_das_pernas(saiu, entrou):
 def numero_opcional(txt):
     """'' → None; '-1.234,50' → -1234.5. ValueError se não for número."""
     return None if not str(txt or '').strip() else round(_numero(txt), 2)
+
+
+def _classe(perna):
+    """(lado, CALL/PUT/ATIVO) da perna; na B3 a 5ª letra da opção é A–L (call) ou M–X (put)."""
+    letra = perna['t'][4:5]
+    especie = 'CALL' if 'A' <= letra <= 'L' else 'PUT' if 'M' <= letra <= 'X' else 'ATIVO'
+    return perna['s'], especie
+
+
+def categoria(saiu, entrou, tipo, origem):
+    """'rolagem': cada perna encerrada foi trocada por outra do mesmo lado e tipo.
+    'manejo': o resto (só encerrou, só incluiu, mudou de lado ou de CALL/PUT).
+    No avulso, o tipo "Manejo" escolhido à mão prevalece."""
+    if origem == 'avulso' and tipo == 'MANEJO':
+        return 'manejo'
+    if not saiu or sorted(map(_classe, saiu)) != sorted(map(_classe, entrou)):
+        return 'manejo'
+    return 'rolagem'

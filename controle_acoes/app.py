@@ -13736,6 +13736,18 @@ def _fut_contratos(ativo, user_id):
     return out, None
 
 
+def _fut_para_walls(ativo, lista, contrato, dia_walls):
+    """Contrato em que se opera no dia em que os Walls valem. Dólar: no último dia de negociação (o pregão antes
+    do vencimento) a liquidez já está no seguinte. Índice: a troca é no próprio dia do vencimento."""
+    if not contrato or not contrato.get('exp'):
+        return contrato
+    corte = _b3_proximo_pregao(dia_walls) if ativo == 'DOL' else dia_walls
+    for c in lista:
+        if c['exp'] and c['exp'] >= contrato['exp'] and date.fromisoformat(c['exp']) > corte:
+            return c
+    return contrato
+
+
 @app.route('/trader-futuros')
 @login_required
 def trader_futuros():
@@ -13870,6 +13882,19 @@ def api_trader_futuros(ativo):
     limite = min(data_pos or '9999', now_brt().date().isoformat())
     hist = _fut_historico(alvo['symbol'], limite, uid) if alvo else {}
     data_ref = max(hist) if hist else (data_pos or data_oi)
+    # Contrato vencendo no dia em que os Walls valem (o pregão seguinte ao do preço): usa o próximo, que é o que
+    # estará no gráfico do Profit, e converte os strikes para o preço dele.
+    if alvo and data_ref:
+        dia_walls = _b3_proximo_pregao(date.fromisoformat(data_ref))
+        novo = _fut_para_walls(a, minis if c_mini else contratos, alvo, dia_walls)
+        if novo is not alvo:
+            avisos.append(f"{alvo['symbol']} está no fim: níveis convertidos para o {novo['symbol']}, "
+                          f"o contrato de {dia_walls.strftime('%d/%m/%Y')}.")
+            c_cheio = _fut_para_walls(a, contratos, c_cheio, dia_walls)
+            c_mini = _fut_para_walls(a, minis, c_mini, dia_walls)
+            alvo = novo
+            hist = _fut_historico(alvo['symbol'], limite, uid)
+            data_ref = max(hist) if hist else data_ref
     spot, ajuste = hist.get(data_ref) or (None, None)
     if alvo and not hist and not data_pos:
         q, _eq = _brapi_fut_get('/quote', {'symbols': alvo['symbol']}, uid)
@@ -34415,6 +34440,14 @@ def _vol_diaria_progresso(chave, feitos, total, ticker):
             db.session.commit()
     except Exception:
         db.session.rollback()
+
+
+def _b3_proximo_pregao(d):
+    """Primeiro pregão da B3 DEPOIS do dia d (pula fim de semana e feriados)."""
+    d = d + timedelta(days=1)
+    while d.weekday() >= 5 or d in _b3_feriados(d.year):
+        d += timedelta(days=1)
+    return d
 
 
 def _b3_pregao_anterior(d):

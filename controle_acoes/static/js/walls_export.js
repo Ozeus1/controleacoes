@@ -49,8 +49,8 @@
    * também feriado, não só fim de semana (bug real: um pregão em sexta
    * calculava "segunda" como dia de validade do indicador, mas 07/09 é
    * feriado nacional — Independência —, sem pregão, e as linhas nunca
-   * apareciam no gráfico do Profit naquele dia). Ponto/facultativo (ex.:
-   * véspera de Natal) fica de fora — a B3 costuma operar normalmente.
+   * apareciam no gráfico do Profit naquele dia). 24/12 e 31/12 entram: não há
+   * pregão na B3 nesses dias (mesma lista de _b3_feriados no app.py).
    */
   function feriadosNacionaisBR(ano) {
     var pascoa = domingoPascoa(ano);
@@ -66,7 +66,9 @@
       [10, 2],  // Finados
       [10, 15], // Proclamação da República
       [10, 20], // Consciência Negra (feriado nacional desde 2024)
+      [11, 24], // Véspera de Natal (sem pregão)
       [11, 25], // Natal
+      [11, 31], // Último dia do ano (sem pregão)
     ];
     var chave = function (d) { return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
     var set = {};

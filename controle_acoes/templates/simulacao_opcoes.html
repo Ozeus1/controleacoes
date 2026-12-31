@@ -870,7 +870,7 @@ function trocaSeriePorVenc(sel) {
     var tk = ((document.querySelector('[name=underlying]') || {}).value || '').trim().toUpperCase();
     if (!tk) { semSerie(); return; }
     var wk = document.getElementById('chk-semanais');
-    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + (wk && wk.checked ? '1' : '0') + '&n_meses=12&n=todos')
+    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + (wk && wk.checked ? '1' : '0') + '&n_meses=24&n=todos')
         .then(function(r) { return r.json(); })
         .then(function(j) {
             if (j && !j.error) CAD_SIM_FULL = j;
@@ -918,7 +918,7 @@ function carregaVencimentos() {
     if (!tk) { EXP_LISTA = []; refazOpcoesExp(); return; }
     var chave = tk + '|' + semanais;
     EXP_TK = chave;
-    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + semanais + '&n_meses=12&n=10')
+    fetch('/api/cadeia/' + encodeURIComponent(tk) + '?weekly=' + semanais + '&n_meses=24&n=10')
         .then(function(r) { return r.json(); })
         .then(function(j) {
             if (EXP_TK !== chave) return;
@@ -989,9 +989,33 @@ window.abreCadeiaLinha = function(btn) {
     document.getElementById('sc-titulo').textContent =
         tk + ' · ' + tipo + ' — ' + (SC.venda ? 'VENDA' : 'COMPRA');
     document.getElementById('sc-modal').style.display = 'flex';
-    if (SC.dados && SC.dados.__tk === tk) { scRenderiza(); return; }
+    if (SC.dados && SC.dados.__tk === tk && scSelecionaExp()) { scRenderiza(); return; }
     scCarrega(false);
 };
+
+// Vencimento da perna em edição ('' se ainda não escolhido).
+function scExpDaPerna() {
+    var e = SC.row && SC.row.querySelector('[name=leg_exp]');
+    return e && /^\d{4}-\d{2}-\d{2}$/.test(e.value) ? e.value : '';
+}
+// Põe a lista no vencimento da perna; false = a cadeia carregada não o tem.
+function scSelecionaExp() {
+    var sel = document.getElementById('sc-exp'), alvo = scExpDaPerna();
+    if (!alvo) return true;
+    if (!sel.querySelector('option[value="' + alvo + '"]')) return false;
+    sel.value = alvo;
+    return true;
+}
+// Vencimentos e strikes das pernas: o servidor os inclui mesmo fora da janela padrão (longos ou semanais).
+function scPedidoDasPernas() {
+    var exps = [], ks = [];
+    document.querySelectorAll('#legs-body .leg-row').forEach(function(r) {
+        var e = r.querySelector('[name=leg_exp]'), k = scNum((r.querySelector('[name=leg_strike]') || {}).value);
+        if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.value) && exps.indexOf(e.value) < 0) exps.push(e.value);
+        if (k > 0) ks.push(k);
+    });
+    return (exps.length ? '&exps=' + exps.join(',') : '') + (ks.length ? '&strikes=' + ks.join(',') : '');
+}
 
 window.fechaCadeiaLinha = function() {
     document.getElementById('sc-modal').style.display = 'none';
@@ -1004,7 +1028,7 @@ window.scCarrega = function() {
     st.style.display = '';
     st.textContent = 'Buscando cadeia de ' + SC.ticker + '…';
     var wk = document.getElementById('sc-weekly').checked ? '1' : '0';
-    fetch('/api/cadeia/' + encodeURIComponent(SC.ticker) + '?weekly=' + wk + '&days=180&n=20')
+    fetch('/api/cadeia/' + encodeURIComponent(SC.ticker) + '?weekly=' + wk + '&n_meses=24&n=20' + scPedidoDasPernas())
         .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
         .then(function(res) {
             if (!res.ok || res.j.error) {
@@ -1017,9 +1041,7 @@ window.scCarrega = function() {
             sel.innerHTML = (res.j.expirations || []).map(function(e) {
                 return '<option value="' + e.exp + '">' + labelVenc(e.exp) + '</option>';
             }).join('');
-            // Já seleciona o vencimento da própria perna, se estiver na lista.
-            var expLinha = (SC.row.querySelector('[name=leg_exp]') || {}).value;
-            if (expLinha && sel.querySelector('option[value="' + expLinha + '"]')) sel.value = expLinha;
+            scSelecionaExp();               // já abre no vencimento da própria perna
             document.getElementById('sc-spot').textContent =
                 res.j.spot ? 'cotação ' + scBRL(res.j.spot) : '';
             scRenderiza();
@@ -1044,13 +1066,17 @@ window.scRenderiza = function() {
         lista.innerHTML = ''; return;
     }
     st.style.display = 'none';
+    var alvo = scExpDaPerna();
+    var falta = alvo && !document.querySelector('#sc-exp option[value="' + alvo + '"]');
     var lado = SC.venda ? 'bid' : 'ask';
     var colPreco = aberto
         ? '<th style="color:#60a5fa;" title="preço usado ao escolher">' + lado.toUpperCase() + ' ◄</th>' +
           '<th style="opacity:.6;">' + (lado === 'bid' ? 'ASK' : 'BID') + '</th>'
         : '<th style="color:#60a5fa;" title="preço usado: pregão fechado">ÚLTIMO ◄</th>' +
           '<th style="opacity:.6;">bid/ask</th>';
-    var h = '<div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.4rem;">'
+    var h = (falta ? '<div style="font-size:.8rem;color:#f59e0b;margin-bottom:.4rem;">⚠ Não há opções listadas no vencimento da perna (' +
+                      scData(alvo) + '). Mostrando ' + scData(exp) + '.</div>' : '')
+          + '<div style="font-size:.78rem;color:var(--text-secondary);margin-bottom:.4rem;">'
           + 'Clique na linha para preencher a perna. Prêmio = <strong>'
           + (aberto ? (SC.venda ? 'bid (venda)' : 'ask (compra)') : 'último negócio') + '</strong> · '
           + (aberto ? '<span style="color:#34d399;">🟢 pregão aberto</span>'

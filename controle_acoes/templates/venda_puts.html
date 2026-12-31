@@ -1080,7 +1080,8 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             tk + ' · ' + (info.lbl || ('Perna ' + letra.toUpperCase()));
         document.getElementById('ec-modal').style.display = 'flex';
         // Reaproveita a cadeia já carregada quando é o mesmo papel.
-        if (EC.dados && EC.dados.__tk === tk) { ecSelecionaExp(); ecRenderiza(); return; }
+        // ...desde que ela tenha o vencimento desta perna; senão busca de novo pedindo por ele.
+        if (EC.dados && EC.dados.__tk === tk && (ecSelecionaExp() || !ecExpAlvo())) { ecRenderiza(); return; }
         ecCarrega(false);
     };
 
@@ -1095,7 +1096,7 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
         st.style.display = '';
         st.textContent = 'Buscando cadeia de ' + EC.ticker + '…';
         var wk = document.getElementById('ec-weekly').checked ? '1' : '0';
-        fetch('/api/cadeia/' + encodeURIComponent(EC.ticker) + '?weekly=' + wk + '&days=180&n=20')
+        fetch('/api/cadeia/' + encodeURIComponent(EC.ticker) + '?weekly=' + wk + '&n_meses=24&n=20' + ecPedidoDaPerna())
             .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
             .then(function(res) {
                 if (!res.ok || res.j.error) {
@@ -1122,10 +1123,18 @@ table.no-datatable th:last-child, table.no-datatable td:last-child { text-align:
             .catch(function(e) { st.textContent = '⚠️ ' + e; });
     };
 
+    function ecExpAlvo() { return EC.exp || (document.getElementById('e-exp') || {}).value || ''; }
+    // Vencimento e strike da perna: o servidor os inclui mesmo fora da janela padrão.
+    function ecPedidoDaPerna() {
+        var alvo = ecExpAlvo(), el = EC.alvo ? ecCampo(EC.alvo.k) : null;
+        var v = el ? String(el.value) : '';          // campo numérico usa ponto; texto pode vir "1.234,50"
+        var k = parseFloat(v.indexOf(',') >= 0 ? v.replace(/\./g, '').replace(',', '.') : v) || 0;
+        return (alvo ? '&exps=' + alvo : '') + (k > 0 ? '&strikes=' + k : '');
+    }
     // Seleciona no <select> o vencimento da perna (EC.exp) ou, sem ele, o da estrutura.
     function ecSelecionaExp() {
         var sel = document.getElementById('ec-exp');
-        var alvo = EC.exp || document.getElementById('e-exp').value;
+        var alvo = ecExpAlvo();
         if (alvo && sel.querySelector('option[value="' + alvo + '"]')) { sel.value = alvo; return true; }
         return false;
     }

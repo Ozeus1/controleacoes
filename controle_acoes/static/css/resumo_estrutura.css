@@ -1,6 +1,6 @@
 /* ── Tabela de cálculo da estrutura ─────────────────────────────── */
 .re-titulo { margin:1rem 0 .4rem; font-weight:700; }
-.re-tab { width:100%; border-collapse:collapse; font-size:.82rem; }
+.re-tab { width:100%; min-width:0; border-collapse:collapse; font-size:.82rem; }
 .re-tab th, .re-tab td { border:1px solid var(--border-color); padding:.4rem .65rem; vertical-align:middle;
     white-space:normal !important; text-align:left !important; }
 .re-tab .re-conta { text-align:right !important; }

@@ -94,11 +94,12 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
 .leg-row.leg-editing .leg-edit{color:#60a5fa;}
 /* Perna desmarcada: fora do calculo, fica esmaecida */
 .leg-row:has(.leg-on:not(:checked)){opacity:.45;}
-#sim-metrics-bar{display:flex;gap:1.2rem;flex-wrap:wrap;padding:.6rem .9rem;
+#sim-metrics-bar{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:.7rem 1rem;align-items:start;padding:.6rem .9rem;
   background:var(--card-bg);border-radius:6px;margin-bottom:.8rem;font-size:.85rem;
   border:1px solid var(--border-color);}
-#sim-metrics-bar>div span{color:var(--text-secondary);}
-#sim-metrics-bar>div strong{margin-left:.3rem;}
+#sim-metrics-bar>div>span{display:block;font-size:.74rem;color:var(--text-secondary);}
+#sim-metrics-bar>div>strong{display:block;}
+#sim-metrics-bar+.dr-painel{margin:0 0 .8rem;}
 .positive{color:#34d399!important;}
 .negative{color:#f87171!important;}
 #chart-wrap-c{position:relative;width:100%;background:var(--hover-bg);
@@ -267,8 +268,16 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
       <div title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. A margem real é definida pela corretora/B3."><span>Margem estimada:</span><strong id="m-margem-c">—</strong></div>
       <div title="GM = lucro máximo ÷ margem estimada (sem margem, ÷ débito pago)"><span>GM (ganho/margem):</span><strong id="m-gm-c">—</strong></div>
       <div title="GM menos o rendimento da Selic no mesmo prazo, em pontos percentuais"><span>GM vs. Selic:</span><strong id="m-gmsel-c">—</strong></div>
-      <div title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair."><span>Delta estrutural:</span><strong id="m-delta-c">—</strong></div>
-      <div title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga)."><span>Delta de transição:</span><strong id="m-deltat-c">—</strong></div>
+    </div>
+    <div class="dr-painel">
+      <div class="dr-bloco" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair.">
+        <div class="dr-tit">Delta estrutural · pior cenário</div>
+        <div id="m-delta-c">—</div>
+      </div>
+      <div class="dr-bloco dr-larga" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga).">
+        <div class="dr-tit">Delta de transição · no vencimento</div>
+        <div id="m-deltat-c">—</div>
+      </div>
     </div>
 
     <!-- Gráfico -->
@@ -288,7 +297,7 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
 </div><!-- /card -->
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
-<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=3"></script>
 <script>

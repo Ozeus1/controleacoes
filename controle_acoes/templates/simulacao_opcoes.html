@@ -123,7 +123,9 @@
     border: 1px solid var(--border-color); border-radius: 6px; padding: .35rem .65rem;
     font-size: .82rem; pointer-events: none; white-space: nowrap; z-index: 10; }
 /* ── Métricas ── */
-#metrics { display: flex; gap: 1.4rem; flex-wrap: wrap; background: var(--hover-bg);
+@media (max-width:640px) { #metrics { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)) !important; } }
+#metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .9rem 1.2rem;
+    align-items: start; background: var(--hover-bg);
     border: 1px solid var(--border-color); border-radius: 8px;
     padding: .8rem 1.1rem; font-size: .88rem; margin-top: .9rem; }
 #metrics div span:first-child { color: var(--text-secondary); }
@@ -649,8 +651,6 @@
         <div id="m-margem-box" style="display:none;" title="Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem"><span>Margem aprox.</span><br><strong id="m-margem">—</strong></div>
         <div id="m-gm-box" style="display:none;" title="GM — ganho/margem: lucro máximo ÷ margem aproximada (sem margem, ÷ débito pago)"><span>GM — ganho/margem</span><br><strong id="m-gm">—</strong></div>
         <div id="m-gmsel-box" style="display:none;"><span>GM vs Selic</span><br><strong id="m-gmsel">—</strong></div>
-        <div id="m-dest-box" style="display:none;" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair."><span>Delta estrutural</span><br><strong id="m-dest">—</strong></div>
-        <div id="m-dtrans-box" style="display:none;" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga)."><span>Delta de transição</span><br><strong id="m-dtrans">—</strong></div>
         <div id="m-now-box" style="display:none;" title="Resultado no vencimento se o preço do ativo ficar onde está agora"><span>Lucro atual</span><br><strong id="m-now">—</strong></div>
         <div id="m-nowpct-box" style="display:none;" title="Lucro atual ÷ Lucro máximo (mesmo critério da coluna Lucro % da página Opções): quanto do lucro máximo já foi capturado (aqui, no vencimento, com o preço do ativo onde está agora)"><span>Lucro %</span><br><strong id="m-nowpct">—</strong></div>
         <div id="m-sai-box" style="display:none;" title="Quanto custa zerar a estrutura agora pelo book: compras vendidas no bid, vendas recompradas no ask (sem oferta, último negócio; sem negócio, teórico). Cr = recebe, Db = paga"><span>Custo saída</span><br><strong id="m-sai">—</strong></div>
@@ -660,6 +660,16 @@
         <div id="m-gamma-box" style="display:none;" title="Gamma total da posição"><span>Gamma</span><br><strong id="m-gamma">—</strong></div>
         <div id="m-theta-box" style="display:none;" title="Theta total da posição (R$/dia)"><span>Theta</span><br><strong id="m-theta">—</strong></div>
         <div id="m-vega-box" style="display:none;" title="Vega total da posição (R$ por 1% de vol)"><span>Vega</span><br><strong id="m-vega">—</strong></div>
+    </div>
+    <div class="dr-painel">
+      <div class="dr-bloco" id="m-dest-box" style="display:none;" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair.">
+        <div class="dr-tit">Delta estrutural · pior cenário</div>
+        <div id="m-dest">—</div>
+      </div>
+      <div class="dr-bloco dr-larga" id="m-dtrans-box" style="display:none;" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga).">
+        <div class="dr-tit">Delta de transição · no vencimento</div>
+        <div id="m-dtrans">—</div>
+      </div>
     </div>
 
     {# Aviso vencimentos diferentes #}
@@ -721,7 +731,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
-<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script>
 // ── Seletor de opções da cadeia (botão 🔎 em cada perna) ─────────────────────

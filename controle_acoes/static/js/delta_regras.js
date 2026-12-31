@@ -138,23 +138,45 @@
   }
 
   // ── Campos ──────────────────────────────────────────────────────────────
+  // Painel próprio, fora da grade de números: .dr-painel > .dr-bloco (título + corpo).
   function estilo() {
     if (document.getElementById('dr-css')) return;
     var st = document.createElement('style'); st.id = 'dr-css';
-    st.textContent =
-      '.dr-pos{color:var(--success-color,#10b981)!important}.dr-neg{color:var(--danger-color,#ef4444)!important}' +
-      '.dr-l{display:block;font-size:.76rem;font-weight:500;line-height:1.45;color:var(--text-secondary)}' +
-      '.dr-l b{font-weight:700;color:var(--text-primary)}.dr-al{color:#f59e0b!important;white-space:normal;max-width:17rem}' +
-      '.dr-link{display:inline-block;width:auto;margin:.15rem 0 0;padding:0;min-height:0;background:none;border:0;cursor:pointer;' +
-      'font-size:.74rem;font-weight:500;text-decoration:underline;color:var(--accent-color,#60a5fa)}' +
+    st.textContent = [
+      '.dr-painel{display:flex;flex-wrap:wrap;gap:.55rem;margin:.55rem 0 0;align-items:stretch;text-align:left}',
+      '.dr-bloco{flex:1 1 17rem;min-width:0;display:flex;flex-direction:column;background:var(--hover-bg);' +
+        'border:1px solid var(--border-color);border-radius:8px;padding:.6rem .8rem}',
+      '.dr-bloco.dr-larga{flex:2 1 28rem}',
+      '.dr-tit{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--text-secondary)}',
+      '.dr-pos{color:var(--success-color,#10b981)!important}.dr-neg{color:var(--danger-color,#ef4444)!important}',
+      '.dr-al{color:#f59e0b!important}[data-theme="light"] .dr-al{color:#92400e!important}',
+      '.dr-topo{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .6rem;margin-top:.3rem}',
+      '.dr-valor{font-size:1.35rem;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.dr-selo{display:inline-block;font-size:.72rem;font-weight:600;border-radius:999px;padding:1px 9px;' +
+        'border:1px solid var(--border-color);color:var(--text-primary)}',
+      '.dr-selo.dr-al{border-color:currentColor}',
+      '.dr-sub{display:block;font-size:.76rem;line-height:1.45;color:var(--text-secondary);margin-top:.15rem}',
+      '.dr-linhas{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .8rem;max-width:21rem;' +
+        'margin-top:.45rem;padding-top:.4rem;border-top:1px solid var(--border-color);font-size:.8rem}',
+      '.dr-linhas span{color:var(--text-secondary)}.dr-linhas b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.dr-cen{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.6rem,1fr));gap:.45rem;margin-top:.4rem}',
+      '.dr-cel{border:1px solid var(--border-color);border-radius:6px;padding:.4rem .55rem;background:var(--card-bg)}',
+      '.dr-cel span{display:block;font-size:.72rem;color:var(--text-secondary)}',
+      '.dr-cel b{display:block;font-size:1.05rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.dr-cel small{display:block;font-size:.7rem;line-height:1.35;color:var(--text-secondary)}',
+      '.dr-link{align-self:flex-start;width:auto;margin:auto 0 0;padding:.45rem 0 0;min-height:0;background:none;border:0;' +
+        'cursor:pointer;font-size:.76rem;font-weight:500;text-decoration:underline;color:var(--accent-color,#60a5fa)}',
+      '@media (pointer:coarse){.dr-link{min-height:44px}}',
+      '.dr-corpo{display:flex;flex-direction:column;flex:1}',
       '#dr-modal{margin:auto;width:100%;max-width:min(96vw,820px);max-height:90vh;overflow:auto;padding:1rem 1.1rem;' +
-      'border:1px solid var(--border-color);border-radius:10px;background:var(--card-bg,#111827);color:var(--text-primary);' +
-      'font-size:.84rem;line-height:1.5;text-align:left}' +
-      '#dr-modal::backdrop{background:rgba(0,0,0,.6)}#dr-modal h3{font-size:1.05rem;margin:.2rem 0 .4rem}' +
-      '#dr-modal p{margin:0 0 .5rem}#dr-modal .dr-al{max-width:none}#dr-modal .dr-rola{overflow-x:auto;margin-bottom:.6rem}' +
-      '#dr-modal table{min-width:0;width:100%;font-size:.8rem}#dr-modal th,#dr-modal td{padding:.3rem .5rem;text-align:right;white-space:nowrap}' +
-      '#dr-modal th:first-child,#dr-modal td:first-child{text-align:left}#dr-modal tr.dr-atual td{background:rgba(96,165,250,.14)}' +
-      '#dr-modal form{text-align:right;margin:.4rem 0 0}';
+        'border:1px solid var(--border-color);border-radius:10px;background:var(--card-bg,#111827);color:var(--text-primary);' +
+        'font-size:.84rem;line-height:1.5;text-align:left}',
+      '#dr-modal::backdrop{background:rgba(0,0,0,.6)}#dr-modal h3{font-size:1.05rem;margin:.2rem 0 .4rem}',
+      '#dr-modal p{margin:0 0 .5rem}#dr-modal .dr-rola{overflow-x:auto;margin-bottom:.6rem}',
+      '#dr-modal table{min-width:0;width:100%;font-size:.8rem}#dr-modal th,#dr-modal td{padding:.3rem .5rem;text-align:right;white-space:nowrap}',
+      '#dr-modal th:first-child,#dr-modal td:first-child{text-align:left}#dr-modal tr.dr-atual td{background:rgba(96,165,250,.14)}',
+      '#dr-modal form{text-align:right;margin:.4rem 0 0}'
+    ].join('');
     document.head.appendChild(st);
   }
 
@@ -167,32 +189,37 @@
 
   function limpa(el) {
     el.classList.remove('positive', 'negative');
+    el.classList.add('dr-corpo');
     el.textContent = '';
   }
 
   function rotuloLado(l) { return l.tipo === 'CALL' ? 'CALLs (alta)' : 'PUTs (queda)'; }
+  function linha(rotulo, v) { return '<span>' + rotulo + '</span>' + num(v); }
+
+  function htmlEstrutural(r) {
+    var linhas = '';
+    if (!r.ok) {
+      r.lados.forEach(function (l) { if (l.ok) linhas += linha('Só ' + rotuloLado(l), l.valor); });
+      return '<div class="dr-topo"><span class="dr-selo dr-al">⚠ Não calculável</span></div>' +
+        '<span class="dr-sub">' + r.motivo + '</span>' + (linhas ? '<div class="dr-linhas">' + linhas + '</div>' : '');
+    }
+    var dois = r.lados.length > 1;
+    var h = '<div class="dr-topo"><span class="dr-valor ' + cor(r.valor) + '">' + brlS(r.valor) + '</span>' +
+      '<span class="dr-selo">' + (r.valor > 0.004 ? 'recebe para sair' : r.valor < -0.004 ? 'paga para sair' : 'zero a zero') +
+      '</span></div><span class="dr-sub">' + (dois ? 'pior caso · ' : '') +
+      (r.porUnidade > 0 ? '+' : '') + nf(r.porUnidade, 2) + ' por estrutura</span>';
+    if (dois) {
+      r.lados.forEach(function (l) { linhas += linha(rotuloLado(l), l.valor); });
+      h += '<div class="dr-linhas">' + linhas + linha('Soma dos lados', r.soma) + '</div>';
+    }
+    r.avisos.forEach(function (a) { h += '<span class="dr-sub dr-al">⚠ ' + a + '</span>'; });
+    return h;
+  }
 
   function campoEstrutural(el, r, legs, spot) {
     limpa(el);
     if (!r) { el.textContent = '—'; return; }
-    if (!r.ok) {
-      var f = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
-      r.lados.forEach(function (l) {
-        if (l.ok) f += '<span class="dr-l">Só ' + rotuloLado(l) + ': ' + num(l.valor) + '</span>';
-      });
-      el.innerHTML = f;
-    } else {
-      var dois = r.lados.length > 1;
-      var h = '<span class="' + cor(r.valor) + '">' + brlS(r.valor) + '</span>' +
-        '<span class="dr-l">' + (dois ? 'pior caso: ' : '') +
-        (r.valor > 0.004 ? 'recebe para sair' : r.valor < -0.004 ? 'paga para sair' : 'zero a zero') +
-        ' (' + (r.porUnidade > 0 ? '+' : '') + nf(r.porUnidade, 2) + ' por estrutura)</span>';
-      if (dois)
-        h += '<span class="dr-l">' + r.lados.map(function (l) { return rotuloLado(l) + ' ' + num(l.valor); }).join(' · ') +
-          ' · soma ' + num(r.soma) + '</span>';
-      r.avisos.forEach(function (a) { h += '<span class="dr-l dr-al">⚠ ' + a + '</span>'; });
-      el.innerHTML = h;
-    }
+    el.innerHTML = htmlEstrutural(r);
     el.appendChild(linkModal('ver cálculo', legs, spot, 'estrutural'));
   }
 
@@ -203,18 +230,29 @@
     return t;
   }
 
+  function celula(rotulo, v, nota) {
+    return '<div class="dr-cel"><span>' + rotulo + '</span>' + num(v) + (nota ? '<small>' + nota + '</small>' : '') + '</div>';
+  }
+  function inclinacao(x, direcao) {
+    if (!x.porReal) return 'não muda dali em diante';
+    return (x.porReal > 0 ? 'ganha ' : 'perde ') + 'R$ ' + nf(Math.abs(x.porReal), 0) + ' por R$ 1 de ' + direcao;
+  }
+
   function campoTransicao(el, r, legs, spot) {
     limpa(el);
     if (!r) { el.textContent = '—'; return; }
     if (!r.ok) {
-      el.innerHTML = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
+      el.innerHTML = '<div class="dr-topo"><span class="dr-selo dr-al">⚠ Não calculável</span></div>' +
+        '<span class="dr-sub">' + r.motivo + '</span>';
     } else {
-      var h = '<span class="dr-l">Queda: ' + ladoTexto(r.baixo, 'queda') + '</span>' +
-        '<span class="dr-l">Melhor: ' + num(r.pico.total) + ' em ' + nf(r.pico.preco, 2) + '</span>';
-      if (r.fundo.total < Math.min(r.baixo.valor, r.alto.valor) - 0.004)
-        h += '<span class="dr-l">Pior: ' + num(r.fundo.total) + ' em ' + nf(r.fundo.preco, 2) + '</span>';
-      h += '<span class="dr-l">Alta: ' + ladoTexto(r.alto, 'alta') + '</span>';
-      el.innerHTML = h;
+      // na ordem do preço do ativo: queda → strikes (melhor/pior) → alta
+      var meio = [{rotulo: 'Melhor em ', p: r.pico}];
+      if (r.fundo.total < Math.min(r.baixo.valor, r.alto.valor) - 0.004) meio.push({rotulo: 'Pior em ', p: r.fundo});
+      meio.sort(function (a, b) { return a.p.preco - b.p.preco; });
+      var h = celula('Queda abaixo de ' + nf(r.baixo.strike, 2), r.baixo.valor, inclinacao(r.baixo, 'queda'));
+      meio.forEach(function (m) { h += celula(m.rotulo + nf(m.p.preco, 2), m.p.total); });
+      h += celula('Alta acima de ' + nf(r.alto.strike, 2), r.alto.valor, inclinacao(r.alto, 'alta'));
+      el.innerHTML = '<div class="dr-cen">' + h + '</div>';
     }
     el.appendChild(linkModal('ver cenários', legs, spot, 'transicao'));
   }
@@ -292,6 +330,7 @@
     if (elTransicao) campoTransicao(elTransicao, transicao(copia, spot), copia, spot);
   }
 
+  if (typeof document !== 'undefined') estilo();      // o painel já nasce estilizado, antes do 1º cálculo
   var api = {estrutural: estrutural, transicao: transicao, mostrar: mostrar};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.DeltaRegras = api;

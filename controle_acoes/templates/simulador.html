@@ -2,7 +2,7 @@
 {% block title %}Simulador{% endblock %}
 
 {% block extra_scripts %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/resumo_estrutura.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/resumo_estrutura.css') }}?v=2">
 <style>
 /* ── Planilha de pernas ─────────────────────────────────────────── */
 #sim-tab { width:100%; border-collapse:collapse; font-size:.88rem; min-width:920px; }
@@ -61,10 +61,10 @@
 
 /* ── Painel de métricas ─────────────────────────────────────────── */
 .sim-metrics {
-    display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
-    gap:.55rem; margin-top:.9rem;
+    display:flex; flex-wrap:wrap; gap:.55rem; margin-top:.9rem;   /* 6 por linha; a última linha estica */
 }
 .sim-met {
+    flex:1 1 calc(100% / 6 - .55rem); min-width:135px;
     background:var(--hover-bg); border:1px solid var(--border-color);
     border-radius:8px; padding:.55rem .8rem;
 }
@@ -253,9 +253,17 @@
     <div class="sim-met"><span class="lbl">Custo de entrada</span><span class="val" id="m-ent">—</span></div>
     <div class="sim-met"><span class="lbl">Custo de saída</span><span class="val" id="m-sai">—</span></div>
     <div class="sim-met" id="m-margem-box"><span class="lbl" title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. É uma estimativa — a corretora/B3 define a margem real.">Margem estimada</span><span class="val" id="m-margem">—</span></div>
-    <div class="sim-met"><span class="lbl" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair.">Delta estrutural</span><span class="val" id="m-delta-estrutural">—</span></div>
-    <div class="sim-met"><span class="lbl" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga).">Delta de transição</span><span class="val" id="m-delta-transicao">—</span></div>
     <div class="sim-met"><span class="lbl">Vencimento mais curto</span><span class="val" id="m-dte">—</span></div>
+  </div>
+  <div class="dr-painel">
+    <div class="dr-bloco" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Com CALL e PUT, cada lado é calculado à parte e vale o pior. Positivo = recebe para sair.">
+      <div class="dr-tit">Delta estrutural · pior cenário</div>
+      <div id="m-delta-estrutural">—</div>
+    </div>
+    <div class="dr-bloco dr-larga" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga).">
+      <div class="dr-tit">Delta de transição · no vencimento</div>
+      <div id="m-delta-transicao">—</div>
+    </div>
   </div>
 
   <!-- Gráfico ----------------------------------------------------- -->
@@ -347,7 +355,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
-<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='js/resumo_estrutura.js') }}?v=2"></script>
 <script>

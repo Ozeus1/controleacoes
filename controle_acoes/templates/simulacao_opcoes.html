@@ -2586,17 +2586,24 @@ document.addEventListener('DOMContentLoaded', function() {
     function lote(ls) {
         if (!ls.length) return null;
         var g = ls.reduce(function (a, x) { return gcd(a, x.q); }, 0);
-        return (g >= MIN && g % PASSO === 0) ? g : null;      // null = sem lote claro
+        if (g >= MIN && g % PASSO === 0) return g;
+        // BOVA11/SMAL11: pernas iguais (ex.: 650 e 650) também formam um lote
+        var igual = ls.every(function (x) { return x.q === ls[0].q && window.qtdLivre(x.el); });
+        return igual ? ls[0].q : null;                        // null = sem lote claro
     }
     function mostra() {
         var g = lote(linhas());
         if (g) inp.value = g;
+        window.qtdAjusta(inp);
+        ls_ajusta();
     }
+    function ls_ajusta() { linhas().forEach(function (x) { window.qtdAjusta(x.el); }); }
+    function minimo(ls) { return ls.length && window.qtdLivre(ls[0].el) ? 1 : MIN; }
     function escala(novoLote) {
         var ls = linhas(); if (!ls.length) return;
         var g = lote(ls);
         ls.forEach(function (x) {
-            x.el.value = g ? (x.q / g) * novoLote : Math.max(MIN, x.q + (novoLote - (parseInt(inp.value, 10) || MIN)));
+            x.el.value = g ? Math.round((x.q / g) * novoLote) : Math.max(minimo(ls), x.q + (novoLote - (parseInt(inp.value, 10) || MIN)));
         });
         inp.value = g ? novoLote : inp.value;
         scheduleRedraw(); atualizaTeoricos();
@@ -2604,17 +2611,17 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function passo(d) {
         var ls = linhas(), g = lote(ls);
-        if (g) { var n = g + d; if (n >= MIN) escala(n); return; }
+        if (g) { var n = g + d; if (n >= minimo(ls)) escala(n); return; }
         // sem lote claro: ±100 em cada perna (nenhuma abaixo de 100)
-        if (ls.some(function (x) { return x.q + d < MIN; })) return;
+        if (ls.some(function (x) { return x.q + d < minimo(ls); })) return;
         ls.forEach(function (x) { x.el.value = x.q + d; });
         scheduleRedraw(); atualizaTeoricos();
+        ls_ajusta();
     }
     document.getElementById('sim-qtd-mais').addEventListener('click', function () { passo(PASSO); });
     document.getElementById('sim-qtd-menos').addEventListener('click', function () { passo(-PASSO); });
     inp.addEventListener('change', function () {
-        var v = Math.round((parseInt(inp.value, 10) || MIN) / PASSO) * PASSO;
-        if (v < MIN) v = MIN;
+        var v = window.qtdNorm(inp, MIN);
         if (lote(linhas())) escala(v); else inp.value = v;
     });
     var body = document.getElementById('legs-body');

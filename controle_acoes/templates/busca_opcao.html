@@ -208,7 +208,7 @@
       <div class="bo-pnt-campos">
         <label>Ticker<input id="pnt-ticker" type="text" maxlength="12" oninput="this.value=this.value.toUpperCase();pntAtualiza()"></label>
         <label>Lado<select id="pnt-lado" onchange="pntLado()"><option value="C">C — compra</option><option value="V">V — venda</option></select></label>
-        <label title="Mínimo 100">Qtd.<input id="pnt-qtd" type="number" min="100" step="100" value="100" oninput="pntAtualiza()" onblur="pntQtdMin()"></label>
+        <label title="Mínimo 100 (BOVA11 e SMAL11: qualquer quantidade)">Qtd.<input id="pnt-qtd" type="number" min="100" step="100" value="100" oninput="pntAtualiza()" onblur="pntQtdMin()"></label>
         <label id="pnt-l-base" title="Lim. pr. no Pnt: preço em que o robô começa">Preço base<input id="pnt-base" type="text" inputmode="decimal" oninput="PNT.editou.base=1;pntAtualiza()"></label>
         <label title="Incr/Decr pr. busca: passo de cada ajuste (sempre positivo; na venda o Pnt decrementa)">Incremento<input id="pnt-passo" type="text" inputmode="decimal" value="0,01" oninput="pntAtualiza()"></label>
         <label title="Intervalo (s) entre os ajustes (o Pr. da busca exige esta coluna)">Intervalo (s)<input id="pnt-int" type="number" min="1" step="1" value="10" oninput="pntAtualiza()"></label>
@@ -488,7 +488,8 @@ function pntLado(inicial){
   _pntEl('pnt-l-alvo').firstChild.nodeValue = 'Alvo ' + (compra ? '(teto' + (ask ? ' = ask' : '') + ')' : '(piso' + (bid ? ' = bid' : '') + ')');
   pntAtualiza();
 }
-function pntQtdMin(){ var q = parseInt(_pntEl('pnt-qtd').value, 10); if (!(q >= 100)) { _pntEl('pnt-qtd').value = 100; pntAtualiza(); } }
+function pntLivre(){ return /^(BOVA|SMAL)/i.test(_pntEl('pnt-ticker').value.trim()); }
+function pntQtdMin(){ var q = parseInt(_pntEl('pnt-qtd').value, 10); if (!(q >= (pntLivre() ? 1 : 100))) { _pntEl('pnt-qtd').value = 100; pntAtualiza(); } }
 window.pntSet = function(campo, v){ _pntEl('pnt-' + campo).value = v; PNT.editou[campo] = 1; pntAtualiza(); };
 function pntCalc(){
   var tk = _pntEl('pnt-ticker').value.trim().toUpperCase(), cv = _pntEl('pnt-lado').value;
@@ -496,8 +497,8 @@ function pntCalc(){
   var iv = parseInt(_pntEl('pnt-int').value, 10), alvo = _pntNum(_pntEl('pnt-alvo').value);
   var erros = [], avisos = [];
   if (!tk) erros.push('Informe o ticker.');
-  if (!(q >= 100)) erros.push('Quantidade mínima: 100.');
-  else if (q % 100) avisos.push('Quantidade fora do lote padrão de 100.');
+  if (!(q >= (pntLivre() ? 1 : 100))) erros.push('Quantidade mínima: ' + (pntLivre() ? 1 : 100) + '.');
+  else if (q % 100 && !pntLivre()) avisos.push('Quantidade fora do lote padrão de 100.');
   if (!(base > 0)) erros.push('Informe o preço base (sem ' + (cv === 'C' ? 'bid' : 'ask') + ' no book: use uma das sugestões ou digite).');
   if (!(passo > 0)) erros.push('Informe o incremento (positivo).');
   if (!(iv >= 1)) erros.push('Informe o intervalo em segundos (o Pr. da busca exige esta coluna).');

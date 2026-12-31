@@ -331,6 +331,86 @@
 </script>
 
 <head>
+    <script>
+    /* Quantidades de BOVA11 e SMAL11 (e das suas opções): qualquer inteiro é válido, e as setas
+       continuam andando de 100 em 100. Para os demais papéis vale a regra de cada tela. */
+    (function () {
+        var LIVRE = /^(BOVA|SMAL)/;
+        var TICKER = /\b[A-Z]{4}(?:\d{1,2}|[A-X]\d{1,4}(?:W\d)?E?)\b/g;
+        var CAMPOS = ['[name=underlying]', '[name=underlying_asset]', '#spread-underlying', '#sl-ativo', '#sim-ativo',
+            '#mg-ativo', '#cadeia-ativo-sel', '#cadeia-ativo', '#e-ativo', '#ba-ativo-sel', '#ba-ativo',
+            '#bo-ativo-sel', '#bo-ativo', '#cx-ativo', '#f-underlying', '#lc-ativo-sel', '#mp-ticker',
+            '#fyt-ticker-livre', '#fyt-ticker'];
+        var MODAIS = ['bm-qty', 'bam-qty', 'lcm-qty', 'plm-qty', 'fytm-qty'];   // o ativo está no próprio modal
+        function tickers(no) {
+            var txt = no.textContent || '';
+            if (no.querySelectorAll) [].forEach.call(no.querySelectorAll('input:not([type=number]):not([type=date])'),
+                function (i) { txt += ' ' + String(i.value || '').toUpperCase(); });
+            return txt.match(TICKER);
+        }
+        function dosTickers(lista) { return lista.some(function (t) { return LIVRE.test(t); }); }
+        function doCampo() {            // null = a tela não tem campo de ativo
+            var tem = false;
+            for (var i = 0; i < CAMPOS.length; i++) {
+                var el = document.querySelector(CAMPOS[i]);
+                if (el) tem = true;
+                var v = el ? String(el.value || '').trim().toUpperCase() : '';
+                if (v && v !== '__OUTRO__') return LIVRE.test(v);
+            }
+            return tem ? false : null;
+        }
+        function acima(el) {
+            for (var no = el.parentElement, n = 0; no && no !== document.body && n < 8; no = no.parentElement, n++) {
+                var l = tickers(no);
+                if (l) return dosTickers(l);
+            }
+            return null;
+        }
+        window.qtdLivre = function (el) {
+            var r, pnt = el && el.id === 'pnt-qtd' && document.getElementById('pnt-ticker');
+            if (pnt) return LIVRE.test(String(pnt.value).trim().toUpperCase());
+            if (el) {
+                var linha = el.closest('tr, .leg-row');
+                var l = linha && tickers(linha);
+                if (l) return dosTickers(l);
+                if (MODAIS.indexOf(el.id) >= 0 && (r = acima(el)) !== null) return r;
+            }
+            if ((r = doCampo()) !== null) return r;
+            return !!(el && acima(el));
+        };
+        // Quantidade digitada: livre aceita qualquer inteiro; os demais arredondam para o lote de 100.
+        window.qtdNorm = function (el, padrao) {
+            var v = parseInt(el.value, 10) || padrao || 100;
+            return window.qtdLivre(el) ? Math.max(1, v) : Math.max(100, Math.round(v / 100) * 100);
+        };
+        /* Campo com step=100: o navegador conta os passos a partir de `min`, então 650 seria inválido.
+           Nos papéis livres, `min` acompanha o resto da divisão por 100 (650 → min 50: setas 750/550). */
+        window.qtdAjusta = function (el) {
+            if (!el || el.type !== 'number') return;
+            if (el.dataset.min0 === undefined) {
+                if (el.getAttribute('step') !== '100') return;
+                el.dataset.min0 = el.getAttribute('min') || '';
+            }
+            if (el.getAttribute('step') !== '100') return;
+            var min = el.dataset.min0;
+            if (window.qtdLivre(el)) {
+                var v = Number(el.value), resto = v > 0 && v % 1 === 0 ? v % 100 : 0;
+                if (resto) min = String(resto);
+                else if (Number(min) % 100) min = '0';
+            }
+            if (min === '') el.removeAttribute('min');
+            else if (el.getAttribute('min') !== min) el.setAttribute('min', min);
+        };
+        function todos() { [].forEach.call(document.querySelectorAll('input[type=number]'), window.qtdAjusta); }
+        ['focusin', 'pointerdown', 'keydown', 'input', 'change'].forEach(function (ev) {
+            document.addEventListener(ev, function (e) {
+                if (e.key === 'Enter') todos(); else window.qtdAjusta(e.target);
+            }, true);
+        });
+        document.addEventListener('click', todos, true);       // antes da validação do formulário
+        document.addEventListener('DOMContentLoaded', todos);
+    })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script>
@@ -1295,7 +1375,7 @@
    - Vencimento único: preencher um vencimento copia para todas as pernas
      (pernas STOCK/readonly são puladas); novas linhas herdam automaticamente.
    - Lote de 100: inputs de qtd viram number com min/step=100 (spinner anda de
-     100 em 100); desmarcado, passo 1. Preferências salvas no navegador. */
+     100 em 100; BOVA11/SMAL11 aceitam qualquer inteiro); desmarcado, passo 1. Preferências salvas no navegador. */
 window.initLegHelpers = function (o) {
   var cont = document.querySelector(o.container);
   var chkE = document.getElementById('chk-same-exp');
@@ -1332,9 +1412,10 @@ window.initLegHelpers = function (o) {
       // Spinner do input number ocupa ~20px — garante largura p/ "1000" + setas
       i.style.minWidth = '85px';
       if (chkL.checked) {
-        i.min = 100; i.step = 100;
-        if ((parseInt(i.value, 10) || 0) < 100) i.value = 100;
-      } else { i.min = 1; i.step = 1; }
+        i.dataset.min0 = '100'; i.min = 100; i.step = 100;
+        if ((parseInt(i.value, 10) || 0) < (window.qtdLivre(i) ? 1 : 100)) i.value = 100;
+        window.qtdAjusta(i);
+      } else { delete i.dataset.min0; i.min = 1; i.step = 1; }
     });
   }
   function applySameExp(src) {

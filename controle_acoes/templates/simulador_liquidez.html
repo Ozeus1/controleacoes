@@ -1170,8 +1170,7 @@ window.simTipoMudou = function (sel) {
 };
 
 window.simQtyMudou = function (input) {
-    var v = Math.round((parseInt(input.value, 10) || 100) / 100) * 100;
-    input.value = Math.max(100, v);
+    input.value = window.qtdNorm(input);
     simRecalc();
 };
 

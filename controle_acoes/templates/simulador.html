@@ -689,8 +689,7 @@ window.simTipoMudou = function (sel) {
 
 // Quantidade sempre em lotes de 100 (padrão de mercado de opções na B3).
 window.simQtyMudou = function (input) {
-    var v = Math.round((parseInt(input.value, 10) || 100) / 100) * 100;
-    input.value = Math.max(100, v);
+    input.value = window.qtdNorm(input);
     simRecalc();
 };
 

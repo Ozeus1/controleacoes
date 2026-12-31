@@ -329,9 +329,10 @@ function calcNet() {
     var qty = document.getElementById('spread-qty');
     chk.checked = localStorage.getItem('legs-lot100') !== '0';
     function apply(){
-        if (chk.checked) { qty.min = 100; qty.step = 100;
-            if ((parseInt(qty.value, 10) || 0) < 100) qty.value = 100; }
-        else { qty.min = 1; qty.step = 1; }
+        if (chk.checked) { qty.dataset.min0 = '100'; qty.min = 100; qty.step = 100;
+            if ((parseInt(qty.value, 10) || 0) < (window.qtdLivre(qty) ? 1 : 100)) qty.value = 100;
+            window.qtdAjusta(qty); }
+        else { delete qty.dataset.min0; qty.min = 1; qty.step = 1; }
         qty.dispatchEvent(new Event('input'));
     }
     chk.addEventListener('change', function(){

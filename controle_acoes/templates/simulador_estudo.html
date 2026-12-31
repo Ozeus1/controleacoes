@@ -603,8 +603,7 @@ window.simTipoMudou = function (sel) {
 
 // Quantidade sempre em lotes de 100 (padrão de mercado de opções na B3).
 window.simQtyMudou = function (input) {
-    var v = Math.round((parseInt(input.value, 10) || 100) / 100) * 100;
-    input.value = Math.max(100, v);
+    input.value = window.qtdNorm(input);
     simRecalc();
 };
 
@@ -1119,13 +1118,14 @@ window.jbLoteMudou = function (input) {
     var opcoes = lerPernas().filter(function (l) { return l.type !== 'STOCK' && l.qty > 0; });
     if (!opcoes.length) return;
     var atual = Math.min.apply(null, opcoes.map(function (l) { return l.qty; }));
-    var novo = Math.max(100, Math.round((parseInt(input.value, 10) || atual) / 100) * 100);
+    var novo = window.qtdNorm(input, atual);
     var fator = novo / atual;
     input.value = novo;
     Array.prototype.forEach.call(document.querySelectorAll('#sim-body tr.leg-row'), function (tr) {
         var el = tr.querySelector('.leg-qty'), q = parseInt(el.value, 10) || 0;
         var papel = (tr.querySelector('.leg-type') || {}).value === 'STOCK';
-        if (q) el.value = papel ? Math.round(q * fator) : Math.max(100, Math.round(q * fator / 100) * 100);
+        if (q) el.value = papel ? Math.round(q * fator)
+            : window.qtdLivre(el) ? Math.max(1, Math.round(q * fator)) : Math.max(100, Math.round(q * fator / 100) * 100);
     });
     if (jbModo() === 'manual') document.getElementById('jb-papel-qty').value = Math.round(jbPapelQtd() * fator);
     input.blur();

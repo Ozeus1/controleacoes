@@ -181,6 +181,18 @@
             </div>
             <div class="kpi-sub">Ações + FIIs recebidos</div>
         </a>
+        {% if delta_est %}
+        <div class="card kpi-card" title="Quanto a carteira vale por ponto do IBOV: (Ações + FIIs + Calls ITM com delta &gt; 0,8) ÷ IBOV. ETFs ficam de fora.">
+            <div class="kpi-label">Delta Estrutural (IBOV)</div>
+            <div class="kpi-value">R$ {{ "%.2f"|format(delta_est.por_ponto)|replace('.', ',') }}<span style="font-size:.65em;font-weight:600;">/pt</span></div>
+            <div class="kpi-sub">{{ delta_est.base | brl }} ÷ {{ "{:,}".format(delta_est.ibov|round|int).replace(',', '.') }} pts<br>
+                ≈ {{ "%.1f"|format(delta_est.minis)|replace('.', ',') }} mini índices
+                {% if delta_est.n_calls %}<br><span title="Calls pela exposição no ativo: delta × quantidade × cotação do ativo, em vez do valor do prêmio">Pela exposição das calls:
+                    <strong>R$ {{ "%.2f"|format(delta_est.por_ponto_expo)|replace('.', ',') }}/pt</strong></span>{% endif %}
+                {% if delta_est.fora %}<br><span style="color:var(--warning-color, #f59e0b);" title="{% for c in delta_est.fora %}{{ c.ticker }}: {{ ('delta ' ~ ('%.2f'|format(c.delta)).replace('.', ',')) if c.delta is not none else 'sem cotação' }}{% if not loop.last %} · {% endif %}{% endfor %}">{{ delta_est.fora|length }} call(s) fora: delta ≤ 0,8</span>{% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     <!-- Pizzas 2x2 — donut com total no centro + legenda em lista (valor + %) -->

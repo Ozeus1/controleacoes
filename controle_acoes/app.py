@@ -26536,6 +26536,42 @@ def api_importar_b3():
 # Patrimônio: totais por tipo, snapshots diários e curva de evolução
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _delta_estrutural_carteira(user_id, base_ativos, precos):
+    """Delta estrutural da carteira: valor em R$ por ponto do IBOV = (ações + FIIs + Calls ITM) / IBOV.
+    ETFs ficam de fora. Só entram as CALLs compradas com delta > 0,8 (Black-Scholes, VI do prêmio atual).
+    `precos` = {ticker: cotação} dos ativos em carteira, para calls sem cotação do ativo. None sem o IBOV."""
+    idx = MarketIndex.query.filter_by(ticker='^BVSP').first()
+    ibov = float(idx.price or 0) if idx else 0.0
+    if ibov <= 0:
+        return None
+    hoje = date.today()
+    r = math.log(1 + float(Settings.get_value('selic_rate', user_id=user_id, default='14.5')) / 100.0)
+    valor_calls = expo_calls = 0.0
+    n_calls, fora = 0, []
+    for o in Option.query.filter_by(user_id=user_id, option_type='COMPRA_CALL').all():
+        if o.expiration_date and o.expiration_date < hoje:
+            continue
+        qtd = o.quantity or 0
+        premio = o.current_option_price if (o.current_option_price or 0) > 0 else (o.sale_price or 0)
+        S = o.underlying_price or precos.get((o.underlying_asset or '').upper()) or 0
+        K = o.strike_price or 0
+        delta = None
+        if S > 0 and K > 0 and premio > 0 and o.expiration_date:
+            T = max((o.expiration_date - hoje).days, 1) / 365.0
+            delta = _bs_greeks(S, K, T, r, _implied_vol(S, K, T, r, premio, True), 'CALL').get('delta')
+        if delta is None or delta <= 0.8:
+            fora.append({'ticker': o.ticker, 'delta': delta})
+            continue
+        n_calls += 1
+        valor_calls += qtd * premio
+        expo_calls += qtd * S * delta
+    base = base_ativos + valor_calls
+    return {'ibov': ibov, 'base': round(base, 2), 'por_ponto': base / ibov,
+            'minis': base / ibov / 0.2,          # mini índice: R$ 0,20 por ponto
+            'valor_calls': round(valor_calls, 2), 'n_calls': n_calls, 'fora': fora,
+            'base_expo': round(base_ativos + expo_calls, 2), 'por_ponto_expo': (base_ativos + expo_calls) / ibov}
+
+
 def _calls_itm_patrimonio(user_id):
     """Compra a seco de CALL (Calls ITM) conta como patrimônio: valor de mercado atual
     (qtd × cotação da opção; sem cotação, o preço pago), mais investido e lucro não realizado.
@@ -26834,6 +26870,10 @@ def resumo():
     total_calls_itm = calls_itm['valor']
     total_equity += total_calls_itm
 
+    delta_est = _delta_estrutural_carteira(
+        current_user.id, total_acoes + total_fiis,
+        {a.ticker.upper(): a.current_price for a in assets if (a.current_price or 0) > 0})
+
             
     # Process FII Details for Table and Broad Chart
     fii_table_data = []
@@ -27001,7 +27041,7 @@ def resumo():
     return render_template('resumo.html',
                          total_equity=total_equity, total_acoes=total_acoes,
                          total_fiis=total_fiis, total_etfs=total_etfs,
-                         total_calls_itm=total_calls_itm, calls_itm=calls_itm,
+                         total_calls_itm=total_calls_itm, calls_itm=calls_itm, delta_est=delta_est,
                          total_dividends=total_dividends,
                          total_realized_profit=total_realized_profit,
                          avg_4m_realized_profit=avg_4m_realized_profit,

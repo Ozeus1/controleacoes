@@ -1,11 +1,12 @@
 /* Delta Estrutural e Delta de Transição, conforme o material de estudo.
  *
  * ESTRUTURAL (pior cenário, ativo além de todos os strikes): soma strike × quantidade.
- *   CALL inverte os sinais (compra −, venda +); PUT mantém (compra +, venda −).
+ *   CALL troca o sinal e mantém o strike (compra −, venda +); PUT mantém o sinal (compra +, venda −).
  *   Positivo = recebe para sair; zero = zero a zero; negativo = paga para sair.
- *   Regras: compradas = vendidas; a opção mais ITM é a comprada; compradas vencem junto ou depois das
- *   vendidas (nas PUTs, o vencimento é o mesmo). Fora da regra não se calcula: o campo avisa o motivo.
- *   Estrutura com CALLs e PUTs: cada lado é conferido e calculado separado (só um deles pode ficar ITM).
+ *   Regras da CALL: compradas = vendidas; a opção mais ITM é a comprada; compradas no mesmo vencimento
+ *   das vendidas ou mais longo. Regras da PUT: as duas primeiras, e compradas no mesmo vencimento.
+ *   CALLs e PUTs juntas: cada lado é conferido e calculado separado, depois somado; o delta combinado
+ *   é o do pior caso (o menor dos lados). Fora da regra não se calcula: o campo avisa o motivo.
  *
  * TRANSIÇÃO (no vencimento): valor da estrutura em cada preço do ativo, só pelo valor intrínseco,
  *   sem mudar sinais (compra recebe, venda paga).
@@ -46,46 +47,59 @@
     return null;
   }
 
+  // Um lado (só CALLs ou só PUTs): confere as três regras e soma os strikes.
+  function lado(tipo, s) {
+    var x = {tipo: tipo, ok: false};
+    function falha(m) { x.motivo = m; return x; }
+    var c = soma(s, 'BUY'), v = soma(s, 'SELL');
+    if (c !== v) return falha('compradas (' + nf(c, 0) + ') ≠ vendidas (' + nf(v, 0) + ')');
+    // a mais ITM (CALL: menor strike; PUT: maior) com saldo tem de ser comprada
+    var saldo = {};
+    s.forEach(function (l) { saldo[l.strike] = (saldo[l.strike] || 0) + sinal(l) * l.qty; });
+    var ks = Object.keys(saldo).map(Number).sort(function (a, b) { return tipo === 'CALL' ? a - b : b - a; });
+    for (var i = 0; i < ks.length; i++) {
+      if (!saldo[ks[i]]) continue;
+      if (saldo[ks[i]] < 0) return falha('a mais ITM (strike ' + nf(ks[i], 2) + ') é vendida; a regra exige que seja comprada');
+      break;
+    }
+    var datadas = s.filter(function (l) { return l.exp; }).length;
+    if (datadas && datadas < s.length) return falha('há perna sem vencimento');
+    if (tipo === 'PUT' && vencs(s).length > 1) return falha('os vencimentos têm de ser iguais');
+    var vc = vencs(s.filter(function (l) { return l.side === 'BUY'; }));
+    var vv = vencs(s.filter(function (l) { return l.side === 'SELL'; }));
+    if (vc.length && vv.length && vc[0] < vv[vv.length - 1]) return falha('há comprada vencendo antes de uma vendida');
+    x.ok = true;
+    x.strikes = ks.length;
+    x.termos = s.map(function (l) { return {sinal: (tipo === 'CALL' ? -1 : 1) * sinal(l), qty: l.qty, strike: l.strike}; });
+    x.valor = r2(x.termos.reduce(function (a, t) { return a + t.sinal * t.qty * t.strike; }, 0));
+    return x;
+  }
+
   function estrutural(legs) {
     var ops = opcoes(legs);
     if (!ops.length) return null;
-    function falha(m) { return {ok: false, motivo: m}; }
     var imp = impedimento(legs, ops);
-    if (imp) return falha(imp);
-    var comp = soma(ops, 'BUY'), vend = soma(ops, 'SELL');
-    if (comp !== vend) return falha('compradas (' + nf(comp, 0) + ') ≠ vendidas (' + nf(vend, 0) + ')');
-
-    var lados = [], tipos = ['CALL', 'PUT'];
-    for (var t = 0; t < tipos.length; t++) {
-      var tipo = tipos[t], s = ops.filter(function (l) { return l.type === tipo; });
-      if (!s.length) continue;
-      var c = soma(s, 'BUY'), v = soma(s, 'SELL');
-      if (c !== v) return falha('nas ' + tipo + 's, compradas (' + nf(c, 0) + ') ≠ vendidas (' + nf(v, 0) + ')');
-      // a mais ITM (CALL: menor strike; PUT: maior) com saldo tem de ser comprada
-      var saldo = {};
-      s.forEach(function (l) { saldo[l.strike] = (saldo[l.strike] || 0) + sinal(l) * l.qty; });
-      var ks = Object.keys(saldo).map(Number).sort(function (a, b) { return tipo === 'CALL' ? a - b : b - a; });
-      for (var i = 0; i < ks.length; i++) {
-        if (!saldo[ks[i]]) continue;
-        if (saldo[ks[i]] < 0) return falha('a ' + tipo + ' mais ITM (strike ' + nf(ks[i], 2) + ') é vendida; a regra exige que seja comprada');
-        break;
-      }
-      var vc = vencs(s.filter(function (l) { return l.side === 'BUY'; }));
-      var vv = vencs(s.filter(function (l) { return l.side === 'SELL'; }));
-      if (tipo === 'PUT' && vencs(s).length > 1) return falha('nas PUTs, todos os vencimentos têm de ser iguais');
-      if (vc.length && vv.length && vc[0] < vv[vv.length - 1]) return falha('há ' + tipo + ' comprada vencendo antes de uma vendida');
-      var termos = s.map(function (l) { return {sinal: (tipo === 'CALL' ? -1 : 1) * sinal(l), qty: l.qty, strike: l.strike}; });
-      lados.push({tipo: tipo, strikes: ks.length, termos: termos,
-                  valor: r2(termos.reduce(function (a, x) { return a + x.sinal * x.qty * x.strike; }, 0))});
-    }
+    if (imp) return {ok: false, motivo: imp, lados: []};
+    var lados = [];
+    ['CALL', 'PUT'].forEach(function (tipo) {
+      var s = ops.filter(function (l) { return l.type === tipo; });
+      if (s.length) lados.push(lado(tipo, s));
+    });
+    var fora = lados.filter(function (l) { return !l.ok; });
+    if (fora.length)
+      return {ok: false, lados: lados,
+              motivo: fora.map(function (l) { return l.tipo + 's: ' + l.motivo; }).join('; ')};
     var valor = Math.min.apply(null, lados.map(function (l) { return l.valor; }));
+    var total = r2(lados.reduce(function (a, l) { return a + l.valor; }, 0));
     var unidade = ops.reduce(function (a, l) { return mdc(a, l.qty); }, 0) || 1;
     var avisos = [];
+    if (ops.every(function (l) { return !l.exp; }))
+      avisos.push('Sem vencimento informado: as pernas foram consideradas no mesmo vencimento.');
     if (valor < -0.004 && montagem(legs) < -0.004)
       avisos.push('Montagem paga com delta negativo: o material recomenda montar no zero a zero ou com crédito.');
     if (lados.some(function (l) { return l.tipo === 'PUT' && l.strikes >= 3 && Math.abs(l.valor) < 0.005; }))
       avisos.push('Borboleta com PUT: há risco de volatilidade ao desmontar.');
-    return {ok: true, valor: valor, porUnidade: r2(valor / unidade), lados: lados, avisos: avisos};
+    return {ok: true, valor: valor, soma: total, porUnidade: r2(valor / unidade), lados: lados, avisos: avisos};
   }
 
   function transicao(legs, spot) {
@@ -156,17 +170,26 @@
     el.textContent = '';
   }
 
+  function rotuloLado(l) { return l.tipo === 'CALL' ? 'CALLs (alta)' : 'PUTs (queda)'; }
+
   function campoEstrutural(el, r, legs, spot) {
     limpa(el);
     if (!r) { el.textContent = '—'; return; }
     if (!r.ok) {
-      el.innerHTML = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
+      var f = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
+      r.lados.forEach(function (l) {
+        if (l.ok) f += '<span class="dr-l">Só ' + rotuloLado(l) + ': ' + num(l.valor) + '</span>';
+      });
+      el.innerHTML = f;
     } else {
+      var dois = r.lados.length > 1;
       var h = '<span class="' + cor(r.valor) + '">' + brlS(r.valor) + '</span>' +
-        '<span class="dr-l">' + (r.valor > 0.004 ? 'recebe para sair' : r.valor < -0.004 ? 'paga para sair' : 'zero a zero') +
+        '<span class="dr-l">' + (dois ? 'pior caso: ' : '') +
+        (r.valor > 0.004 ? 'recebe para sair' : r.valor < -0.004 ? 'paga para sair' : 'zero a zero') +
         ' (' + (r.porUnidade > 0 ? '+' : '') + nf(r.porUnidade, 2) + ' por estrutura)</span>';
-      if (r.lados.length > 1)
-        h += '<span class="dr-l">' + r.lados.map(function (l) { return (l.tipo === 'CALL' ? 'na alta ' : 'na queda ') + num(l.valor); }).join(' · ') + '</span>';
+      if (dois)
+        h += '<span class="dr-l">' + r.lados.map(function (l) { return rotuloLado(l) + ' ' + num(l.valor); }).join(' · ') +
+          ' · soma ' + num(r.soma) + '</span>';
       r.avisos.forEach(function (a) { h += '<span class="dr-l dr-al">⚠ ' + a + '</span>'; });
       el.innerHTML = h;
     }
@@ -224,15 +247,22 @@
   function secaoEstrutural(r) {
     var h = '<h3>Delta Estrutural: o pior cenário</h3>' +
       '<p>Quanto você recebe (+) ou paga (−) para encerrar a estrutura quando o ativo passa de todos os strikes. ' +
-      'Soma strike × quantidade: nas <b>CALLs os sinais são invertidos</b> (compra −, venda +); nas <b>PUTs são mantidos</b>.</p>' +
-      '<p>Só vale com: compradas = vendidas; a opção mais ITM comprada; compradas vencendo junto ou depois das vendidas ' +
-      '(nas PUTs, no mesmo vencimento).</p>';
-    if (!r.ok) return h + '<p class="dr-al">⚠ Não calculável: ' + r.motivo + '.</p>';
+      'Soma strike × quantidade. Na <b>CALL troca o sinal</b> e mantém o strike (compra −, venda +). ' +
+      'Na <b>PUT mantém o sinal</b> (compra +, venda −).</p>' +
+      '<p><b>CALL:</b> 1) compradas = vendidas; 2) a opção mais ITM é comprada; 3) compradas no mesmo vencimento ' +
+      'das vendidas ou mais longo.<br><b>PUT:</b> 1) compradas = vendidas; 2) a opção mais ITM é comprada; ' +
+      '3) compradas no mesmo vencimento.</p>' +
+      '<p>Com CALLs e PUTs juntas, cada lado é calculado separado e depois somado. O delta estrutural combinado ' +
+      'é o do <b>pior caso</b> (o menor dos dois), porque o ativo só pode disparar para um lado.</p>';
+    if (!r.lados.length) return h + '<p class="dr-al">⚠ Não calculável: ' + r.motivo + '.</p>';
     r.lados.forEach(function (l) {
-      h += '<p><b>' + l.tipo + 's:</b> ' + l.termos.map(function (x) {
+      h += '<p><b>' + rotuloLado(l) + ':</b> ' + (l.ok ? l.termos.map(function (x) {
         return (x.sinal > 0 ? '+' : '−') + ' (' + nf(x.qty, 0) + ' × ' + nf(x.strike, 2) + ')';
-      }).join(' ') + ' = ' + num(l.valor) + '</p>';
+      }).join(' ') + ' = ' + num(l.valor) : '<span class="dr-al">⚠ ' + l.motivo + '</span>') + '</p>';
     });
+    if (!r.ok) return h + '<p class="dr-al">⚠ Delta estrutural não calculável.</p>';
+    if (r.lados.length > 1)
+      h += '<p><b>Soma dos lados:</b> ' + num(r.soma) + '<br><b>Delta estrutural combinado (pior caso):</b> ' + num(r.valor) + '</p>';
     r.avisos.forEach(function (a) { h += '<p class="dr-al">⚠ ' + a + '</p>'; });
     return h;
   }

@@ -26536,25 +26536,60 @@ def api_importar_b3():
 # Patrimônio: totais por tipo, snapshots diários e curva de evolução
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _delta_estrutural_carteira(user_id, base_ativos, precos):
-    """Delta estrutural da carteira: valor em R$ por ponto do IBOV = (ações + FIIs + Calls ITM) / IBOV.
-    ETFs ficam de fora. Só entram as CALLs compradas com delta > 0,8 (Black-Scholes, VI do prêmio atual).
-    `precos` = {ticker: cotação} dos ativos em carteira, para calls sem cotação do ativo. None sem o IBOV."""
-    idx = MarketIndex.query.filter_by(ticker='^BVSP').first()
-    ibov = float(idx.price or 0) if idx else 0.0
-    if ibov <= 0:
+_FECH_CACHE = {}
+
+
+def _fechamentos_1a(ticker):
+    """{data: fechamento ajustado} de 1 ano (Yahoo), guardado até o fim do dia. Falha não fica guardada."""
+    chave = (ticker, date.today())
+    if chave not in _FECH_CACHE:
+        try:
+            simbolo = ticker + '.SA' if _is_b3_yahoo_ticker(ticker) else ticker
+            dados = {r['t']: r['c'] for r in _yahoo_fetch(simbolo) if r.get('c')}
+        except Exception:
+            app.logger.warning('beta: sem histórico de %s', ticker, exc_info=True)
+            dados = {}
+        if not dados:
+            return {}
+        _FECH_CACHE[chave] = dados
+    return _FECH_CACHE[chave]
+
+
+def _beta(ativo, indice, minimo=60):
+    """Inclinação dos retornos diários do ativo contra os do índice (nas datas comuns). None com pouco histórico."""
+    datas = sorted(set(ativo) & set(indice))
+    pares = [(indice[b] / indice[a] - 1, ativo[b] / ativo[a] - 1) for a, b in zip(datas, datas[1:])]
+    if len(pares) < minimo:
         return None
+    mx = sum(x for x, _ in pares) / len(pares)
+    my = sum(y for _, y in pares) / len(pares)
+    var = sum((x - mx) ** 2 for x, _ in pares)
+    return sum((x - mx) * (y - my) for x, y in pares) / var if var > 0 else None
+
+
+def _posicoes_para_beta(user_id):
+    """Ações e FIIs da carteira + Calls ITM com delta > 0,8. ETFs ficam de fora.
+    Cada item: valor (quanto pesa no patrimônio) e exposicao (quanto se mexe com o ativo: na call,
+    delta × quantidade × cotação do ativo). Devolve (itens, calls_fora)."""
+    itens, precos, fora = {}, {}, []
+    for a in Asset.query.filter(Asset.user_id == user_id, Asset.quantity > 0).all():
+        tk = (a.ticker or '').upper().strip()
+        preco = a.current_price if (a.current_price or 0) > 0 else (a.avg_price or 0)
+        precos[tk] = preco
+        if a.type not in ('ACAO', 'FII'):
+            continue
+        it = itens.setdefault((tk, a.type), {'ticker': tk, 'tipo': a.type, 'ativo': tk, 'valor': 0.0, 'exposicao': 0.0})
+        it['valor'] += a.quantity * preco
+        it['exposicao'] += a.quantity * preco
     hoje = date.today()
     r = math.log(1 + float(Settings.get_value('selic_rate', user_id=user_id, default='14.5')) / 100.0)
-    valor_calls = expo_calls = 0.0
-    n_calls, fora = 0, []
     for o in Option.query.filter_by(user_id=user_id, option_type='COMPRA_CALL').all():
         if o.expiration_date and o.expiration_date < hoje:
             continue
-        qtd = o.quantity or 0
+        ativo = (o.underlying_asset or '').upper().strip()
         premio = o.current_option_price if (o.current_option_price or 0) > 0 else (o.sale_price or 0)
-        S = o.underlying_price or precos.get((o.underlying_asset or '').upper()) or 0
-        K = o.strike_price or 0
+        S = o.underlying_price or precos.get(ativo) or 0
+        K, qtd = o.strike_price or 0, o.quantity or 0
         delta = None
         if S > 0 and K > 0 and premio > 0 and o.expiration_date:
             T = max((o.expiration_date - hoje).days, 1) / 365.0
@@ -26562,14 +26597,39 @@ def _delta_estrutural_carteira(user_id, base_ativos, precos):
         if delta is None or delta <= 0.8:
             fora.append({'ticker': o.ticker, 'delta': delta})
             continue
-        n_calls += 1
-        valor_calls += qtd * premio
-        expo_calls += qtd * S * delta
-    base = base_ativos + valor_calls
-    return {'ibov': ibov, 'base': round(base, 2), 'por_ponto': base / ibov,
-            'minis': base / ibov / 0.2,          # mini índice: R$ 0,20 por ponto
-            'valor_calls': round(valor_calls, 2), 'n_calls': n_calls, 'fora': fora,
-            'base_expo': round(base_ativos + expo_calls, 2), 'por_ponto_expo': (base_ativos + expo_calls) / ibov}
+        itens[(o.ticker, 'CALL', o.id)] = {'ticker': o.ticker, 'tipo': 'CALL', 'ativo': ativo, 'delta': delta,
+                                           'valor': qtd * premio, 'exposicao': qtd * S * delta}
+    return list(itens.values()), fora
+
+
+@app.route('/api/resumo/beta')
+@login_required
+def api_resumo_beta():
+    """Índice de variação da carteira contra o IBOV: Σ(beta × exposição) ÷ valor da carteira."""
+    from concurrent.futures import ThreadPoolExecutor
+    itens, fora = _posicoes_para_beta(current_user.id)
+    if not itens:
+        return jsonify({'error': 'Sem ações, FIIs ou Calls ITM para calcular.'})
+    ibov = _fechamentos_1a('^BVSP')
+    if not ibov:
+        return jsonify({'error': 'Não foi possível baixar o histórico do IBOV agora.'})
+    ativos = sorted({i['ativo'] for i in itens})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        hist = dict(zip(ativos, pool.map(_fechamentos_1a, ativos)))
+    betas = {t: _beta(hist[t], ibov) for t in ativos}
+    for i in itens:
+        i['beta'] = betas.get(i['ativo'])
+    usados = [i for i in itens if i['beta'] is not None]
+    valor = sum(i['valor'] for i in usados)
+    if valor <= 0:
+        return jsonify({'error': 'Sem histórico de preços suficiente para os ativos da carteira.'})
+    return jsonify({
+        'indice': sum(i['beta'] * i['exposicao'] for i in usados) / valor,
+        'valor': round(valor, 2),
+        'itens': sorted(itens, key=lambda i: -abs((i['beta'] or 0) * i['exposicao'])),
+        'sem_historico': sorted({i['ticker'] for i in itens if i['beta'] is None}),
+        'calls_fora': fora,
+    })
 
 
 def _calls_itm_patrimonio(user_id):
@@ -26870,10 +26930,6 @@ def resumo():
     total_calls_itm = calls_itm['valor']
     total_equity += total_calls_itm
 
-    delta_est = _delta_estrutural_carteira(
-        current_user.id, total_acoes + total_fiis,
-        {a.ticker.upper(): a.current_price for a in assets if (a.current_price or 0) > 0})
-
             
     # Process FII Details for Table and Broad Chart
     fii_table_data = []
@@ -27041,7 +27097,7 @@ def resumo():
     return render_template('resumo.html',
                          total_equity=total_equity, total_acoes=total_acoes,
                          total_fiis=total_fiis, total_etfs=total_etfs,
-                         total_calls_itm=total_calls_itm, calls_itm=calls_itm, delta_est=delta_est,
+                         total_calls_itm=total_calls_itm, calls_itm=calls_itm,
                          total_dividends=total_dividends,
                          total_realized_profit=total_realized_profit,
                          avg_4m_realized_profit=avg_4m_realized_profit,

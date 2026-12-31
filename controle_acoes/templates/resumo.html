@@ -39,6 +39,7 @@
     .blur-toggle.blurred { color: var(--accent-color); }
 
     /* Aplicar blur em todos os números da página quando .blurred-mode estiver ativa */
+    body.blurred-mode #beta-dlg td,
     body.blurred-mode .kpi-value,
     body.blurred-mode .kpi-sub,
     body.blurred-mode .pie-box,
@@ -181,19 +182,29 @@
             </div>
             <div class="kpi-sub">Ações + FIIs recebidos</div>
         </a>
-        {% if delta_est %}
-        <div class="card kpi-card" title="Quanto a carteira vale por ponto do IBOV: (Ações + FIIs + Calls ITM com delta &gt; 0,8) ÷ IBOV. ETFs ficam de fora.">
-            <div class="kpi-label">Delta Estrutural (IBOV)</div>
-            <div class="kpi-value">R$ {{ "%.2f"|format(delta_est.por_ponto)|replace('.', ',') }}<span style="font-size:.65em;font-weight:600;">/pt</span></div>
-            <div class="kpi-sub">{{ delta_est.base | brl }} ÷ {{ "{:,}".format(delta_est.ibov|round|int).replace(',', '.') }} pts<br>
-                ≈ {{ "%.1f"|format(delta_est.minis)|replace('.', ',') }} mini índices
-                {% if delta_est.n_calls %}<br><span title="Calls pela exposição no ativo: delta × quantidade × cotação do ativo, em vez do valor do prêmio">Pela exposição das calls:
-                    <strong>R$ {{ "%.2f"|format(delta_est.por_ponto_expo)|replace('.', ',') }}/pt</strong></span>{% endif %}
-                {% if delta_est.fora %}<br><span style="color:var(--warning-color, #f59e0b);" title="{% for c in delta_est.fora %}{{ c.ticker }}: {{ ('delta ' ~ ('%.2f'|format(c.delta)).replace('.', ',')) if c.delta is not none else 'sem cotação' }}{% if not loop.last %} · {% endif %}{% endfor %}">{{ delta_est.fora|length }} call(s) fora: delta ≤ 0,8</span>{% endif %}
+        <div class="card kpi-card" title="Quanto a carteira costuma variar quando o IBOV varia (beta de 1 ano). Ações + FIIs + Calls ITM com delta &gt; 0,8; ETFs ficam de fora.">
+            <div class="kpi-label">Variação x IBOV (beta)</div>
+            <div class="kpi-value" id="beta-indice">…</div>
+            <div class="kpi-sub" id="beta-corpo" style="display:none;">
+                Se o IBOV variar
+                <input type="number" id="beta-ibov" value="3" step="0.5" aria-label="Variação do IBOV em %" style="width:4.6rem;margin:.2rem .15rem;padding:.15rem .35rem;text-align:right;">%<br>
+                a carteira varia ≈ <strong id="beta-pct"></strong><br>
+                <strong id="beta-reais"></strong><br>
+                <button type="button" id="beta-ver" style="background:none;border:0;color:var(--accent-color,#60a5fa);cursor:pointer;width:auto;margin:.3rem 0 0;padding:0;font-size:inherit;text-decoration:underline;">ver por ativo</button>
             </div>
+            <div class="kpi-sub" id="beta-aviso">Calculando…</div>
         </div>
-        {% endif %}
     </div>
+
+    <dialog id="beta-dlg" style="margin:auto;border:1px solid var(--border-color);border-radius:10px;background:var(--card-bg,#111827);color:var(--text-primary);padding:1rem;max-width:min(96vw,640px);width:100%;">
+        <h3 style="margin:0 0 .3rem;">Variação x IBOV por ativo</h3>
+        <p style="font-size:.8rem;color:var(--text-secondary);margin:0 0 .6rem;">Beta com 1 ano de fechamentos diários. Na CALL, a exposição é delta × quantidade × cotação do ativo.</p>
+        <div style="max-height:55vh;overflow:auto;"><table class="no-datatable" style="min-width:0;width:100%;font-size:.8rem;">
+            <thead><tr><th style="text-align:left;">Ativo</th><th>Valor</th><th>Exposição</th><th>Beta</th><th id="beta-th">Efeito</th></tr></thead>
+            <tbody id="beta-linhas"></tbody></table></div>
+        <p id="beta-notas" style="font-size:.78rem;color:var(--warning-color,#f59e0b);margin:.6rem 0 0;"></p>
+        <form method="dialog" style="text-align:right;margin-top:.6rem;"><button class="btn btn-secondary btn-sm">Fechar</button></form>
+    </dialog>
 
     <!-- Pizzas 2x2 — donut com total no centro + legenda em lista (valor + %) -->
     <div class="pies-grid">
@@ -991,6 +1002,49 @@
         });
     });
     });
+
+    // Variação da carteira x IBOV: o beta é calculado no servidor; a simulação da variação é local
+    (function() {
+        var dados = null, inp = document.getElementById('beta-ibov');
+        function num(v, c) { return v.toLocaleString('pt-BR', {minimumFractionDigits: c, maximumFractionDigits: c}); }
+        function sinal(v, txt) { return (v >= 0 ? '+' : '−') + txt; }
+        function reais(v) { return sinal(v, 'R$ ' + num(Math.abs(v), 2)); }
+        function pinta() {
+            if (!dados) return;
+            var x = parseFloat(inp.value) || 0, pct = dados.indice * x, v = dados.valor * pct / 100;
+            var cor = pct >= 0 ? 'var(--success-color)' : 'var(--danger-color)';
+            var p = document.getElementById('beta-pct'), r = document.getElementById('beta-reais');
+            p.textContent = sinal(pct, num(Math.abs(pct), 2) + '%'); r.textContent = '(' + reais(v) + ')';
+            p.style.color = r.style.color = cor;
+            document.getElementById('beta-th').textContent = 'Efeito (IBOV ' + sinal(x, num(Math.abs(x), 1)) + '%)';
+            var tb = document.getElementById('beta-linhas'); tb.textContent = '';
+            dados.itens.forEach(function(i) {
+                var tr = document.createElement('tr');
+                [i.ticker + (i.tipo === 'CALL' ? ' (CALL)' : ''), 'R$ ' + num(i.valor, 2), 'R$ ' + num(i.exposicao, 2),
+                 i.beta == null ? '—' : num(i.beta, 2), i.beta == null ? '—' : reais(i.beta * i.exposicao * x / 100)]
+                    .forEach(function(t, n) { var td = document.createElement('td'); td.textContent = t; if (!n) td.style.textAlign = 'left'; tr.appendChild(td); });
+                tb.appendChild(tr);
+            });
+        }
+        fetch('{{ url_for("api_resumo_beta") }}').then(function(r) { return r.json(); }).then(function(d) {
+            var aviso = document.getElementById('beta-aviso');
+            if (d.error) { document.getElementById('beta-indice').textContent = '—'; aviso.textContent = d.error; return; }
+            dados = d;
+            document.getElementById('beta-indice').textContent = num(d.indice, 2);
+            document.getElementById('beta-corpo').style.display = '';
+            var notas = [];
+            if (d.sem_historico.length) notas.push('Fora por falta de histórico: ' + d.sem_historico.join(', '));
+            if (d.calls_fora.length) notas.push('Calls fora (delta ≤ 0,8 ou sem cotação): ' + d.calls_fora.map(function(c) { return c.ticker; }).join(', '));
+            document.getElementById('beta-notas').textContent = notas.join(' · ');
+            aviso.textContent = notas.length ? '⚠️ há ativos fora do cálculo' : '';
+            pinta();
+        }).catch(function() {
+            document.getElementById('beta-indice').textContent = '—';
+            document.getElementById('beta-aviso').textContent = 'Não foi possível calcular agora.';
+        });
+        inp.addEventListener('input', pinta);
+        document.getElementById('beta-ver').addEventListener('click', function() { document.getElementById('beta-dlg').showModal(); });
+    })();
 
     // Toggle blur mode para esconder números
     function toggleBlur() {

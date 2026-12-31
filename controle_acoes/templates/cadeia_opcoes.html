@@ -191,7 +191,7 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
     </label>
     <label style="display:inline-flex;align-items:center;gap:.35rem;cursor:pointer;opacity:.75;"
            title="Busca a cadeia pela BRAPI em vez da OpLab — útil quando a OpLab está fora do ar (comum à noite). A BRAPI não tem bid/ask, só o preço de fechamento/último negócio.">
-      <input type="checkbox" id="cadeia-usar-brapi" style="cursor:pointer;margin:0;" onchange="loadCadeia(cadeiaTickerAtual())">
+      <input type="checkbox" id="cadeia-usar-brapi" style="cursor:pointer;margin:0;">
       usar BRAPI
     </label>
   </div>
@@ -391,6 +391,8 @@ function cadeiaNMeses(){ var s=document.getElementById('cadeia-n-meses'); return
       if(curTicker) loadCadeia(curTicker);
     });
   }
+  var br=document.getElementById('cadeia-usar-brapi');
+  if(br) br.addEventListener('change',function(){ if(curTicker) loadCadeia(curTicker); });
 })();
 
 function loadCadeia(ticker){
@@ -1216,6 +1218,7 @@ function scheduleRedrawC(){
   if(_rdTimerC) clearTimeout(_rdTimerC);
   _rdTimerC=setTimeout(function(){updateIVVisibilityC();drawChartC(readLegsC());marcaPernas();},120);
 }
+window.scheduleRedrawC=scheduleRedrawC;   // usada nos oninput/onchange das linhas
 window.addEventListener('resize',function(){drawChartC(readLegsC());});
 document.getElementById('legs-body').addEventListener('change',function(){updateIVVisibilityC();scheduleRedrawC();});
 

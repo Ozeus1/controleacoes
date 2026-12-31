@@ -139,8 +139,9 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
       <button class="ba-obtn" data-op="double_calendar">🔁🔁 Double Calendar</button>
     </div>
     <div class="ba-cat">
-      <div class="ba-cat-lbl">📅 Calendário — Cobertura (straddle curto paga a PUT longa)</div>
+      <div class="ba-cat-lbl">📅 Calendário — Cobertura (venda curta + PUT longa)</div>
       <button class="ba-obtn" data-op="strangle_cobertura_cal">🛡️📅 Straddle Short Put</button>
+      <button class="ba-obtn" data-op="gut_collar">🧲📅 Gut Collar</button>
     </div>
     <div class="ba-cat">
       <div class="ba-cat-lbl">📅 Calendário — Alta</div>
@@ -304,7 +305,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   var BA_CAL_OPS = ['calendar_spread', 'diagonal_spread', 'double_diagonal', 'short_call_calendar', 'straddle_strangle_swap',
     'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual', 'booster_leao_call', 'booster_leao_put',
     'assimetric_wings', 'neutral_calendar', 'double_calendar', 'pmcc', 'bull_calendar', 'pmcp', 'bear_calendar',
-    'strangle_cobertura_cal'];
+    'strangle_cobertura_cal', 'gut_collar'];
   function baEhCal() { return BA_CAL_OPS.indexOf(currentOp) >= 0; }
   // lista de vencimentos curtos possíveis (vem da resposta); mantém a escolha se ela continuar na lista
   function baPreencheExpCurto(d) {
@@ -377,6 +378,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     synth_strangle:   '🧬📈 Short Call Synthetic Strangle — ação comprada + venda de 2 CALLs em strikes diferentes; replica um strangle vendido, lucro máximo entre os strikes, risco na queda vem da ação (VI alta)',
     short_call_calendar: '📅🔄 Short Call Calendar (do livro) — compra CALL curta ATM + vende CALL longa ATM (mesmo strike), montado no crédito; lucra com movimento BRUSCO em qualquer direção · estimado por BS',
     bull_straddle_ha: '🐂⚖️ Bull Straddle / HA — vende straddle curto ATM + compra 2 CALLs em vencimento posterior, 1 strike acima; alta/lateral com convexidade · estimado por BS',
+    gut_collar: '🧲📅 Gut Collar — vende 1 CALL ITM no próximo mensal (e no mensal seguinte) + compra 1 PUT ITM de 8 a 24 meses; as duas R$ 5 a 10 dentro do dinheiro no BOVA11 (demais ativos: 3% a 6% da cotação). Posição de baixa: a CALL fica descoberta, com risco ILIMITADO na alta · estimado por BS no venc. curto',
     strangle_cobertura_cal: '🛡️📅 Straddle Short Put — vende 1 CALL + 1 PUT ATM (mesmo strike) no próximo mensal (e no mensal seguinte) e usa o crédito para comprar 1 PUT ATM do vencimento MAIS LONGO que tenha negociação e que o crédito pague; montagem a crédito ou zero, NUNCA débito; risco ilimitado na alta (CALL vendida) · estimado por BS no venc. curto',
     straddle_ha_dual: '⚖️🛡️ Straddle HA Dual — −5 CALL −5 PUT (curto) + 6 CALL acima + 6 PUT abaixo (venc. posterior); cada HA ≈ ZCC (1 curta : 1,5 longa); lateral + movimento forte · estimado por BS',
     bear_straddle_ha: '🐻⚖️ Bear Straddle / HA — vende straddle curto ATM + compra 2 PUTs em vencimento posterior, 1 strike abaixo; baixa/lateral com convexidade · estimado por BS',
@@ -735,7 +737,33 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     return h + '</tbody></table></div>';
   }
 
-  var CUSTOM_TABLES = {strangle_cobertura_cal: sccTable, assimetric_wings: asymTable, booster_leao_call: boosterTable, booster_leao_put: boosterTable, box3: box3Table, broken_wings_short_put: bwspTable, broken_wings_short_call: bwspTable, box4: box4Table, strangle_itm: strangleItmTable, monster_slide: monsterTable, strangle_cobertura: strangleCobTable,
+  // ── Gut Collar: −CALL ITM (curta) + PUT ITM (8 a 24 meses) ──────────────────────────────────────────
+  function gutTable(rows, expIdx) {
+    if (!rows.length) return '<div class="ba-empty">Nenhum par na faixa ITM: falta CALL ITM com preço neste vencimento ou PUT ITM de 8 a 24 meses com negociação.</div>';
+    var h = '<div class="ba-wrap"><table class="ba-tab"><thead><tr>' +
+      '<th>Pernas (qtd × série)</th><th>Strikes (CALL / PUT)</th>' +
+      '<th title="Quanto cada perna está dentro do dinheiro">ITM (CALL / PUT)</th><th>Venc. da PUT</th><th>Montagem</th>' +
+      '<th title="Valor do tempo: o que a CALL vendida recebe e o que a PUT comprada paga">Tempo (CALL / PUT)</th>' +
+      '<th title="Valor do tempo da PUT dividido pelos meses até o vencimento dela: quanto menor, mais barata">Tempo da PUT/mês</th>' +
+      '<th>Lucro máx. (est.)</th><th>Perda na alta</th><th>Breakevens</th></tr></thead><tbody>';
+    rows.forEach(function(r, j) {
+      h += '<tr class="ba-row" data-exp="' + expIdx + '" data-row="' + j + '" title="Clique para ver o resumo">' +
+        '<td>' + r.legs.map(legBadge).join(' ') + '</td>' +
+        '<td>' + fmt(r.k_call) + ' / ' + fmt(r.k_put) + '</td>' +
+        '<td title="' + fmt(r.call_itm_pct, 1) + '% / ' + fmt(r.put_itm_pct, 1) + '% da cotação">' + brl(r.call_itm) + ' / ' + brl(r.put_itm) + '</td>' +
+        '<td>' + dateBR(r.exp_long) + ' <span style="color:var(--text-secondary);font-size:.78rem;">(' + r.dc_long + 'd)</span></td>' +
+        '<td><span class="ba-badge ' + (r.is_credit ? 'credit' : 'debit') + '">' + r.montagem + ' ' + brl(Math.abs(r.net)) + '</span></td>' +
+        '<td>' + brl(r.ext_call) + ' / ' + brl(r.ext_put) + '</td>' +
+        '<td>' + brl(r.ext_put_mes) + '</td>' +
+        '<td class="pos"><strong>≈ ' + brl(r.max_gain) + '</strong></td>' +
+        '<td class="neg">ILIMITADA ⚠️</td>' +
+        '<td>' + (r.bes.length ? r.bes.map(function(b) { return brl(b); }).join(' · ') : '—') + '</td>' +
+        '</tr>';
+    });
+    return h + '</tbody></table></div>';
+  }
+
+  var CUSTOM_TABLES = {gut_collar: gutTable, strangle_cobertura_cal: sccTable, assimetric_wings: asymTable, booster_leao_call: boosterTable, booster_leao_put: boosterTable, box3: box3Table, broken_wings_short_put: bwspTable, broken_wings_short_call: bwspTable, box4: box4Table, strangle_itm: strangleItmTable, monster_slide: monsterTable, strangle_cobertura: strangleCobTable,
     slide_estrutural: function(rows, expIdx) { return slideTable(rows, expIdx, false); },
     slide_estrutural_put: function(rows, expIdx) { return slideTable(rows, expIdx, true); }};
 
@@ -802,6 +830,11 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
     if (d.op === 'strangle_cobertura_cal') boxes = boxes.concat([
       ['Perda na queda (est. no venc. curto)', r.loss_down == null ? '—' : (r.loss_down > 0.005 ? '≈ ' + brl(r.loss_down * qty) : 'sem perda'), r.loss_down > 0.005 ? 'neg' : 'pos'],
       ['PUT comprada', 'K ' + fmt(r.k_long) + ' · ' + dateBR(r.exp_long) + ' (' + r.dc_long + ' d.c.)', '']
+    ]);
+    if (d.op === 'gut_collar') boxes = boxes.concat([
+      ['ITM (CALL / PUT)', brl(r.call_itm) + ' / ' + brl(r.put_itm), ''],
+      ['Tempo (CALL recebe / PUT paga)', brl(r.ext_call * qty) + ' / ' + brl(r.ext_put * qty), ''],
+      ['PUT comprada', 'K ' + fmt(r.k_put) + ' · ' + dateBR(r.exp_long) + ' (' + r.dc_long + ' d.c.)', '']
     ]);
     if (/^jade_lizard/.test(d.op || '')) boxes = boxes.concat([
       ['PUT vendida vs spot', putDistCel(r.center_dist), '']
@@ -1105,7 +1138,7 @@ table.ba-tab tr.ba-row:hover{background:rgba(14,165,233,.12);cursor:pointer;}
   if (qTicker) { baSetAtivo(qTicker); load(qTicker); }
 })();
 </script>
-<script src="{{ url_for('static', filename='js/guia_operacoes.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='js/guia_operacoes.js') }}?v=5"></script>
 <script src="{{ url_for('static', filename='js/guia_painel.js') }}?v=2"></script>
 <script>
   GuiaPainel.init({host: 'guia-op-host', btnSel: '.ba-obtn', resultsSel: '#ba-results',

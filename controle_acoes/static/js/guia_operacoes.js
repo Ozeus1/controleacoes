@@ -778,7 +778,17 @@ var OPS=[
  cenario:'Lateral: o straddle curto perde valor com o tempo e o lucro máximo aparece no strike vendido, no vencimento curto. Na queda, a PUT longa compensa a PUT vendida e limita a perda. Na alta, a CALL vendida fica descoberta: a perda cresce sem limite.',
  sel:['Vendidas: CALL e PUT no MESMO strike, um dos dois strikes que cercam o spot, no próximo mensal (e no mensal seguinte) ou no vencimento curto escolhido','Comprada: PUT com strike o mais perto possível do ATM (até 5% do spot), no vencimento mais longo com último negócio e preço não abaixo do intrínseco','Regra: crédito da CALL + PUT vendidas ≥ custo da PUT comprada (sem débito)','Ordenado pelo vencimento da PUT mais longo, depois pela PUT mais perto do ATM e pelo maior crédito','Lucro e perda estimados por Black-Scholes no vencimento curto (a PUT longa é reprecificada)'],
  man:['Perto do vencimento curto: rolar o straddle vendido para o mensal seguinte e manter a PUT longa como lastro','Alta forte: a CALL vendida é o risco (descoberta); recomprar, rolar para cima ou cobrir com ações','Queda: rolar a PUT curta e manter a PUT longa, que segura a perda','Acompanhar o resultado GLOBAL: créditos acumulados dos straddles − custo da PUT longa ± resultado das rolagens (ex.: 6 + 1,20 + 0,90 − 5 = +3,10)','Saída: theta já capturado, PUT longa perto do vencimento (renovar antes: ela perde a vantagem de ter mais tempo) ou meta atingida','Atenção: a PUT longa NÃO protege a CALL vendida numa alta forte — a estrutura protege principalmente a queda'],
- busca:B(BA,'strangle_cobertura_cal')}
+ busca:B(BA,'strangle_cobertura_cal')},
+{cat:'cat-cal',nome:'Gut Collar',cen:'baixa',tipo:'debito',
+ alias:['gut_collar','gut collar'],
+ tags:['VENDE CALL ITM (CURTO)','COMPRA PUT ITM 8–24 MESES','RISCO NA ALTA'],
+ cal:true,dcS:30,dcL:365,iv:0.20,
+ legs:[{t:'C',q:-1,K:96,p:5.6},{t:'P',q:1,K:104,p:7.0,long:true}],
+ mont:'Vende 1 CALL dentro do dinheiro no vencimento curto e compra 1 PUT dentro do dinheiro de 8 a 24 meses. No BOVA11, as duas de R$ 5 a 10 ITM; nos demais ativos, de 3% a 6% da cotação. Não inclui a compra do ativo.',
+ cenario:'Lateral a baixista. A CALL vendida e a PUT comprada lucram com a queda; a PUT longa perde pouco valor no tempo enquanto a CALL curta perde rápido. Na alta, a CALL vendida fica descoberta e a perda cresce sem limite.',
+ sel:['CALL vendida: próximo mensal (e o seguinte) ou o vencimento curto escolhido','PUT comprada: 8 a 24 meses, com negociação, à mesma distância do dinheiro que a CALL','Ordenado pelo menor valor do tempo da PUT por mês','Lucro estimado por Black-Scholes no vencimento curto (a PUT longa é reprecificada)'],
+ man:['Perto do vencimento curto: rolar a CALL para o mensal seguinte e manter a PUT','Alta forte: recomprar ou rolar a CALL para cima, ou cobrir com o ativo','Queda forte: realizar o ganho da PUT ou rolar os strikes para baixo','Acompanhar o resultado global: créditos das CALLs − custo da PUT ± rolagens'],
+ busca:B(BA,'gut_collar')}
 ];
 
 /* ── Render ── */

@@ -184,12 +184,16 @@
         </a>
         <div class="card kpi-card" title="Quanto a carteira costuma variar quando o IBOV varia (beta de 1 ano). Ações + FIIs + Calls ITM com delta &gt; 0,8; ETFs ficam de fora.">
             <div class="kpi-label">Variação x IBOV (beta)</div>
-            <div class="kpi-value" id="beta-indice">…</div>
+            <div style="display:flex;justify-content:center;align-items:flex-end;gap:.9rem;flex-wrap:wrap;">
+                <div><div class="kpi-value" id="beta-indice">…</div><div class="kpi-sub" id="beta-rot-total" style="display:none;margin:0;">total</div></div>
+                <div id="beta-sem" style="display:none;" title="Beta só de ações e FIIs, sem as calls"><div class="kpi-value" id="beta-indice-sem" style="opacity:.7;"></div><div class="kpi-sub" style="margin:0;">sem calls</div></div>
+            </div>
             <div class="kpi-sub" id="beta-corpo" style="display:none;">
                 Se o IBOV variar
                 <input type="number" id="beta-ibov" value="3" step="0.5" aria-label="Variação do IBOV em %" style="width:4.6rem;margin:.2rem .15rem;padding:.15rem .35rem;text-align:right;">%<br>
                 a carteira varia ≈ <strong id="beta-pct"></strong><br>
                 <strong id="beta-reais"></strong><br>
+                <span id="beta-linha-sem" style="display:none;">sem calls: <strong id="beta-pct-sem"></strong><br></span>
                 <button type="button" id="beta-ver" style="background:none;border:0;color:var(--accent-color,#60a5fa);cursor:pointer;width:auto;margin:.3rem 0 0;padding:0;font-size:inherit;text-decoration:underline;">ver por ativo</button>
             </div>
             <div class="kpi-sub" id="beta-aviso">Calculando…</div>
@@ -1016,6 +1020,10 @@
             var p = document.getElementById('beta-pct'), r = document.getElementById('beta-reais');
             p.textContent = sinal(pct, num(Math.abs(pct), 2) + '%'); r.textContent = '(' + reais(v) + ')';
             p.style.color = r.style.color = cor;
+            if (dados.indice_sem_calls != null) {
+                var ps = dados.indice_sem_calls * x;
+                document.getElementById('beta-pct-sem').textContent = sinal(ps, num(Math.abs(ps), 2) + '%') + ' (' + reais(dados.valor_sem_calls * ps / 100) + ')';
+            }
             document.getElementById('beta-th').textContent = 'Efeito (IBOV ' + sinal(x, num(Math.abs(x), 1)) + '%)';
             var tb = document.getElementById('beta-linhas'); tb.textContent = '';
             dados.itens.forEach(function(i) {
@@ -1032,6 +1040,10 @@
             dados = d;
             document.getElementById('beta-indice').textContent = num(d.indice, 2);
             document.getElementById('beta-corpo').style.display = '';
+            if (d.indice_sem_calls != null) {
+                document.getElementById('beta-indice-sem').textContent = num(d.indice_sem_calls, 2);
+                ['beta-sem', 'beta-rot-total', 'beta-linha-sem'].forEach(function(id) { document.getElementById(id).style.display = ''; });
+            }
             var notas = [];
             if (d.sem_historico.length) notas.push('Fora por falta de histórico: ' + d.sem_historico.join(', '));
             if (d.calls_fora.length) notas.push('Calls fora (delta ≤ 0,8 ou sem cotação): ' + d.calls_fora.map(function(c) { return c.ticker; }).join(', '));

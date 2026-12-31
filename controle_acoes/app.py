@@ -26623,9 +26623,14 @@ def api_resumo_beta():
     valor = sum(i['valor'] for i in usados)
     if valor <= 0:
         return jsonify({'error': 'Sem histórico de preços suficiente para os ativos da carteira.'})
+    sem = [i for i in usados if i['tipo'] != 'CALL']       # só ações e FIIs: mostra quanto do índice é das calls
+    valor_sem = sum(i['valor'] for i in sem)
     return jsonify({
         'indice': sum(i['beta'] * i['exposicao'] for i in usados) / valor,
         'valor': round(valor, 2),
+        'indice_sem_calls': sum(i['beta'] * i['exposicao'] for i in sem) / valor_sem
+                            if valor_sem > 0 and len(sem) < len(usados) else None,
+        'valor_sem_calls': round(valor_sem, 2),
         'itens': sorted(itens, key=lambda i: -abs((i['beta'] or 0) * i['exposicao'])),
         'sem_historico': sorted({i['ticker'] for i in itens if i['beta'] is None}),
         'calls_fora': fora,

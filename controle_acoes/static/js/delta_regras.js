@@ -1,0 +1,268 @@
+/* Delta Estrutural e Delta de Transição, conforme o material de estudo.
+ *
+ * ESTRUTURAL (pior cenário, ativo além de todos os strikes): soma strike × quantidade.
+ *   CALL inverte os sinais (compra −, venda +); PUT mantém (compra +, venda −).
+ *   Positivo = recebe para sair; zero = zero a zero; negativo = paga para sair.
+ *   Regras: compradas = vendidas; a opção mais ITM é a comprada; compradas vencem junto ou depois das
+ *   vendidas (nas PUTs, o vencimento é o mesmo). Fora da regra não se calcula: o campo avisa o motivo.
+ *   Estrutura com CALLs e PUTs: cada lado é conferido e calculado separado (só um deles pode ficar ITM).
+ *
+ * TRANSIÇÃO (no vencimento): valor da estrutura em cada preço do ativo, só pelo valor intrínseco,
+ *   sem mudar sinais (compra recebe, venda paga).
+ *
+ * Perna: {type: 'CALL'|'PUT'|'STOCK', side: 'BUY'|'SELL', qty, strike, exp: 'AAAA-MM-DD', premium}
+ */
+(function (global) {
+  'use strict';
+
+  function nf(v, casas) {
+    return Number(v).toLocaleString('pt-BR', {minimumFractionDigits: casas, maximumFractionDigits: casas});
+  }
+  function r2(v) { return Math.round(v * 100) / 100 || 0; }
+  function brl(v) { return (v < -0.004 ? '−' : '') + 'R$ ' + nf(Math.abs(v), 2); }
+  function brlS(v) { return (v > 0.004 ? '+' : '') + brl(v); }
+  function cor(v) { return v > 0.004 ? 'dr-pos' : (v < -0.004 ? 'dr-neg' : ''); }
+  function num(v) { return '<b class="' + cor(v) + '">' + brlS(v) + '</b>'; }
+  function dm(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
+  function sinal(l) { return l.side === 'BUY' ? 1 : -1; }
+  function mdc(a, b) { while (b) { var t = a % b; a = b; b = t; } return a; }
+  function unicos(lista) { return lista.filter(function (v, i) { return lista.indexOf(v) === i; }); }
+
+  function opcoes(legs) {
+    return (legs || []).filter(function (l) { return (l.type === 'CALL' || l.type === 'PUT') && l.qty > 0; });
+  }
+  function montagem(legs) {            // > 0 = recebeu (crédito)
+    return opcoes(legs).reduce(function (a, l) { return a - sinal(l) * l.qty * (l.premium || 0); }, 0);
+  }
+  function soma(ls, lado) {
+    return ls.reduce(function (a, l) { return a + (l.side === lado ? l.qty : 0); }, 0);
+  }
+  function vencs(ls) { return unicos(ls.map(function (l) { return l.exp; }).filter(Boolean)).sort(); }
+
+  function impedimento(legs, ops) {
+    if ((legs || []).some(function (l) { return l.type === 'STOCK' && l.qty > 0; }))
+      return 'a estrutura tem ação; o material calcula só com opções';
+    if (ops.some(function (l) { return !(l.strike > 0); })) return 'há perna sem strike';
+    return null;
+  }
+
+  function estrutural(legs) {
+    var ops = opcoes(legs);
+    if (!ops.length) return null;
+    function falha(m) { return {ok: false, motivo: m}; }
+    var imp = impedimento(legs, ops);
+    if (imp) return falha(imp);
+    var comp = soma(ops, 'BUY'), vend = soma(ops, 'SELL');
+    if (comp !== vend) return falha('compradas (' + nf(comp, 0) + ') ≠ vendidas (' + nf(vend, 0) + ')');
+
+    var lados = [], tipos = ['CALL', 'PUT'];
+    for (var t = 0; t < tipos.length; t++) {
+      var tipo = tipos[t], s = ops.filter(function (l) { return l.type === tipo; });
+      if (!s.length) continue;
+      var c = soma(s, 'BUY'), v = soma(s, 'SELL');
+      if (c !== v) return falha('nas ' + tipo + 's, compradas (' + nf(c, 0) + ') ≠ vendidas (' + nf(v, 0) + ')');
+      // a mais ITM (CALL: menor strike; PUT: maior) com saldo tem de ser comprada
+      var saldo = {};
+      s.forEach(function (l) { saldo[l.strike] = (saldo[l.strike] || 0) + sinal(l) * l.qty; });
+      var ks = Object.keys(saldo).map(Number).sort(function (a, b) { return tipo === 'CALL' ? a - b : b - a; });
+      for (var i = 0; i < ks.length; i++) {
+        if (!saldo[ks[i]]) continue;
+        if (saldo[ks[i]] < 0) return falha('a ' + tipo + ' mais ITM (strike ' + nf(ks[i], 2) + ') é vendida; a regra exige que seja comprada');
+        break;
+      }
+      var vc = vencs(s.filter(function (l) { return l.side === 'BUY'; }));
+      var vv = vencs(s.filter(function (l) { return l.side === 'SELL'; }));
+      if (tipo === 'PUT' && vencs(s).length > 1) return falha('nas PUTs, todos os vencimentos têm de ser iguais');
+      if (vc.length && vv.length && vc[0] < vv[vv.length - 1]) return falha('há ' + tipo + ' comprada vencendo antes de uma vendida');
+      var termos = s.map(function (l) { return {sinal: (tipo === 'CALL' ? -1 : 1) * sinal(l), qty: l.qty, strike: l.strike}; });
+      lados.push({tipo: tipo, strikes: ks.length, termos: termos,
+                  valor: r2(termos.reduce(function (a, x) { return a + x.sinal * x.qty * x.strike; }, 0))});
+    }
+    var valor = Math.min.apply(null, lados.map(function (l) { return l.valor; }));
+    var unidade = ops.reduce(function (a, l) { return mdc(a, l.qty); }, 0) || 1;
+    var avisos = [];
+    if (valor < -0.004 && montagem(legs) < -0.004)
+      avisos.push('Montagem paga com delta negativo: o material recomenda montar no zero a zero ou com crédito.');
+    if (lados.some(function (l) { return l.tipo === 'PUT' && l.strikes >= 3 && Math.abs(l.valor) < 0.005; }))
+      avisos.push('Borboleta com PUT: há risco de volatilidade ao desmontar.');
+    return {ok: true, valor: valor, porUnidade: r2(valor / unidade), lados: lados, avisos: avisos};
+  }
+
+  function transicao(legs, spot) {
+    var ops = opcoes(legs);
+    if (!ops.length) return null;
+    var imp = impedimento(legs, ops);
+    if (imp) return {ok: false, motivo: imp};
+    function fluxo(l, S) { return sinal(l) * l.qty * Math.max(0, l.type === 'CALL' ? S - l.strike : l.strike - S); }
+    function ponto(rotulo, S, extra) {
+      var f = ops.map(function (l) { return r2(fluxo(l, S)); });
+      return {rotulo: rotulo, preco: S, fluxos: f, atual: !!extra,
+              total: r2(f.reduce(function (a, b) { return a + b; }, 0))};
+    }
+    var ks = unicos(ops.map(function (l) { return l.strike; })).sort(function (a, b) { return a - b; });
+    var k1 = ks[0], kn = ks[ks.length - 1];
+    var cen = [ponto('Queda (< ' + nf(k1, 2) + ')', k1 * 0.9)];
+    ks.forEach(function (k) { cen.push(ponto('Strike ' + nf(k, 2), k)); });
+    cen.push(ponto('Alta (> ' + nf(kn, 2) + ')', kn * 1.1));
+    if (spot > 0) cen.push(ponto('Cotação atual', spot, true));
+    cen.sort(function (a, b) { return a.preco - b.preco; });
+    var nosStrikes = ks.map(function (k) { return ponto('', k); });
+    var pico = nosStrikes.reduce(function (a, b) { return b.total > a.total ? b : a; });
+    var fundo = nosStrikes.reduce(function (a, b) { return b.total < a.total ? b : a; });
+    function saldoQtd(tipo) {
+      return ops.reduce(function (a, l) { return a + (l.type === tipo ? sinal(l) * l.qty : 0); }, 0);
+    }
+    var vs = vencs(ops), avisos = [];
+    if (vs.length > 1)
+      avisos.push('Vencimentos diferentes: calculado pelo valor intrínseco em ' + dm(vs[0]) +
+                  ' (o mais curto). As pernas mais longas ainda terão valor extrínseco nessa data.');
+    return {ok: true, ops: ops, cenarios: cen, variosVencs: vs.length > 1, avisos: avisos, montagem: r2(montagem(legs)),
+            // abaixo do menor strike só as PUTs se mexem; acima do maior, só as CALLs
+            baixo: {valor: nosStrikes[0].total, porReal: saldoQtd('PUT'), strike: k1},
+            alto: {valor: nosStrikes[nosStrikes.length - 1].total, porReal: saldoQtd('CALL'), strike: kn},
+            pico: pico, fundo: fundo};
+  }
+
+  // ── Campos ──────────────────────────────────────────────────────────────
+  function estilo() {
+    if (document.getElementById('dr-css')) return;
+    var st = document.createElement('style'); st.id = 'dr-css';
+    st.textContent =
+      '.dr-pos{color:var(--success-color,#10b981)!important}.dr-neg{color:var(--danger-color,#ef4444)!important}' +
+      '.dr-l{display:block;font-size:.76rem;font-weight:500;line-height:1.45;color:var(--text-secondary)}' +
+      '.dr-l b{font-weight:700;color:var(--text-primary)}.dr-al{color:#f59e0b!important;white-space:normal;max-width:17rem}' +
+      '.dr-link{display:inline-block;width:auto;margin:.15rem 0 0;padding:0;min-height:0;background:none;border:0;cursor:pointer;' +
+      'font-size:.74rem;font-weight:500;text-decoration:underline;color:var(--accent-color,#60a5fa)}' +
+      '#dr-modal{margin:auto;width:100%;max-width:min(96vw,820px);max-height:90vh;overflow:auto;padding:1rem 1.1rem;' +
+      'border:1px solid var(--border-color);border-radius:10px;background:var(--card-bg,#111827);color:var(--text-primary);' +
+      'font-size:.84rem;line-height:1.5;text-align:left}' +
+      '#dr-modal::backdrop{background:rgba(0,0,0,.6)}#dr-modal h3{font-size:1.05rem;margin:.2rem 0 .4rem}' +
+      '#dr-modal p{margin:0 0 .5rem}#dr-modal .dr-al{max-width:none}#dr-modal .dr-rola{overflow-x:auto;margin-bottom:.6rem}' +
+      '#dr-modal table{min-width:0;width:100%;font-size:.8rem}#dr-modal th,#dr-modal td{padding:.3rem .5rem;text-align:right;white-space:nowrap}' +
+      '#dr-modal th:first-child,#dr-modal td:first-child{text-align:left}#dr-modal tr.dr-atual td{background:rgba(96,165,250,.14)}' +
+      '#dr-modal form{text-align:right;margin:.4rem 0 0}';
+    document.head.appendChild(st);
+  }
+
+  function linkModal(texto, legs, spot, primeiro) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'dr-link'; b.textContent = texto;
+    b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); abrirModal(legs, spot, primeiro); });
+    return b;
+  }
+
+  function limpa(el) {
+    el.classList.remove('positive', 'negative');
+    el.textContent = '';
+  }
+
+  function campoEstrutural(el, r, legs, spot) {
+    limpa(el);
+    if (!r) { el.textContent = '—'; return; }
+    if (!r.ok) {
+      el.innerHTML = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
+    } else {
+      var h = '<span class="' + cor(r.valor) + '">' + brlS(r.valor) + '</span>' +
+        '<span class="dr-l">' + (r.valor > 0.004 ? 'recebe para sair' : r.valor < -0.004 ? 'paga para sair' : 'zero a zero') +
+        ' (' + (r.porUnidade > 0 ? '+' : '') + nf(r.porUnidade, 2) + ' por estrutura)</span>';
+      if (r.lados.length > 1)
+        h += '<span class="dr-l">' + r.lados.map(function (l) { return (l.tipo === 'CALL' ? 'na alta ' : 'na queda ') + num(l.valor); }).join(' · ') + '</span>';
+      r.avisos.forEach(function (a) { h += '<span class="dr-l dr-al">⚠ ' + a + '</span>'; });
+      el.innerHTML = h;
+    }
+    el.appendChild(linkModal('ver cálculo', legs, spot, 'estrutural'));
+  }
+
+  function ladoTexto(x, direcao) {
+    var t = num(x.valor);
+    if (x.porReal)
+      t += ' e ' + (x.porReal > 0 ? 'ganha ' : 'perde ') + 'R$ ' + nf(Math.abs(x.porReal), 0) + ' por R$ 1 de ' + direcao;
+    return t;
+  }
+
+  function campoTransicao(el, r, legs, spot) {
+    limpa(el);
+    if (!r) { el.textContent = '—'; return; }
+    if (!r.ok) {
+      el.innerHTML = '<span class="dr-l dr-al"><b class="dr-al">⚠ Não calculável</b><br>' + r.motivo + '</span>';
+    } else {
+      var h = '<span class="dr-l">Queda: ' + ladoTexto(r.baixo, 'queda') + '</span>' +
+        '<span class="dr-l">Melhor: ' + num(r.pico.total) + ' em ' + nf(r.pico.preco, 2) + '</span>';
+      if (r.fundo.total < Math.min(r.baixo.valor, r.alto.valor) - 0.004)
+        h += '<span class="dr-l">Pior: ' + num(r.fundo.total) + ' em ' + nf(r.fundo.preco, 2) + '</span>';
+      h += '<span class="dr-l">Alta: ' + ladoTexto(r.alto, 'alta') + '</span>';
+      el.innerHTML = h;
+    }
+    el.appendChild(linkModal('ver cenários', legs, spot, 'transicao'));
+  }
+
+  // ── Modal com os cenários e a explicação ────────────────────────────────
+  function secaoTransicao(r) {
+    var h = '<h3>Delta de Transição: a estrutura no vencimento</h3>' +
+      '<p>É o quanto a estrutura vale no dia do vencimento em cada preço do ativo. Conta só o <b>valor intrínseco</b>: ' +
+      'a CALL vale <b>ativo − strike</b> quando o ativo está acima do strike; a PUT vale <b>strike − ativo</b> quando ele está ' +
+      'abaixo; fora disso, vira pó. Os sinais não mudam: da opção comprada você <b>recebe</b>, a vendida você <b>paga</b>.</p>';
+    if (!r.ok) return h + '<p class="dr-al">⚠ Não calculável: ' + r.motivo + '.</p>';
+    h += '<p><b>Com a montagem</b> soma o crédito recebido (ou desconta o débito pago) na entrada, aqui ' + num(r.montagem) +
+      ': é o lucro ou prejuízo, sem custos e impostos.</p><div class="dr-rola"><table class="no-datatable"><thead><tr><th>Cenário</th><th>Ativo</th><th>Transição</th><th>Com a montagem</th>';
+    r.ops.forEach(function (l) {
+      h += '<th>' + (l.side === 'BUY' ? 'C ' : 'V ') + nf(l.qty, 0) + ' ' + l.type + ' ' + nf(l.strike, 2) +
+        (r.variosVencs && l.exp ? ' (' + dm(l.exp) + ')' : '') + '</th>';
+    });
+    h += '</tr></thead><tbody>';
+    r.cenarios.forEach(function (c) {
+      h += '<tr' + (c.atual ? ' class="dr-atual"' : '') + '><td>' + c.rotulo + '</td><td>' + nf(c.preco, 2) + '</td>' +
+        '<td>' + num(c.total) + '</td><td>' + num(r2(c.total + r.montagem)) + '</td>' +
+        c.fluxos.map(function (f) { return '<td class="' + cor(f) + '">' + (f ? brlS(f) : 'pó') + '</td>'; }).join('') + '</tr>';
+    });
+    h += '</tbody></table></div><p>Queda abaixo de ' + nf(r.baixo.strike, 2) + ': ' + ladoTexto(r.baixo, 'queda') +
+      '.<br>Alta acima de ' + nf(r.alto.strike, 2) + ': ' + ladoTexto(r.alto, 'alta') + '.</p>';
+    r.avisos.forEach(function (a) { h += '<p class="dr-al">⚠ ' + a + '</p>'; });
+    return h;
+  }
+
+  function secaoEstrutural(r) {
+    var h = '<h3>Delta Estrutural: o pior cenário</h3>' +
+      '<p>Quanto você recebe (+) ou paga (−) para encerrar a estrutura quando o ativo passa de todos os strikes. ' +
+      'Soma strike × quantidade: nas <b>CALLs os sinais são invertidos</b> (compra −, venda +); nas <b>PUTs são mantidos</b>.</p>' +
+      '<p>Só vale com: compradas = vendidas; a opção mais ITM comprada; compradas vencendo junto ou depois das vendidas ' +
+      '(nas PUTs, no mesmo vencimento).</p>';
+    if (!r.ok) return h + '<p class="dr-al">⚠ Não calculável: ' + r.motivo + '.</p>';
+    r.lados.forEach(function (l) {
+      h += '<p><b>' + l.tipo + 's:</b> ' + l.termos.map(function (x) {
+        return (x.sinal > 0 ? '+' : '−') + ' (' + nf(x.qty, 0) + ' × ' + nf(x.strike, 2) + ')';
+      }).join(' ') + ' = ' + num(l.valor) + '</p>';
+    });
+    r.avisos.forEach(function (a) { h += '<p class="dr-al">⚠ ' + a + '</p>'; });
+    return h;
+  }
+
+  function abrirModal(legs, spot, primeiro) {
+    estilo();
+    var d = document.getElementById('dr-modal');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'dr-modal';
+      d.addEventListener('click', function (ev) { if (ev.target === d) d.close(); });
+      document.body.appendChild(d);
+    }
+    var t = transicao(legs, spot), e = estrutural(legs);
+    var partes = [t ? secaoTransicao(t) : '', e ? secaoEstrutural(e) : ''];
+    if (primeiro === 'estrutural') partes.reverse();
+    d.innerHTML = partes.join('<hr>') + '<form method="dialog"><button class="btn btn-secondary btn-sm" style="width:auto;">Fechar</button></form>';
+    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    d.scrollTop = 0;
+  }
+
+  function mostrar(elEstrutural, elTransicao, legs, spot) {
+    estilo();
+    var copia = (legs || []).map(function (l) {
+      return {type: l.type, side: l.side, qty: +l.qty || 0, strike: +l.strike || 0, exp: l.exp || null, premium: +l.premium || 0};
+    });
+    if (elEstrutural) campoEstrutural(elEstrutural, estrutural(copia), copia, spot);
+    if (elTransicao) campoTransicao(elTransicao, transicao(copia, spot), copia, spot);
+  }
+
+  var api = {estrutural: estrutural, transicao: transicao, mostrar: mostrar};
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.DeltaRegras = api;
+})(typeof window !== 'undefined' ? window : this);

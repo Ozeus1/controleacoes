@@ -267,8 +267,8 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
       <div title="Margem estimada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem. A margem real é definida pela corretora/B3."><span>Margem estimada:</span><strong id="m-margem-c">—</strong></div>
       <div title="GM = lucro máximo ÷ margem estimada (sem margem, ÷ débito pago)"><span>GM (ganho/margem):</span><strong id="m-gm-c">—</strong></div>
       <div title="GM menos o rendimento da Selic no mesmo prazo, em pontos percentuais"><span>GM vs. Selic:</span><strong id="m-gmsel-c">—</strong></div>
-      <div title="Delta líquido hoje, no preço atual do ativo, em ações equivalentes: soma de delta(Black-Scholes) × quantidade × sinal C/V. A VI de cada perna é a implícita no prêmio."><span>Delta estrutural:</span><strong id="m-delta-c">—</strong></div>
-      <div title="Delta estrutural hoje menos o delta no vencimento mais curto (pernas desse vencimento só com valor intrínseco): mostra como a exposição muda com o passar do tempo"><span>Delta de transição:</span><strong id="m-deltat-c">—</strong></div>
+      <div title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Positivo = recebe para sair."><span>Delta estrutural:</span><strong id="m-delta-c">—</strong></div>
+      <div title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga)."><span>Delta de transição:</span><strong id="m-deltat-c">—</strong></div>
     </div>
 
     <!-- Gráfico -->
@@ -288,6 +288,7 @@ table.cadeia tbody tr.perna-alvo td{box-shadow:inset 0 2px 0 #e2e8f0,inset 0 -2p
 </div><!-- /card -->
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
+<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/ativo_graf.js') }}?v=3"></script>
 <script>
@@ -1163,31 +1164,8 @@ function drawChartC(legs){
       set('m-gm-c',gm.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%',gm>=0?'positive':'negative');
       if(selicPer!=null){var d=gm-selicPer; set('m-gmsel-c',(d>=0?'+':'−')+Math.abs(d).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+' p.p.',d>=0?'positive':'negative');}
     }
-    // Delta estrutural (hoje) e de transição (hoje − vencimento mais curto)
-    var r=SELIC_RATE/100;
-    function bsD(S,K,T,sig,isCall){
-      if(T<=0||sig<=0||S<=0||K<=0){var itm=isCall?S>K:S<K; return itm?(isCall?1:-1):0;}
-      var d1=(Math.log(S/K)+(r+0.5*sig*sig)*T)/(sig*Math.sqrt(T)); return isCall?normCDF(d1):normCDF(d1)-1;
-    }
-    function ivImpl(K,T,prem,isCall){      // VI implícita no prêmio (bisseção); sem prêmio válido → 30%
-      if(!(prem>0)||T<=0) return 0.30;
-      var lo=0.02,hi=3; if(blackScholes(S0,K,T,r,hi,isCall)<prem||blackScholes(S0,K,T,r,lo,isCall)>prem) return 0.30;
-      for(var i=0;i<40;i++){var mid=(lo+hi)/2; if(blackScholes(S0,K,T,r,mid,isCall)<prem)lo=mid; else hi=mid;} return (lo+hi)/2;
-    }
-    function deltaEst(zero){
-      return legs.reduce(function(acc,l){
-        var sg=l.side==='BUY'?1:-1;
-        if(l.type==='STOCK') return acc+sg*l.qty;
-        if(!(l.strike>0)) return acc;
-        var T=l.exp?Math.max(Math.round((new Date(l.exp+'T00:00:00')-today)/86400000),0)/365.25:0;
-        var sig=l.iv>0?l.iv:ivImpl(l.strike,T,l.premium,l.type==='CALL');
-        var Tuse=zero?Math.max(T-(dte>0?dte/365.25:0),0):T;
-        return acc+sg*l.qty*bsD(S0,l.strike,Tuse,sig,l.type==='CALL');
-      },0);
-    }
-    var dH=deltaEst(false), dV=deltaEst(true);
-    set('m-delta-c',Math.round(dH).toLocaleString('pt-BR'),dH>=0?'positive':'negative');
-    set('m-deltat-c',Math.round(dH-dV).toLocaleString('pt-BR'),(dH-dV)>=0?'positive':'negative');
+    // Delta estrutural e de transição pelas regras do material (static/js/delta_regras.js)
+    DeltaRegras.mostrar(document.getElementById('m-delta-c'), document.getElementById('m-deltat-c'), legs, S0);
   })();
 
   // Calendar warning

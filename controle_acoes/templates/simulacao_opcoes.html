@@ -649,6 +649,8 @@
         <div id="m-margem-box" style="display:none;" title="Margem aproximada (mesma regra do SimFlex): perda ilimitada = 15% do ativo + prêmio das séries vendidas, pelo lado (CALL ou PUT) mais pesado; crédito com perda limitada = perda máx. + crédito recebido; débito = sem margem"><span>Margem aprox.</span><br><strong id="m-margem">—</strong></div>
         <div id="m-gm-box" style="display:none;" title="GM — ganho/margem: lucro máximo ÷ margem aproximada (sem margem, ÷ débito pago)"><span>GM — ganho/margem</span><br><strong id="m-gm">—</strong></div>
         <div id="m-gmsel-box" style="display:none;"><span>GM vs Selic</span><br><strong id="m-gmsel">—</strong></div>
+        <div id="m-dest-box" style="display:none;" title="Pior cenário (ativo além de todos os strikes): soma strike × quantidade; CALL inverte os sinais, PUT mantém. Positivo = recebe para sair."><span>Delta estrutural</span><br><strong id="m-dest">—</strong></div>
+        <div id="m-dtrans-box" style="display:none;" title="Valor da estrutura no vencimento em cada preço do ativo, pelo valor intrínseco (compra recebe, venda paga)."><span>Delta de transição</span><br><strong id="m-dtrans">—</strong></div>
         <div id="m-now-box" style="display:none;" title="Resultado no vencimento se o preço do ativo ficar onde está agora"><span>Lucro atual</span><br><strong id="m-now">—</strong></div>
         <div id="m-nowpct-box" style="display:none;" title="Lucro atual ÷ Lucro máximo (mesmo critério da coluna Lucro % da página Opções): quanto do lucro máximo já foi capturado (aqui, no vencimento, com o preço do ativo onde está agora)"><span>Lucro %</span><br><strong id="m-nowpct">—</strong></div>
         <div id="m-sai-box" style="display:none;" title="Quanto custa zerar a estrutura agora pelo book: compras vendidas no bid, vendas recompradas no ask (sem oferta, último negócio; sem negócio, teórico). Cr = recebe, Db = paga"><span>Custo saída</span><br><strong id="m-sai">—</strong></div>
@@ -719,6 +721,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/payoff_style.js') }}?v=6"></script>
+<script src="{{ url_for('static', filename='js/delta_regras.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/pnt_boca.js') }}?v=6"></script>
 <script>
 // ── Seletor de opções da cadeia (botão 🔎 em cada perna) ─────────────────────
@@ -1380,6 +1383,14 @@ function drawChart(legs) {
         PayoffStyle.ligaZoom(canvas, canvas._payoffView || (canvas._payoffView = { zoom:1, pan:0 }),
             function () { drawChart(readLegs()); });
     } catch (eZoom) {}
+
+    // Delta estrutural e de transição (static/js/delta_regras.js): antes dos retornos abaixo, para limpar sem pernas
+    (function() {
+        var temOpcao = legs.some(function(l) { return l.type !== 'STOCK'; });
+        document.getElementById('m-dest-box').style.display = temOpcao ? '' : 'none';
+        document.getElementById('m-dtrans-box').style.display = temOpcao ? '' : 'none';
+        DeltaRegras.mostrar(document.getElementById('m-dest'), document.getElementById('m-dtrans'), legs, window.__simSpot || 0);
+    })();
 
     var ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, W, H);

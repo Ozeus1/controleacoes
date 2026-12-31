@@ -6317,7 +6317,8 @@ def api_busca_operacoes(ticker):
     _SCC = ('strangle_cobertura_cal',)
     # Gut Collar: vende CALL ITM (mensal curto) e compra PUT ITM de 8 a 24 meses, as duas R$ 5–10 dentro do dinheiro no
     # BOVA11 (demais ativos: 3% a 6% da cotação). Só as duas opções: a CALL fica descoberta na alta.
-    _GUT = ('gut_collar',)
+    # Strangle Short Put: o mesmo, somando a PUT ITM vendida no curto (3 pernas)
+    _GUT = ('gut_collar', 'strangle_short_put')
     if op in ('calendar_spread', 'diagonal_spread', 'double_diagonal',
               'short_call_calendar', 'straddle_strangle_swap',
               'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual') + _CAL_V4 + _BOOSTER + _ASYM + _SCC + _GUT:
@@ -6743,9 +6744,19 @@ def api_busca_operacoes(ticker):
                     if not puts_g:
                         continue
                     for k_c, cs in escolhidas.items():
-                        lp = min(puts_g, key=lambda r_: abs((r_['strike'] - spot) - (spot - k_c)))
-                        combos.append([(cs, _dl(cs, True, T_s) or 0.7, True, -1, exp_s, dc_s),
-                                       (lp, _dl(lp, False, dcl / 365.0) or -0.6, False, 1, e_l, dcl)])
+                        dist = lambda r_: abs((r_['strike'] - spot) - (spot - k_c))
+                        lp = min(puts_g, key=dist)
+                        perna_c = (cs, _dl(cs, True, T_s) or 0.7, True, -1, exp_s, dc_s)
+                        perna_l = (lp, _dl(lp, False, dcl / 365.0) or -0.6, False, 1, e_l, dcl)
+                        if op == 'gut_collar':
+                            combos.append([perna_c, perna_l])
+                            continue
+                        # PUT vendida no curto, ITM na mesma faixa e à distância mais parecida com a da CALL
+                        puts_v = [r_ for r_ in puts_s if itm_lo - 0.005 <= r_['strike'] - spot <= itm_hi + 0.005
+                                  and r_['bid'] >= (r_['strike'] - spot) * math.exp(-r_cont * T_s) - tol]
+                        if puts_v:
+                            sp = min(puts_v, key=dist)
+                            combos.append([perna_c, (sp, _dl(sp, False, T_s) or -0.7, False, -1, exp_s, dc_s), perna_l])
             elif op in _SCC:
                 # Straddle Short Put (calendário): −1 CALL_K −1 PUT_K (venc. curto, K = ATM) + 1 PUT ATM do vencimento
                 # MAIS LONGO possível. A PUT comprada precisa ter negociação (último negócio) e preço coerente (não abaixo do
@@ -6846,10 +6857,10 @@ def api_busca_operacoes(ticker):
                         'loss_down': round(max(0.0, -min(_baixo)), 2) if _baixo else None,
                     })
                 if op in _GUT:
-                    _kc, _kp = legs_out[0]['k'], legs_out[1]['k']
-                    _dcl = (_date.fromisoformat(legs_out[1]['exp']) - today).days
+                    _kc, _kp = legs_out[0]['k'], legs_out[-1]['k']              # PUT comprada é sempre a última perna
+                    _dcl = (_date.fromisoformat(legs_out[-1]['exp']) - today).days
                     _ext_c = legs_out[0]['px'] - max(0.0, spot - _kc)           # valor do tempo recebido na CALL
-                    _ext_p = legs_out[1]['px'] - max(0.0, _kp - spot)           # valor do tempo pago na PUT
+                    _ext_p = legs_out[-1]['px'] - max(0.0, _kp - spot)          # valor do tempo pago na PUT
                     rows[-1].update({
                         'loss_unl': True, 'ratio': None,                        # CALL vendida descoberta na alta
                         'k_call': _kc, 'k_put': _kp,
@@ -6857,8 +6868,17 @@ def api_busca_operacoes(ticker):
                         'call_itm_pct': round((spot - _kc) / spot * 100, 1), 'put_itm_pct': round((_kp - spot) / spot * 100, 1),
                         'ext_call': round(_ext_c, 2), 'ext_put': round(_ext_p, 2),
                         'ext_put_mes': round(_ext_p / (_dcl / 30.0), 2),
-                        'exp_long': legs_out[1]['exp'], 'dc_long': _dcl,
+                        'exp_long': legs_out[-1]['exp'], 'dc_long': _dcl,
                     })
+                    if op == 'strangle_short_put':
+                        _ks = legs_out[1]['k']
+                        _baixo = [v_ for g_, v_ in zip(_ult_curva['g'], _ult_curva['v']) if g_ <= _kc]
+                        rows[-1].update({
+                            'k_sput': _ks, 'sput_itm': round(_ks - spot, 2),
+                            'sput_itm_pct': round((_ks - spot) / spot * 100, 1),
+                            'ext_sput': round(legs_out[1]['px'] - max(0.0, _ks - spot), 2),
+                            'loss_down': round(max(0.0, -min(_baixo)), 2) if _baixo else None,
+                        })
                 if op in _ASYM:
                     _ks, _kl = legs_out[0]['k'], legs_out[1]['k']
                     rows[-1].update({'centro': _ks, 'itm_pct': round((_kl - spot) / spot * 100, 1),

@@ -6319,7 +6319,8 @@ def api_busca_operacoes(ticker):
     # BOVA11 (demais ativos: 3% a 6% da cotação). Só as duas opções: a CALL fica descoberta na alta.
     # Strangle Short Put: o mesmo, somando a PUT ATM vendida no curto (3 pernas)
     # Gut Strip: igual ao Strangle Short Put, com 2 PUTs vendidas (1 CALL : 2 PUTs : 1 PUT longa)
-    _GUT = ('gut_collar', 'strangle_short_put', 'gut_strip')
+    # Gut Strap: 2 CALLs ITM + 1 PUT ATM vendidas no curto e 1 CALL ITM comprada de 2 a 12 meses
+    _GUT = ('gut_collar', 'strangle_short_put', 'gut_strip', 'gut_strap')
     if op in ('calendar_spread', 'diagonal_spread', 'double_diagonal',
               'short_call_calendar', 'straddle_strangle_swap',
               'bull_straddle_ha', 'bear_straddle_ha', 'straddle_ha_dual') + _CAL_V4 + _BOOSTER + _ASYM + _SCC + _GUT:
@@ -6733,22 +6734,28 @@ def api_busca_operacoes(ticker):
                     if calls_g:
                         c_ = min(calls_g, key=lambda r_: abs((spot - r_['strike']) - alvo))
                         escolhidas[c_['strike']] = c_
+                # Perna longa: PUT ITM de 8 a 24 meses; no Gut Strap é uma CALL ITM de 2 a 12 meses
+                longa_call = op == 'gut_strap'
+                dc_min, dc_max = (55, 370) if longa_call else (240, 735)
                 for e_l in all_exps:
                     dcl = (_date.fromisoformat(e_l) - today).days
-                    if not (240 <= dcl <= 735) or dcl < dc_s + 7:
+                    if not (dc_min <= dcl <= dc_max) or dcl < dc_s + 7:
                         continue
                     disc_l = math.exp(-r_cont * dcl / 365.0)
-                    puts_g = [r_ for r_ in _enrich_cal(puts_by_exp.get(e_l, []))
-                              if itm_lo - 0.005 <= r_['strike'] - spot <= itm_hi + 0.005
-                              and (r_.get('close') or 0) >= 0.05                                  # tem negociação
-                              and r_['ask'] >= max(0.0, r_['strike'] * disc_l - spot) - tol]
-                    if not puts_g:
+                    longas = []
+                    for r_ in _enrich_cal((calls_by_exp if longa_call else puts_by_exp).get(e_l, [])):
+                        itm = spot - r_['strike'] if longa_call else r_['strike'] - spot
+                        piso = spot - r_['strike'] * disc_l if longa_call else r_['strike'] * disc_l - spot
+                        if (itm_lo - 0.005 <= itm <= itm_hi + 0.005 and (r_.get('close') or 0) >= 0.05   # tem negociação
+                                and r_['ask'] >= max(0.0, piso) - tol):
+                            longas.append(r_)
+                    if not longas:
                         continue
                     for k_c, cs in escolhidas.items():
-                        dist = lambda r_: abs((r_['strike'] - spot) - (spot - k_c))
-                        lp = min(puts_g, key=dist)
-                        perna_c = (cs, _dl(cs, True, T_s) or 0.7, True, -1, exp_s, dc_s)
-                        perna_l = (lp, _dl(lp, False, dcl / 365.0) or -0.6, False, 1, e_l, dcl)
+                        dist = lambda r_: abs(abs(r_['strike'] - spot) - (spot - k_c))
+                        lp = min(longas, key=dist)
+                        perna_c = (cs, _dl(cs, True, T_s) or 0.7, True, -2 if longa_call else -1, exp_s, dc_s)
+                        perna_l = (lp, _dl(lp, longa_call, dcl / 365.0) or (0.7 if longa_call else -0.6), longa_call, 1, e_l, dcl)
                         if op == 'gut_collar':
                             combos.append([perna_c, perna_l])
                             continue
@@ -6859,17 +6866,19 @@ def api_busca_operacoes(ticker):
                         'loss_down': round(max(0.0, -min(_baixo)), 2) if _baixo else None,
                     })
                 if op in _GUT:
-                    _kc, _kp = legs_out[0]['k'], legs_out[-1]['k']              # PUT comprada é sempre a última perna
+                    _kc, _kl = legs_out[0]['k'], legs_out[-1]['k']              # a opção comprada é sempre a última perna
+                    _tl = legs_out[-1]['tp']
+                    _itm_l = spot - _kl if _tl == 'CALL' else _kl - spot
                     _dcl = (_date.fromisoformat(legs_out[-1]['exp']) - today).days
                     _ext_c = legs_out[0]['px'] - max(0.0, spot - _kc)           # valor do tempo recebido na CALL
-                    _ext_p = legs_out[-1]['px'] - max(0.0, _kp - spot)          # valor do tempo pago na PUT
+                    _ext_l = legs_out[-1]['px'] - max(0.0, _itm_l)              # valor do tempo pago na longa
                     rows[-1].update({
                         'loss_unl': True, 'ratio': None,                        # CALL vendida descoberta na alta
-                        'k_call': _kc, 'k_put': _kp,
-                        'call_itm': round(spot - _kc, 2), 'put_itm': round(_kp - spot, 2),
-                        'call_itm_pct': round((spot - _kc) / spot * 100, 1), 'put_itm_pct': round((_kp - spot) / spot * 100, 1),
-                        'ext_call': round(_ext_c, 2), 'ext_put': round(_ext_p, 2),
-                        'ext_put_mes': round(_ext_p / (_dcl / 30.0), 2),
+                        'k_call': _kc, 'n_call': -legs_out[0]['q'], 'k_long': _kl, 'long_tp': _tl,
+                        'call_itm': round(spot - _kc, 2), 'long_itm': round(_itm_l, 2),
+                        'call_itm_pct': round((spot - _kc) / spot * 100, 1), 'long_itm_pct': round(_itm_l / spot * 100, 1),
+                        'ext_call': round(_ext_c, 2), 'ext_long': round(_ext_l, 2),
+                        'ext_long_mes': round(_ext_l / (_dcl / 30.0), 2),
                         'exp_long': legs_out[-1]['exp'], 'dc_long': _dcl,
                     })
                     if op != 'gut_collar':                                      # 3 pernas: há PUT vendida no curto
@@ -6915,8 +6924,8 @@ def api_busca_operacoes(ticker):
                 # vencimento da PUT mais longo primeiro; depois PUT mais perto do ATM; depois maior crédito
                 rows.sort(key=lambda x: (-x['dc_long'], abs(x['kl_dist']), -x['net']))
             elif op in _GUT:
-                # PUT com o tempo mais barato por mês primeiro; depois o menor débito
-                rows.sort(key=lambda x: (x['ext_put_mes'], -x['net']))
+                # opção longa com o tempo mais barato por mês primeiro; depois o menor débito
+                rows.sort(key=lambda x: (x['ext_long_mes'], -x['net']))
             elif op in _BOOSTER + _ASYM:
                 rows.sort(key=lambda x: (-x['max_gain'], -x['net']))
             else:

@@ -222,6 +222,12 @@
       <label class="br-chk-label"><input type="checkbox" class="br-prof" value="3"> Atual + 3</label>
     </div>
     <div class="br-criterio-grupo">
+      <label class="titulo">Preço (nenhum marcado = automático)</label>
+      <label class="br-chk-label" title="Só com o mercado aberto: apenas opções com bid e ask, pelo preço médio (bid + ask) ÷ 2"><input type="checkbox" class="br-preco" value="mid" onchange="brPrecoMudou(this)"> mid</label>
+      <label class="br-chk-label" title="Preço do último negócio, com o pregão aberto ou fechado: só entram séries que já negociaram"><input type="checkbox" class="br-preco" value="ultimo" onchange="brPrecoMudou(this)"> último</label>
+      <label class="br-chk-label" title="Valor teórico (coluna Teór. da OpLab; sem ela, Black-Scholes com a EWMA do ativo), com o pregão aberto ou fechado"><input type="checkbox" class="br-preco" value="teorico" onchange="brPrecoMudou(this)"> teórico</label>
+    </div>
+    <div class="br-criterio-grupo">
       <label class="titulo">Tipo de rolagem</label>
       <div class="br-modo-tabs">
         <button type="button" class="br-modo-tab active" data-modo="TEMPO" onclick="brModoMudou(this)">Tempo</button>
@@ -242,7 +248,7 @@
     </div>
   </div>
   <div class="br-buscar-linha">
-    <button class="btn btn-primary" onclick="brBuscar()">🔎 Buscar alternativas</button>
+    <button class="btn btn-primary" onclick="BR_REPRECIFICA = false; brBuscar()">🔎 Buscar alternativas</button>
     <span id="br-busca-status" class="br-hint"></span>
   </div>
   </div>
@@ -563,11 +569,30 @@ function brCriterios() {
     var profundidade = Array.prototype.filter.call(document.querySelectorAll('.br-prof'), function (c) { return c.checked; })
         .map(function (c) { return parseInt(c.value, 10); });
     return {
+        preco: brPreco(),
         vencimentos: (document.querySelector('input[name=br-venc]:checked') || {}).value || 'mensal',
         profundidade: profundidade.length ? profundidade : [1],
         modo: modo,
         strike_max_distancia: parseInt(document.getElementById('br-strike-dist').value, 10) || 1,
     };
+}
+
+// ── Base de preço: automática (nenhum marcado), mid, último ou teórico ──
+function brPreco() { return (document.querySelector('.br-preco:checked') || {}).value || null; }
+var BR_REPRECIFICA = false;   // base trocada: as linhas confirmadas passam para os preços da nova busca
+window.brPrecoMudou = function (box) {
+    if (box.checked) document.querySelectorAll('.br-preco').forEach(function (c) { if (c !== box) c.checked = false; });
+    if (BR_RESULTADOS.length) { BR_REPRECIFICA = true; brBuscar(); }
+};
+function brReprecifica(ri) {
+    var alts = (BR_RESULTADOS[ri] || {}).alternativas || [], fora = false;
+    BR_LINHAS.forEach(function (l) {
+        if (l._ri !== ri) return;
+        var ai = alts.map(function (a) { return a.ticker; }).indexOf(l.new_ticker);
+        if (ai < 0) { fora = true; return; }
+        l._ai = ai; l.close_price = alts[ai].close_price; l.open_price = alts[ai].open_price;
+    });
+    return fora;
 }
 
 // ── Busca ─────────────────────────────────────────────────────────
@@ -580,7 +605,7 @@ window.brBuscar = function () {
         body: JSON.stringify({ inputs: BR_INPUTS, criterios: brCriterios() })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
-        if (!res.ok || res.j.error) { status.textContent = '⚠️ ' + (res.j.error || 'erro na busca'); return; }
+        if (!res.ok || res.j.error) { BR_REPRECIFICA = false; status.textContent = '⚠️ ' + (res.j.error || 'erro na busca'); return; }
         BR_RESULTADOS = res.j.resultados || [];
         BR_BOOK = {};
         // Ticker manual: o backend descobre ativo, tipo, strike e vencimento
@@ -603,9 +628,21 @@ window.brBuscar = function () {
         // Pregão fechado: o motor precifica tudo pelo último negócio e só
         // considera séries que foram negociadas — avisa para o usuário não
         // ler os valores como book executável agora.
-        status.textContent = res.j.market_open === false
+        var base = brPreco();
+        status.textContent = base
+            ? '✓ busca concluída · preços pelo ' + { mid: 'mid', ultimo: 'último negócio', teorico: 'valor teórico' }[base]
+            : res.j.market_open === false
             ? '✓ busca concluída · 🕐 pregão fechado: preços pelo último negócio (só séries negociadas)'
             : '✓ busca concluída';
+        if (BR_REPRECIFICA) {
+            BR_RESULTADOS.forEach(function (r, ri) {
+                var manual = (BR_ALT_MANUAL[(r.perna_atual || {}).ticker] || []);
+                // as escolhidas na cadeia chegam depois (brAltCadeia reprecifica)
+                if (brReprecifica(ri) && !BR_LINHAS.some(function (l) { return l._ri === ri && manual.indexOf(l.new_ticker) >= 0; }))
+                    status.textContent += ' · ⚠️ uma linha confirmada não tem preço nesta base e manteve o valor anterior';
+            });
+            brRenderLinhas();
+        }
         brRenderResultados();
       }).catch(function (e) { status.textContent = '⚠️ falha de rede: ' + e; });
 };
@@ -614,9 +651,9 @@ window.brBuscar = function () {
 function brFonte(f) {
     if (!f || f === 'book') return '';
     return ' <span class="br-hint" style="font-size:.7rem;" title="'
-         + (f === 'último' ? 'Preço do último negócio (pregão fechado)'
-                           : 'Sem negócio na série: usado o preço médio de entrada') + '">('
-         + (f === 'último' ? 'últ.' : 'p. médio') + ')</span>';
+         + ({ 'último': 'Preço do último negócio', 'mid': 'Meio do spread (bid + ask) / 2',
+              'teórico': 'Valor teórico' }[f] || 'Série sem preço: usado o preço médio de entrada') + '">('
+         + ({ 'último': 'últ.', 'mid': 'mid', 'teórico': 'teór.' }[f] || 'p. médio') + ')</span>';
 }
 
 function brRenderResultados() {
@@ -710,7 +747,7 @@ function brRenderResultadosHtml(wrap) {
                  + '<td class="br-q bid">' + brQ(a.bid) + '</td>'
                  + '<td class="br-q ask">' + brQ(a.ask) + '</td>'
                  + '<td class="br-q">' + brQ(a.mid) + '</td>'
-                 + '<td class="br-q" title="' + escHtml(a.teorico != null
+                 + '<td class="br-q" title="' + escHtml(a.teorico_base ? 'Valor teórico usado no cálculo (OpLab; sem ele, Black-Scholes com a EWMA)' : a.teorico != null
                        ? 'Black-Scholes com VI de ' + fmtNum(a.teorico_iv) + '% (' + (a.teorico_fonte || '') + ')'
                          + (a.ultimo ? ' · último R$ ' + fmtNum(a.ultimo) : '')
                        : 'Não foi possível calcular: ' + (a.teorico_motivo || 'dados insuficientes')) + '">' + brQ(a.teorico) + '</td>'
@@ -1208,7 +1245,7 @@ window.brAltCadeia = function (ri, ticker, silencioso) {
     perna.underlying = brCadUnd(ri);
     fetch('/api/busca-rolagem/alternativa', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ perna: perna, ticker: ticker })
+        body: JSON.stringify({ perna: perna, ticker: ticker, preco: brPreco() })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (r) {
           if (BR_RESULTADOS[ri] !== res) return;                 // nova busca no meio do caminho
@@ -1220,7 +1257,7 @@ window.brAltCadeia = function (ri, ticker, silencioso) {
           if (lst.indexOf(ticker) < 0) lst.push(ticker);
           var i = alts.map(function (a) { return a.ticker; }).indexOf(ticker);
           if (i >= 0) alts[i] = r.j.alternativa; else { alts.push(r.j.alternativa); i = alts.length - 1; }
-          if (silencioso) { brRenderResultados(); return; }
+          if (silencioso) { if (BR_REPRECIFICA) { brReprecifica(ri); brRenderLinhas(); } brRenderResultados(); return; }
           brCadeiaFecha();
           brBookAbreEm(ri, i);
       }).catch(function (e) { if (!silencioso) { alert('⚠️ falha de rede: ' + e); brCadeiaRender(); } });
@@ -1472,6 +1509,7 @@ function brRecalcResumo() {
 
 // ── Atualizar cotações ────────────────────────────────────────────
 window.brAtualizarCotacoes = function () {
+    BR_REPRECIFICA = false;
     if (BR_RESULTADOS.length) brBuscar();
 };
 
@@ -1540,6 +1578,7 @@ window.brAbrirSim = function (id) {
                 if (tab) brModoMudou(tab);
             }
             if (crit.strike_max_distancia) document.getElementById('br-strike-dist').value = crit.strike_max_distancia;
+            document.querySelectorAll('.br-preco').forEach(function (c) { c.checked = c.value === crit.preco; });
             BR_RESULTADOS = []; BR_BOOK = {};
             brRenderInputs();
             brRenderResultados();
@@ -1554,6 +1593,8 @@ window.brNova = function () {
     BR_SIM_ID = null;
     document.getElementById('br-nome').value = '';
     BR_INPUTS = []; BR_RESULTADOS = []; BR_BOOK = {}; BR_LINHAS = []; BR_QTD = {}; BR_ALT_MANUAL = {};
+    BR_REPRECIFICA = false;
+    document.querySelectorAll('.br-preco').forEach(function (c) { c.checked = false; });
     brRenderInputs(); brRenderResultados(); brRenderLinhas();
 };
 

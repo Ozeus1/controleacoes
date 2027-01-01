@@ -4371,6 +4371,11 @@ def _busca_cadeia_flat(ticker, user_id):
     _now_cad = now_brt()
     _market_open = (_now_cad.weekday() < 5 and (10, 0) <= (_now_cad.hour, _now_cad.minute) < _b3_fechamento())
 
+    # Base de preço forçada na tela (None = automática: book, ou o último negócio com o pregão fechado). Não mexe em
+    # bid/ask/último da série: só acrescenta `px_base`, usado no fechamento e na abertura.
+    base = g.get('br_preco')
+    ewma = _oplab_ewma(ticker, token) if base == 'teorico' else None
+
     options = []
     for o in opt_list:
         sym = str(o.get('symbol') or o.get('ticker') or '').upper()
@@ -4422,8 +4427,20 @@ def _busca_cadeia_flat(ticker, user_id):
         except ValueError:
             is_monthly = True
 
+        px_base = 0
+        if base == 'mid':
+            px_base = (bid + ask) / 2 if bid > 0 and ask > 0 else 0
+        elif base == 'ultimo':
+            px_base = close if close >= _ULT_MIN else 0
+        elif base == 'teorico':          # como na Busca de Operações: campo da OpLab; senão BS com a EWMA do ativo
+            px_base = _oplab_teorico(o) or 0
+            if not px_base and spot:
+                px_base = _teorico_serie(o, spot, strike, due_date, not is_put, ewma, _selic()) or 0
+
         options.append({
             'symbol': sym,
+            'base': base,
+            'px_base': round(float(px_base), 2),
             'kind': 'PUT' if is_put else 'CALL',
             'strike': round(strike, 2),
             'exp': due_date,
@@ -4569,6 +4586,15 @@ def _busca_rolagem_vencimentos_elegiveis(cadeia_options, incluir_semanais, profu
 
 
 _ULT_MIN = 0.05   # último negócio abaixo disso = série sem negócio de fato
+_BR_BASES = {'mid': 'mid', 'ultimo': 'último', 'teorico': 'teórico'}
+
+
+def _busca_rolagem_base(preco):
+    """Grava em g a base de preço pedida pela tela. Devolve a mensagem de erro quando ela não vale agora."""
+    g.br_preco = preco if preco in _BR_BASES else None
+    if g.br_preco == 'mid' and not _b3_pregao_aberto():
+        return 'Modo mid: só funciona com o mercado aberto (precisa de bid e ask no book).'
+    return None
 
 
 def _busca_rolagem_calcula_alternativa(perna, exp, strike, cadeia_by_key, market_open=True, atual_row=None):
@@ -4593,7 +4619,17 @@ def _busca_rolagem_calcula_alternativa(perna, exp, strike, cadeia_by_key, market
         return None
 
     side = perna['side']
-    if not market_open:
+    base = alvo.get('base')
+    if base:                                  # mid / último / teórico: o mesmo preço para comprar e vender
+        open_price = alvo.get('px_base') or 0
+        if open_price <= 0:
+            return None
+        fonte_abert = _BR_BASES[base]
+        if atual and atual.get('px_base'):
+            close_price, fonte_fech = atual['px_base'], fonte_abert
+        else:
+            close_price, fonte_fech = perna['avg_price'], 'preço médio'
+    elif not market_open:
         open_price = alvo.get('close') or 0
         if open_price < _ULT_MIN:
             return None
@@ -4652,6 +4688,8 @@ def _busca_rolagem_enriquece(alternativas, cadeia):
             a['teorico'], a['teorico_iv'], a['teorico_fonte'], a['teorico_motivo'], a['delta'] = _busca_rolagem_bs(serie, cadeia)
         except Exception:
             app.logger.exception('teórico da alternativa %s', a['ticker'])
+        if serie.get('base') == 'teorico' and serie.get('px_base'):
+            a['teorico'], a['teorico_base'] = serie['px_base'], True
 
 
 def _busca_rolagem_alternativas(perna, cadeia, criterios):
@@ -4667,7 +4705,9 @@ def _busca_rolagem_alternativas(perna, cadeia, criterios):
     # strikes candidatos) — assim o "strike mais próximo" no modo Tempo já
     # é o mais próximo NEGOCIADO, em vez de uma série sem preço que seria
     # descartada depois e deixaria o vencimento sem alternativa.
-    if not market_open:
+    if mesmo_kind and mesmo_kind[0].get('base'):
+        mesmo_kind = [o for o in mesmo_kind if o.get('px_base')]
+    elif not market_open:
         mesmo_kind = [o for o in mesmo_kind if (o.get('close') or 0) >= _ULT_MIN]
 
     incluir_semanais = criterios.get('vencimentos') == 'mensal_semanal'
@@ -4842,6 +4882,8 @@ def _busca_rolagem_cotacao_atual(perna, cadeia):
     if not atual:
         return None
     bs, iv, iv_fonte, motivo, delta = _busca_rolagem_bs(atual, cadeia)
+    if atual.get('base') == 'teorico' and atual.get('px_base'):
+        bs = atual['px_base']
     return {
         'ticker': atual['symbol'],
         'ultimo': atual.get('close') or None,
@@ -4899,6 +4941,9 @@ def api_busca_rolagem_buscar():
     criterios = data.get('criterios') or {}
     if not inputs:
         return jsonify({'error': 'Informe ao menos uma posição para buscar.'}), 400
+    erro_base = _busca_rolagem_base(criterios.get('preco'))
+    if erro_base:
+        return jsonify({'error': erro_base}), 409
 
     resultados = []
     cadeia_cache = {}
@@ -4986,6 +5031,9 @@ def api_busca_rolagem_alternativa():
              'qty': int(float(perna.get('qty') or 0)), 'avg_price': float(perna.get('avg_price') or 0)}
     except (TypeError, ValueError):
         return jsonify({'error': 'Dados da posição inválidos.'}), 400
+    erro_base = _busca_rolagem_base(data.get('preco'))
+    if erro_base:
+        return jsonify({'error': erro_base}), 409
     try:
         cadeia = _busca_cadeia_flat(underlying, current_user.id)
     except _BuscaRolagemError as e:
@@ -5001,7 +5049,8 @@ def api_busca_rolagem_alternativa():
     alt = _busca_rolagem_calcula_alternativa(p, serie['exp'], serie['strike'], by_key,
                                              cadeia.get('market_open', True), atual_row)
     if not alt:
-        return jsonify({'error': f'{ticker} sem preço para calcular a rolagem agora (sem negócio com o pregão fechado).'}), 422
+        motivo = f'sem valor {_BR_BASES[g.br_preco]}' if g.br_preco else 'sem negócio com o pregão fechado'
+        return jsonify({'error': f'{ticker} sem preço para calcular a rolagem agora ({motivo}).'}), 422
     alt['tag'] = 'escolhida na cadeia'
     _busca_rolagem_enriquece([alt], cadeia)
     return jsonify({'alternativa': alt})

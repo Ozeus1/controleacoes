@@ -3591,6 +3591,30 @@ def api_busca_opcao_oi(ticker):
                            for o in _oi_vigentes(pos, data_ref)}})
 
 
+def _preco_referencia_opcao(last, bid, ask, volume):
+    """(preço, origem) usado nos cálculos da ficha da opção.
+    Com negócio no pregão: o último, trazido para dentro do book se estiver fora dele.
+    Sem negócio: mid; só com uma ponta, ela; sem book, o último (antigo)."""
+    bid, ask = bid or 0, ask or 0
+    if bid and ask and bid > ask:                 # book cruzado/velho
+        bid = ask = 0
+    if last and volume:
+        if bid and last < bid:
+            return bid, 'bid'
+        if ask and last > ask:
+            return ask, 'ask'
+        return last, 'último'
+    if bid and ask:
+        return round((bid + ask) / 2, 2), 'mid'
+    if bid:
+        return bid, 'bid'
+    if last:
+        return last, 'último antigo'
+    if ask:
+        return ask, 'ask'
+    return None, None
+
+
 @app.route('/api/busca-opcao/<ticker>')
 @login_required
 def api_busca_opcao(ticker):
@@ -3786,6 +3810,12 @@ def api_busca_opcao(ticker):
         except (ValueError, TypeError):
             pass
 
+    # ── Preço de referência dos cálculos ────────────────────────────────────
+    # O último negócio pode ser de semanas atrás (série sem liquidez).
+    result['ref_price'], result['ref_src'] = _preco_referencia_opcao(
+        result.get('last'), result.get('bid'), result.get('ask'), result.get('volume') or result.get('financial_volume'))
+    result['selic_aa'] = _selic()
+
     # ── Cálculo BS local quando OpLab não retornou gregas ───────────────────
     # 0.0 também é tratado como "sem dado" (OpLab/RTD retornam 0 fora do pregão)
     needs_bs     = not result.get('bs_price')
@@ -3813,11 +3843,8 @@ def api_busca_opcao(ticker):
         is_call  = str(opt_type).upper() in ('CALL', 'C')
         intrinsic = max(0.0, (S - K) if is_call else (K - S))
 
-        # Prêmio de mercado para extrair VI implícita: último negócio; senão mid do book
-        premium = result.get('last')
-        bid, ask = result.get('bid'), result.get('ask')
-        if not premium and bid and ask:
-            premium = (bid + ask) / 2.0
+        # Prêmio de mercado para extrair a VI implícita
+        premium = result.get('ref_price')
 
         # ── Duas volatilidades com papéis diferentes ─────────────────────────
         # σ de MERCADO (gregas + VI exibida): VI implícita do prêmio → VI OpLab → HV → ref.
@@ -3835,10 +3862,13 @@ def api_busca_opcao(ticker):
             if 0.005 < iv_est < 4.9:   # descarta bissecção presa nos limites
                 iv_prem = iv_est
 
-        hv = _hv_from_oplab(underlying, token) if underlying else None
+        ewma = _oplab_ewma(underlying, token) if underlying else None
+        hv = None if (iv_field or ewma) else (_hv_from_oplab(underlying, token) if underlying else None)
 
         if iv_field:
             sigma_teo, teo_src = iv_field, 'IV'
+        elif ewma:
+            sigma_teo, teo_src = ewma / 100.0, 'EWMA'
         elif hv:
             sigma_teo, teo_src = hv, 'HV'
         else:
@@ -3849,16 +3879,12 @@ def api_busca_opcao(ticker):
         else:
             sigma_mkt, mkt_src = sigma_teo, teo_src
 
-        # BS price (σ teórico, independente do prêmio) + intrínseco/extrínseco
+        # BS price (σ teórico, independente do prêmio)
         if needs_bs:
             bs = _bs_price_opt(S, K, T, r, sigma_teo, opt_type)
             if bs is not None:
                 result['bs_price'] = bs
                 result['bs_calc']  = teo_src
-        if not result.get('intrinsic_value'):
-            result['intrinsic_value'] = round(intrinsic, 4)
-        if not result.get('extrinsic_value') and premium:
-            result['extrinsic_value'] = round(max(0.0, premium - intrinsic), 4)
 
         # Gregas (σ de mercado — reflete a vol implícita atual)
         if needs_greeks and T > 0:
@@ -3877,6 +3903,16 @@ def api_busca_opcao(ticker):
         result['bs_sigma_src']  = teo_src                      # 'IV', 'HV' ou 'HV-ref'
         result['greeks_sigma_used'] = round(sigma_mkt * 100, 2)
         result['greeks_sigma_src']  = mkt_src                  # 'IV-prem', 'IV', 'HV' ou 'HV-ref'
+
+    # ── Intrínseco e extrínseco: sempre da cotação atual e do preço de referência ──
+    # (os valores prontos da OpLab/RTD podem ser de outro pregão). O extrínseco pode ser
+    # negativo: PUT europeia ITM negocia abaixo de K − S.
+    if result.get('spot_price') and result.get('strike'):
+        _call = 'PUT' not in str(result.get('type') or '').upper() and str(result.get('type') or '').upper() != 'P'
+        _dif = result['spot_price'] - result['strike']
+        _intr = max(0.0, _dif if _call else -_dif)
+        result['intrinsic_value'] = round(_intr, 2)
+        result['extrinsic_value'] = round(result['ref_price'] - _intr, 2) if result.get('ref_price') else None
 
     # ── Salva/atualiza na tabela SearchedOption (lista RTD) ──────────────────
     # Limpa entradas > 10 dias antes de inserir

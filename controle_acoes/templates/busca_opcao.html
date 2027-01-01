@@ -281,8 +281,10 @@
       <!-- Decomposição de Valor -->
       <div class="bo-card">
         <div class="bo-card-title">Decomposição de Valor</div>
+        <div class="bo-row"><span class="bo-lbl">Preço usado</span> <span class="bo-val" id="f-ref">—</span></div>
         <div class="bo-row"><span class="bo-lbl">Intrínseco</span> <span class="bo-val hi" id="f-intrinsic">—</span></div>
         <div class="bo-row"><span class="bo-lbl">Extrínseco</span> <span class="bo-val" id="f-extrinsic">—</span></div>
+        <div id="f-ref-obs" style="display:none;font-size:.72rem;color:#f59e0b;margin-top:.4rem;white-space:normal;"></div>
       </div>
 
       <!-- Operação Estruturada — ocupa largura total -->
@@ -566,7 +568,7 @@ function _render(d){
     chgEl.className='bo-chg '+(d.change_pct>=0?'pos':'neg');
   } else { chgEl.textContent=''; chgEl.className='bo-chg'; }
 
-  _t('f-bid-ask','Bid: '+_brl(d.bid)+'  |  Ask: '+_brl(d.ask));
+  _t('f-bid-ask','Bid: '+_brl(d.bid||null)+'  |  Ask: '+_brl(d.ask||null));
   if(d.bid_volume!=null||d.ask_volume!=null)
     _t('f-bid-ask-vol','Vol Bid: '+_num(d.bid_volume)+'  |  Vol Ask: '+_num(d.ask_volume));
 
@@ -591,8 +593,8 @@ function _render(d){
   _t('f-strike',     d.strike!=null?_brl(d.strike):'—');
   _t('f-expiration', _dt(d.expiration));
   _t('f-days',       _daysLabel(d));
-  _t('f-bid',        _brl(d.bid));
-  _t('f-ask',        _brl(d.ask));
+  _t('f-bid',        _brl(d.bid||null));
+  _t('f-ask',        _brl(d.ask||null));
 
   /* subjacente */
   _t('f-underlying', d.underlying||'—');
@@ -604,7 +606,7 @@ function _render(d){
   } else { svEl.textContent='—'; svEl.className='bo-val'; }
 
   /* gregas */
-  _t('f-bs',    _brl(d.bs_price));
+  _t('f-bs',    _brl(d.teorico || d.bs_price));
   _t('f-delta', _g(d.delta,4));
   _t('f-gamma', _g(d.gamma,6));
   _t('f-theta', _g(d.theta,4));
@@ -614,14 +616,15 @@ function _render(d){
   var bsSrc = document.getElementById('f-bs-src');
   if(bsSrc){
     if(d.bs_calc){
-      var srcLabel = {'IV':'σ=IV','HV':'σ=HV','HV-ref':'σ=ref'}[d.bs_sigma_src] || 'calc';
-      var txt = '(' + srcLabel + ' ' + d.bs_sigma_used + '%';
+      var srcLabel = {'IV':'σ=IV','EWMA':'σ=EWMA','HV':'σ=HV','HV-ref':'σ=ref'}[d.bs_sigma_src] || 'calc';
+      var txt = '(' + (d.teorico ? 'teórico EWMA, como na OpLab' : srcLabel + ' ' + d.bs_sigma_used + '%');
       if (d.greeks_sigma_used != null && d.greeks_sigma_src === 'IV-prem') {
         txt += ' · gregas: VI prêmio ' + d.greeks_sigma_used + '%';
       }
       bsSrc.textContent = txt + ')';
       var srcDesc = {
         'IV':     'Preço teórico calculado com a Volatilidade Implícita do OpLab',
+        'EWMA':   'Preço teórico calculado com a volatilidade EWMA do ativo',
         'HV':     'Preço teórico calculado com a Volatilidade Histórica (21d) do subjacente — compare com o último para avaliar se a opção está cara ou barata',
         'HV-ref': 'Preço teórico com volatilidade de referência (OpLab sem histórico disponível)'
       }[d.bs_sigma_src] || '';
@@ -647,6 +650,13 @@ function _render(d){
   /* decomposição */
   _t('f-intrinsic', d.intrinsic_value!=null?_brl(d.intrinsic_value):'—');
   _t('f-extrinsic', _brl(d.extrinsic_value));
+  _t('f-ref', d.ref_price ? _brl(d.ref_price) + ' (' + d.ref_src + ')' : '—');
+  var obs = [];
+  if(d.ref_src === 'último antigo') obs.push('Sem negócio no último pregão e sem book: o preço pode estar muito defasado.');
+  else if(d.ref_price && d.last && d.ref_price !== d.last) obs.push('O último negócio (' + _brl(d.last) + ') ' + (d.volume ? 'está fora do book atual' : 'não é do último pregão') + '; os cálculos usam o ' + d.ref_src + '.');
+  if(d.extrinsic_value < 0) obs.push('Prêmio abaixo do intrínseco' + (isPut ? ' (possível em PUT europeia).' : ': confira o preço.'));
+  var ob = document.getElementById('f-ref-obs');
+  ob.textContent = obs.join(' '); ob.style.display = obs.length ? 'block' : 'none';
 
   /* operação estruturada */
   _renderOp(d, isPut);
@@ -718,14 +728,12 @@ function _renderOp(d, isPut){
   var title = document.getElementById('f-op-title');
   var S  = d.spot_price;   // cotação do subjacente
   var K  = d.strike;       // strike da opção
-  var P  = d.last;         // prêmio recebido/pago (último negócio)
+  var P  = d.ref_price;    // prêmio (preço de referência, ver Decomposição de Valor)
   var T  = _calDays(d);    // prazo em dias CORRIDOS (para anualizar base 365)
   var Tlbl = (d.days_calendar!=null?d.days_calendar:Math.round(T))+'d corridos';  // rótulo do cenário
   if(!S||!K||!P||!T){ card.style.display='none'; return; }
 
-  // Taxa Selic anual (retorna % bruta no bs_sigma_used? não — usamos referência 13.65%)
-  // Vamos apenas mostrar o cálculo; taxa é informativa
-  var SELIC_AA = 13.65; // referência (não há campo no JSON)
+  var SELIC_AA = d.selic_aa;   // Selic das configurações do usuário
 
   var rows = [];
   var pct_aa, pct_periodo, custo_liq, retorno_se_exec;
@@ -746,12 +754,12 @@ function _renderOp(d, isPut){
     rows = [
       {sep: 'Montagem'},
       {l:'Compra ação (spot)',     v:_brl(S),            cls:''},
-      {l:'Recebe prêmio CALL',     v:_brl(P),            cls:'pos'},
+      {l:'Recebe prêmio CALL ('+d.ref_src+')', v:_brl(P), cls:'pos'},
       {l:'Custo líquido (S − P)',  v:_brl(custo_liq),    cls:'hi'},
       {sep: 'Cenário: exercido no vencimento ('+Tlbl+')'},
-      {l:'Recebe pelo ação (strike)',v:_brl(K),           cls:''},
+      {l:'Recebe pela ação (strike)',v:_brl(K),           cls:''},
       {l:'Ganho/perda vs spot',     v:_brlSgn(K-S),      cls: K>=S?'pos':'neg'},
-      {l:'Retorno total se exercido',v:_brl(retorno_se_exec), cls:'pos'},
+      {l:'Retorno total se exercido',v:_brlSgn(retorno_se_exec), cls: retorno_se_exec>=0?'pos':'neg'},
       {sep: 'Rentabilidade (se exercido)'},
       {l:'Retorno no período',     v:_pp(pct_periodo),   cls: pct_periodo>=0?'pos':'neg'},
       {l:'Retorno anualizado (aa)',  v:_pp(pct_aa),       cls: pct_aa>=0?'pos':'neg'},
@@ -770,14 +778,14 @@ function _renderOp(d, isPut){
     custo_liq      = K - P;     // preço efetivo se exercido
     pct_periodo    = P / K * 100;
     pct_aa         = (Math.pow(1 + pct_periodo/100, 365/T) - 1) * 100;
-    var upside     = custo_liq - S;  // quanto está acima do spot (margem de segurança)
-    var upside_pct = upside / S * 100;
+    var dif_k      = K - S;                 // strike contra o spot (PUT: acima = ITM)
+    var folga      = S - custo_liq;         // quanto o ativo pode cair até o equilíbrio
 
     title.textContent = 'Venda de Put (Cash-Secured Put)';
     rows = [
       {sep: 'Montagem'},
       {l:'Strike da PUT',           v:_brl(K),            cls:'hi'},
-      {l:'Prêmio recebido',         v:_brl(P),            cls:'pos'},
+      {l:'Prêmio recebido ('+d.ref_src+')', v:_brl(P),    cls:'pos'},
       {l:'Capital reservado (K)',   v:_brl(K),            cls:''},
       {sep: 'Cenário: exercido no vencimento ('+Tlbl+')'},
       {l:'Compra ação pelo strike', v:_brl(K),            cls:''},
@@ -789,7 +797,8 @@ function _renderOp(d, isPut){
       {l:'Retorno anualizado (aa)', v:_pp(pct_aa),        cls:'pos'},
       {l:'vs Selic ('+SELIC_AA+'% aa)',v:_pp(pct_aa-SELIC_AA), cls: pct_aa>=SELIC_AA?'pos':'warn'},
       {sep: 'Margem de segurança'},
-      {l:'Strike vs Spot (+' + _pp(upside_pct)+')',v:_brl(upside>=0?upside:-upside)+' '+(upside>=0?'acima':'abaixo'),cls:upside>=0?'pos':'neg'},
+      {l:'Strike vs spot ('+_pp(dif_k/S*100)+')', v:_brl(Math.abs(dif_k))+' '+(dif_k>0?'acima':'abaixo'), cls:dif_k>0?'neg':'pos'},
+      {l:'Folga até o equilíbrio',  v:_pp(folga/S*100),   cls: folga>=0?'pos':'neg'},
       {l:'Preço de equilíbrio',     v:_brl(custo_liq),   cls:''},
     ];
   }

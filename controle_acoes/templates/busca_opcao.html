@@ -362,7 +362,7 @@ function pqCarrega(){
   sel.disabled = true; sel.innerHTML = '<option>carregando…</option>';
   _pq('bo-pesq-tab').style.display = 'none';
   _pq('pq-info').textContent = '⏳ Buscando as opções de ' + papel + '…';
-  var url = '/api/cadeia/' + encodeURIComponent(papel) + '?n_meses=12&weekly=1&n=todos';
+  var url = '/api/cadeia/' + encodeURIComponent(papel) + '?n_meses=24&weekly=1&n=todos';
   function pede(u){ return fetch(u).then(function(r){ return r.json().then(function(j){ if(!r.ok || j.error) throw new Error(j.error || 'erro na consulta'); return j; }); }); }
   // OpLab fora do ar: tenta a BRAPI (só último negócio, sem book)
   pede(url).then(function(j){ j._fonte = 'OpLab'; return j; })

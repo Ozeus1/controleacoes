@@ -640,7 +640,7 @@ var OPS=[
  sel:['Asa: BOVA11 = R$ 40; outros ativos ≈ 20% do preço (ou informe a asa em R$ no campo "Asa")','CALL com strike ≤ spot e PUT com strike ≥ spot (ambas ITM); centro dentro de ±5% do ativo','Preços executáveis: compra no ask (pregão fechado: último negócio)','Ordenado por resultado mínimo (asa − custo): quem cumpre custo ≤ asa aparece primeiro, marcado com ✅'],
  man:['Montagens com custo ≤ asa são raras (praticamente arbitragem): confira liquidez e a boca antes de operar','Como o piso só vale no vencimento, antes dele o valor de mercado pode ficar abaixo do custo','A FYT (Trade) tem a mesma busca com filtros de vencimento múltiplo e faixa de delta'],
  busca:B(BA,'strangle_cobertura')},
-{cat:'cat-leao',nome:'Assimetric Wings',cen:'lateral',tipo:'credito',
+{cat:'cat-cal',nome:'Assimetric Wings',cen:'lateral',tipo:'credito',
  alias:['assimetric_wings'],cal:true,dcS:27,dcL:266,iv:0.30,
  tags:['VENDE 3 PUTs ATM (MENSAL)','COMPRA 1 PUT ~10% ITM','VENCIMENTO MAIS LONGO POSSÍVEL','CRÉDITO PAGA A COMPRA'],
  legs:[{t:'P',q:-3,K:100,p:4.2},{t:'P',q:1,K:110,p:11.5,long:true}],
